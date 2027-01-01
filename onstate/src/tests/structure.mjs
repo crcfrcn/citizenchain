@@ -7,7 +7,9 @@ import {tmpdir} from 'node:os';
 import {resolve,dirname,join,relative,isAbsolute,sep} from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
-import {requireDesktopApplications,validateModuleArtifact} from '../../../scripts/build.mjs';
+import {pathToFileURL} from 'node:url';
+import {validateModuleArtifact} from '../../../scripts/build.mjs';
+import {buildApplications,checkFoodDependencies,deliversModule,frontendLocks,requireDesktopApplications,requireModuleDelivery} from '../../../scripts/onapp.mjs';
 import {moduleBuildVersion,describeAction,moduleIds,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
  moduleVersionTransition,publishWasmRelease,runtimeUpgrade,verifyModuleReleaseReceipt,wasmReleaseDecision,wasmReplacementIdentity} from '../../../scripts/config.mjs';
 
@@ -34,6 +36,12 @@ test('模块版本只随源码和原锁变化，重复构建和恢复相同源�
   rmSync(added);assert.equal(version(),first);
   rmSync(source);assert.notEqual(version(),first);
   writeFileSync(source,'first');assert.equal(version(),first);
+  const applicationVersion=()=>moduleBuildVersion('onapp',{root:checkout,verify:true});
+  const applicationFirst=applicationVersion();
+  mkdirSync(join(checkout,'onapp/src/frontend'),{recursive:true});
+  writeFileSync(join(checkout,'onapp/src/frontend/build.mjs'),'application build');
+  assert.notEqual(applicationVersion(),applicationFirst);
+  assert.equal(version(),first);
   writeFileSync(join(checkout,'Cargo.lock'),'different');assert.notEqual(version(),first);
   assert.throws(()=>moduleVersionParts('1.0.100'));
  } finally {rmSync(checkout,{recursive:true,force:true});}
@@ -307,19 +315,109 @@ test('WASM 由 GitHub 工作流独立发布，保留旧附件并按原提交回�
  assert.deepEqual([...releaseJob.matchAll(/^    - name: (.+)$/gmu)].map(match=>match[1]),['发布并核对正式 WASM']);
 });
 
-test('四种桌面整包都要求交付完整的八个链上应用',()=>{
- const catalog=['offbank','personal','private','tuyufood','tuyuhotel','tuyuticket','tuyutour','tuyufactory'].map(id=>({id}));
+test('整包只交付有业务配方的链上应用', ()=>{
+ const catalog=['offbank','personal','private'].map(id=>({id}));
+ const pending=['tuyufood','tuyuhotel','tuyuticket','tuyutour','tuyufactory'];
  for(const platform of ['macos','windows','linux-amd','linux-arm']){
   assert.doesNotThrow(()=>requireDesktopApplications(platform,catalog));
   for(const {id} of catalog){
    assert.throws(()=>requireDesktopApplications(platform,catalog.filter(item=>item.id!==id)),
     {message:`${platform} 整包缺少链上应用模块：${id}`});
   }
+  for(const id of pending){
+   assert.throws(()=>requireDesktopApplications(platform,[...catalog,{id}]),/整包包含未交付模块/u);
+  }
  }
+ for(const id of pending){
+  assert.equal(moduleRelease(id).id,id);
+  const fail={message:'模块缺少可交付的后端或构建配方：'+id};
+  assert.throws(()=>requireModuleDelivery(id),fail);
+  assert.throws(()=>validateModuleArtifact('/unused',id,'macos','1.0.1'),fail);
+ }
+});
+test('只有构建配方或仅声明可选后端的应用不能交付',()=>{
+ const staging=mkdtempSync(join(tmpdir(),'citizenchain-app-delivery-'));
+ try{
+  const host=join(staging,'onapp/src');
+  const app=join(staging,'onapp/tuyufood');
+  mkdirSync(host,{recursive:true});
+  mkdirSync(app,{recursive:true});
+  const root=pathToFileURL(staging+sep);
+  const manifest=join(host,'Cargo.toml');
+  const recipe=join(app,'build.mjs');
+  writeFileSync(manifest,'[features]\nall = ["platform"]\ntuyufood = []\n');
+  writeFileSync(recipe,'export const enabled = () => true;');
+  assert.equal(deliversModule('tuyufood',root),false);
+  writeFileSync(manifest,'[features]\nall = ["platform", "tuyufood"]\ntuyufood = []\n');
+  assert.equal(deliversModule('tuyufood',root),true);
+  rmSync(recipe);
+  assert.equal(deliversModule('tuyufood',root),false);
+  mkdirSync(recipe);
+  assert.equal(deliversModule('tuyufood',root),false);
+ }finally{rmSync(staging,{recursive:true,force:true});}
+});
+test('途遇餐饮离线核对按合并后的锁报告缺件，保持暂停交付',()=>{
+ const root=mkdtempSync(join(tmpdir(),'citizenchain-food-input-'));
+ try{
+  const tools=join(root,'tools'), input=join(root,'input');
+  const result=checkFoodDependencies({tools,input});
+  assert.deepEqual(Object.keys(result.lock.apps),['frappe','erpnext','hrms','ury']);
+  assert.deepEqual(result.missing.filter(item=>item.path?.endsWith('.git')).map(item=>item.name),
+   ['frappe','erpnext','hrms','ury','frappe-ui','pypika','gunicorn']);
+  assert.equal(result.missing.filter(item=>item.path===join(input,'npm')).length,result.npmPackages);
+  assert.equal(existsSync(tools),false);
+  assert.equal(existsSync(input),false);
+  assert.equal(deliversModule('tuyufood'),false);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
+test('链上应用整包、独立模块和公共宿主沿用各自的编译与装配路径',async()=>{
+ const checkout=mkdtempSync(join(tmpdir(),'citizenchain-app-build-'));
+ const modules=['offbank','personal','private'];
+ try{
+  for(const id of modules){
+   const module=join(checkout,'onapp',id);
+   mkdirSync(module,{recursive:true});
+   writeFileSync(join(module,'module.toml'),`id = "${id}"\nname = "${id}"\nicon = "${id==='offbank'?'bank.svg':id+'.png'}"\nurl = "https://${id}.example.invalid"\nversion = "1.0.0"\n`);
+   writeFileSync(join(module,'build.mjs'),"export const enabled = () => true; export const iconSource = 'icon';");
+   writeFileSync(join(module,'icon'),'fixture');
+  }
+  const target=join(checkout,'target');
+  mkdirSync(join(target,'release'),{recursive:true});
+  writeFileSync(join(target,'release','onapp'),'fixture');
+  const env={CITIZENCHAIN_ONAPP_MODULE:'old'};
+  const calls=[];
+  const compile=selected=>buildApplications({
+   root:checkout,resources:join(checkout,selected??'bundle'),target,node:'node',
+   env,local:true,platform:'macos',selected,run:(program,args)=>calls.push({program,args}),
+  });
+  const bundle=await compile();
+  assert.equal(bundle.source,join(checkout,'bundle/onapp-bin'));
+  assert.equal(readFileSync(join(bundle.source,'onapp'),'utf8'),'fixture');
+  assert.deepEqual(JSON.parse(readFileSync(join(bundle.source,'modules.json'),'utf8')).map(({id})=>id),modules);
+  assert.deepEqual(calls.filter(({args})=>args[0]==='supports-module').map(({args})=>args[1]),modules);
+  assert.equal(env.CITIZENCHAIN_ONAPP_MODULE,undefined);
+
+  calls.length=0;
+  const candidate=await compile('private');
+  assert.equal(candidate.source,join(checkout,'private/onapp-bin'));
+  assert.equal(existsSync(join(candidate.source,'onapp')),false);
+  assert.deepEqual(JSON.parse(readFileSync(join(candidate.source,'modules.json'),'utf8')).map(({id})=>id),['private']);
+  assert.equal(env.CITIZENCHAIN_ONAPP_MODULE,'private');
+  assert.deepEqual(calls.find(({program})=>program==='cargo').args.slice(-7),
+   ['--no-default-features','--features','private','-p','onapp','--bin','onapp']);
+  assert.deepEqual(frontendLocks('private'),['crates/protocol/web/package-lock.json','onapp/private/frontend/package-lock.json']);
+
+  calls.length=0;
+  const host=await compile('onapp');
+  assert.equal(host.source,join(checkout,'onapp/module'));
+  assert.deepEqual(frontendLocks('onapp'),[]);
+  assert.deepEqual(calls.map(({program})=>program),['cargo']);
+  assert.deepEqual(calls[0].args.slice(-6),['--features','platform','-p','onapp','--bin','onapp']);
+ }finally{rmSync(checkout,{recursive:true,force:true});}
 });
 test('同一版本的单模块候选按目标通过验包，错平台或混入其他模块拒绝',async()=>{
  const root=mkdtempSync(join(tmpdir(),'citizenchain-module-artifact-'));
- const id='tuyuticket', version='1.0.1';
+ const id='private', version='1.0.1';
  try{
   assert.deepEqual(await describeAction({flow:'release',platform:'desktop',inputs:{module:id}}),
     {repository:'crcfrcn/citizenchain',workflow:'modules.yml',ref:'main',inputs:{module:id}});
@@ -505,10 +603,6 @@ test('宿主入口及产品公共库由四个平台分别验收',()=>{
  const app=join(root,'onapp','src');
  assert.deepEqual(readdirSync(app,{withFileTypes:true}).filter(e=>e.isFile()&&!ignored.has(e.name)).map(e=>e.name).sort(),layout.appHostFiles);
  assert.equal(cargoMetadata().packages.find(p=>p.name==='onapp').manifest_path,join(app,'Cargo.toml'));
- for(const id of ['tuyuticket','tuyutour']){
-  const fixture=readFileSync(join(root,'onapp',id,'src/lib.rs'),'utf8');
-  assert.match(fixture,/src\/tuyuwork\.rs/u,id);
- }
  const host=source('src/Cargo.toml');
  assert.equal([...host.matchAll(/^\[\[bin\]\]$/gmu)].length,1);
  assert.match(host,/^path = "main\.rs"$/mu);
@@ -630,10 +724,10 @@ test('各模块各自装配机构管理并复用机构读取和法代展示',()=
   assert.doesNotMatch(text,/<OwnInstitutionInfoPanel\b|from\s+['"][^'"\r\n]*courtyard\//u,file);
  }
  const privatePanel=source(layout.privatePanelConsumer);
- assert.match(privatePanel,/import[^;]*RepresentativeView[^;]*getOwnInstitution[^;]*node\/frontend\/on\/orgs['"]/u);
+ assert.match(privatePanel,/import[^;]*RepresentativeInformation[^;]*getOwnInstitution[^;]*node\/frontend\/on\/orgs['"]/u);
  assert.match(privatePanel,/getOwnInstitution\(auth\)/u);
- assert.match(privatePanel,/<RepresentativeView\s+auth=\{auth\}[^>]*\bembedded\b/u);
- assert.doesNotMatch(privatePanel,/OwnInstitutionInfoPanel/u);
+ assert.match(privatePanel,/<RepresentativeInformation\s+auth=\{auth\}/u);
+ assert.doesNotMatch(privatePanel,/OwnInstitutionInfoPanel|\bRepresentativeView\b|title:\s*['"]机构治理/u);
 });
 
 test('生产源码、注释和根技术文档不含退役目录或错误协议真源',()=>{

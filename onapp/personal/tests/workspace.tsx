@@ -3,7 +3,6 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PersonalApplication, PersonalWorkspace } from '../frontend/workspace';
-import leftArrow from '../../../assets/icons/left.svg?url';
 import { encodeCc58 } from '../../../node/frontend/on/codes';
 
 const { loadPanel, scanSign } = vi.hoisted(() => ({ loadPanel: vi.fn(), scanSign: vi.fn() }));
@@ -115,7 +114,7 @@ describe('个人工作台', () => {
     const tabs = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[role="tab"]')];
     expect(tabs.map(tab => tab.textContent)).toEqual(['首页', '公民付']);
     expect(tabs[0].getAttribute('aria-selected')).toBe('true');
-    expect(tabs[0].querySelector('img[alt=""]')?.getAttribute('src')).toBe(leftArrow);
+    expect(tabs[0].children).toHaveLength(0);
     expect(html).toContain('linear-gradient(135deg, #0d9488, #0f766e)');
     expect(html).toContain('正在加载公民付');
     for (const removed of ['个人 CID', '登录钱包', '绑定主账户', mainWallet]) {

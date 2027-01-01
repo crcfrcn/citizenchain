@@ -135,34 +135,32 @@ pub async fn offbank_exit_snapshot(cid: String) -> Result<Value, String> {
     }).await.map_err(|_|"注销预核任务中断".to_string())?
 }
 
-// 复用最终性查询定位区块，再按原交易索引读取链上的失败原因。
-fn offbank_dispatch_failure(height: u64, wanted: &str) -> Option<String> {
-    use sp_runtime::traits::{BlakeTwo256, Hash};
-    let request = |method: &str, params: Value| nodedesktop::rpc::rpc_post(
-        method, params, Duration::from_secs(15), nodedesktop::constants::RPC_RESPONSE_LIMIT_LARGE,
-    ).ok();
-    let hash = request("chain_getBlockHash", json!([height]))?;
-    let block = request("chain_getBlock", json!([hash]))?;
-    let index = block["block"]["extrinsics"].as_array()?.iter().position(|entry| {
-        let Some(bytes) = entry.as_str().and_then(|v| hex::decode(v.trim_start_matches("0x")).ok()) else {
-            return false;
-        };
-        format!("{:#x}", BlakeTwo256::hash(&bytes)) == wanted
-    })?;
-    let key = format!("0x{}", hex::encode(frame_support::storage::storage_prefix(b"System", b"Events")));
-    let data = request("state_getStorage", json!([key, hash]))?;
-    let bytes = hex::decode(data.as_str()?.trim_start_matches("0x")).ok()?;
-    type Record = frame_system::EventRecord<runtime::RuntimeEvent, sp_core::H256>;
-    let records = Vec::<Record>::decode_all(&mut bytes.as_slice()).ok()?;
+type FinalEvent = frame_system::EventRecord<runtime::RuntimeEvent, sp_core::H256>;
+
+// 失败提示和端点接管按同一原交易索引读取最终事件。
+fn transaction_events(height:u64,wanted:&str)->Result<(u32,Vec<FinalEvent>),String> {
+    use sp_runtime::traits::{BlakeTwo256,Hash};
+    let at=receipt_rpc("chain_getBlockHash",json!([height]))?;
+    let block=receipt_rpc("chain_getBlock",json!([at]))?;
+    let index=block["block"]["extrinsics"].as_array().ok_or("最终块体缺失")?
+        .iter().position(|entry|entry.as_str().and_then(|value|hex::decode(value.trim_start_matches("0x")).ok())
+            .is_some_and(|value|format!("{:#x}",BlakeTwo256::hash(&value))==wanted))
+        .ok_or("最终块缺少原交易")? as u32;
+    let key=frame_support::storage::storage_prefix(b"System",b"Events");
+    let raw=receipt_rpc("state_getStorage",json!([format!("0x{}",hex::encode(key)),at]))?;
+    let bytes=hex::decode(raw.as_str().ok_or("最终事件缺失")?.trim_start_matches("0x"))
+        .map_err(|_|"事件编码错误")?;
+    let records=Vec::<FinalEvent>::decode_all(&mut bytes.as_slice()).map_err(|_|"无法解码最终事件")?;
+    Ok((index,records))
+}
+
+fn offbank_dispatch_failure(height:u64,wanted:&str)->Option<String> {
+    let (index,records)=transaction_events(height,wanted).ok()?;
     records.into_iter().find_map(|record| {
-        if record.phase != frame_system::Phase::ApplyExtrinsic(index as u32) {
-            return None;
-        }
+        if record.phase != frame_system::Phase::ApplyExtrinsic(index) { return None; }
         if let runtime::RuntimeEvent::System(frame_system::Event::ExtrinsicFailed { dispatch_error, .. }) = record.event {
             Some(offbank_dispatch_message(dispatch_error))
-        } else {
-            None
-        }
+        } else { None }
     })
 }
 
@@ -194,12 +192,68 @@ fn offbank_dispatch_message(error: sp_runtime::DispatchError) -> String {
     }
 }
 
+pub(crate) enum EndpointResult {
+    Waiting(u32),
+    Confirmed(u32),
+    Failed(String),
+}
+
+fn receipt_rpc(method:&str,params:Value)->Result<Value,String> {
+    nodedesktop::rpc::rpc_post(method,params,Duration::from_secs(15),
+        nodedesktop::constants::RPC_RESPONSE_LIMIT_LARGE)
+}
+
+pub(crate) fn finalized_height() -> Result<u32,String>{
+    let at=nodeclient::query::fetch_finalized_head()?;
+    onapp_offbank::operations::settlement::block_height(receipt_rpc,&at)
+}
+
+fn matches_endpoint_event(records:&[FinalEvent],index:u32,cid:&str,domain:&str,port:u16)->bool {
+    records.iter().any(|record|record.phase==frame_system::Phase::ApplyExtrinsic(index)
+        && matches!(&record.event,runtime::RuntimeEvent::Offbank(offbank::Event::OffbankEndpointUpdated{
+            cid_number,new_domain,new_port,..}) if cid_number.as_slice()==cid.as_bytes()
+                && new_domain.as_slice()==domain.as_bytes() && *new_port==port))
+}
+
+/// 查证时只推进已完整读取的最终块。过期以已扫描的链上时间为准。
+pub(crate) fn endpoint_result(hash:&str,cursor:u32,expires:u64,cid:&str,domain:&str,port:u16)
+    -> Result<EndpointResult,String> {
+    let receipt=onapp_offbank::operations::settlement::result(receipt_rpc,Some(hash.into()),cursor)?;
+    let scanned=receipt["cursor"].as_u64().and_then(|n|u32::try_from(n).ok())
+        .ok_or("缺少查单游标")?;
+    match receipt["state"].as_str() {
+        Some("failed") => Ok(EndpointResult::Failed(offbank_dispatch_failure(scanned.into(),hash)
+            .unwrap_or_else(||"端点修改交易执行失败".into()))),
+        Some("updated") => {
+            let (index,records)=transaction_events(scanned.into(),hash)?;
+            if matches_endpoint_event(&records,index,cid,domain,port) {
+                Ok(EndpointResult::Confirmed(scanned))
+            } else {
+                Err("端点更新事件与原请求不符".into())
+            }
+        }
+        Some("pending") => {
+            let at=receipt_rpc("chain_getBlockHash",json!([scanned]))?;
+            let key=frame_support::storage::storage_prefix(b"Timestamp",b"Now");
+            let raw=receipt_rpc("state_getStorage",json!([format!("0x{}",hex::encode(key)),at]))?;
+            let time=hex::decode(raw.as_str().ok_or("最终块缺少时间")?.trim_start_matches("0x"))
+                .map_err(|_|"最终块时间编码错误")?;
+            let millis=u64::decode_all(&mut time.as_slice()).map_err(|_|"最终块时间无效")?;
+            if millis/1000>=expires {
+                Ok(EndpointResult::Failed("端点修改交易已过期".into()))
+            } else {
+                Ok(EndpointResult::Waiting(scanned))
+            }
+        }
+        _ => Err("最终事件与端点修改不符".into()),
+    }
+}
+
 /// 桌面只追踪登记、变更和注销的最终执行结果。
 #[tauri::command]
 pub async fn offbank_result(tx_hash: Option<String>, cursor: u32) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let mut value=onapp_offbank::operations::settlement::result(|method, params| nodedesktop::rpc::rpc_post(
-            method,params,Duration::from_secs(15),nodedesktop::constants::RPC_RESPONSE_LIMIT_LARGE),tx_hash.clone(),cursor)?;
+        let mut value=onapp_offbank::operations::settlement::result(receipt_rpc,tx_hash.clone(),cursor)?;
         if value["state"] == "failed" {
             if let Some(reason) = value["cursor"].as_u64().zip(tx_hash.as_deref())
                 .and_then(|(height, hash)| offbank_dispatch_failure(height, hash)) {
@@ -212,10 +266,12 @@ pub async fn offbank_result(tx_hash: Option<String>, cursor: u32) -> Result<Valu
         Ok(value)
     }).await.map_err(|_|"登记查单任务中断".to_string())?
 }
-/// 只在登记窗口中传递联署原文和回执。最终提交重新核实名册、钱包和全部签名。
+/// 添加、修改及注销共用联署名册和回执。最终提交重新核验所有签名。
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Registration {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    update: bool,
     amount: String,
     expected: String,
     expires_at: u64,
@@ -269,12 +325,16 @@ type AccountName = privateentity::AccountNameOf<runtime::Runtime>;
 
 /// 节点登记从一个最终块读取链上资料。任职索引仅用于定位机构，席位由链上现任名册复核。
 #[tauri::command]
-pub async fn find_offbank_registration_candidates(wallet: String) -> Result<Vec<Value>, String> {
+pub async fn find_offbank_registration_candidates(wallet: String, offbank_cid: Option<String>) -> Result<Vec<Value>, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let wallet = account(&wallet)?;
         let at = nodeclient::query::fetch_finalized_head()?;
+        let target = offbank_cid.as_deref().map(|cid| {
+            PrivateCid::try_from(cid.as_bytes().to_vec()).map_err(|_| "机构 CID 无效")
+        }).transpose()?;
         registration_candidates(
             &wallet,
+            target.as_ref(),
             &|key| nodeclient::query::fetch_storage_at(key, &at),
             &|prefix, cursor| nodeclient::query::fetch_keys_paged_at(prefix, 128, cursor, &at),
             &|cid| roster_at(cid, &at),
@@ -298,11 +358,16 @@ fn decode_registration_storage<T: DecodeAll>(read: &ReadStorage<'_>, key: &str) 
 
 fn registration_candidates(
     wallet: &AccountId32,
+    target: Option<&PrivateCid>,
     read: &ReadStorage<'_>,
     page: &dyn Fn(&str, Option<&str>) -> Result<Vec<String>, String>,
     roster: &dyn Fn(&str) -> Result<Option<offbank::ConfigurationState>, String>,
 ) -> Result<Vec<Value>, String> {
     let Some(person) = bound_registration_person(read, wallet)? else { return Ok(Vec::new()); };
+    // 修改只查询本机已登记机构，使用与添加相同的当前名册和钱包绑定。
+    if let Some(cid) = target {
+        return Ok(registration_candidate(read, roster, cid, wallet, &person, true)?.into_iter().collect());
+    }
 
     if !registration_storage::<bool>(read, privateentity::AssignmentIndexReady::<runtime::Runtime>::hashed_key())?
         .unwrap_or(false)
@@ -332,7 +397,7 @@ fn registration_candidates(
     }
     let mut candidates = Vec::new();
     for cid in institutions {
-        if let Some(candidate) = registration_candidate(read, roster, &cid, wallet, &person)? {
+        if let Some(candidate) = registration_candidate(read, roster, &cid, wallet, &person, false)? {
             candidates.push(candidate);
         }
     }
@@ -420,10 +485,10 @@ fn registration_account(
 
 fn registration_candidate(
     read: &ReadStorage<'_>, roster: &dyn Fn(&str) -> Result<Option<offbank::ConfigurationState>, String>,
-    cid: &PrivateCid, wallet: &AccountId32, wallet_person: &identity::CidNumberBound,
+    cid: &PrivateCid, wallet: &AccountId32, wallet_person: &identity::CidNumberBound, update: bool,
 ) -> Result<Option<Value>, String> {
     let key = nodeclient::query::map_key("Offbank", "OffbankNodes", &cid.encode());
-    if read(&key)?.is_some() { return Ok(None); }
+    if read(&key)?.is_some() != update { return Ok(None); }
     let Some((full_name, main, reserve)) = registration_institution(read, cid)? else { return Ok(None); };
     if reserve == main || &reserve == wallet { return Ok(None); }
     let cid = std::str::from_utf8(cid.as_slice()).map_err(|_| "机构 CID 无效")?;
@@ -512,6 +577,7 @@ fn registration_wallet(read: &ReadStorage<'_>, person: &[u8]) -> Result<Option<A
 }
 
 struct VerifiedRegistration {
+    registration_id: Option<[u8;32]>,
     amount: u128,
     expected: [u8; 32],
     expires_at: u64,
@@ -533,7 +599,7 @@ impl Registration {
         use offbank::batch_item::{approval_message, management_digest, registration_payload};
         let amount = self.amount.parse::<u128>().map_err(|_| "注资金额无效")?;
         if amount.to_string() != self.amount
-            || (exit.is_none() && amount < offbank::solvency::MIN_CAPITAL)
+            || (exit.is_none() && !self.update && amount < offbank::solvency::MIN_CAPITAL)
         {
             return Err("最低注资一百万元".into());
         }
@@ -549,6 +615,10 @@ impl Registration {
         {
             return Err("登记状态已变化，请重新联署".into());
         }
+        if self.update && (exit.is_some() || amount != 0) {
+            return Err("端点更新的联署参数无效".into());
+        }
+        let mut current_registration = None;
         let payload = if let Some(reader) = exit {
             let snapshot = Snapshot::read(rpc_post, &at, cid)?;
             check_exit(&snapshot, &at, cid, amount, reader)?;
@@ -566,6 +636,22 @@ impl Registration {
                 self.expires_at,
                 self.nonce.checked_add(1).ok_or("序号越界")?,
             )
+        } else if self.update {
+            let cid = offbank::InstitutionCidNumber::try_from(cid.as_bytes().to_vec()).map_err(|_| "机构 CID 无效")?;
+            let read = |key: &str| nodeclient::query::fetch_storage_at(key, &at);
+            let info: offbank::OffbankNodeInfo<AccountId32, runtime::BlockNumber> = registration_storage(
+                &read, offbank::OffbankNodes::<runtime::Runtime>::hashed_key_for(&cid),
+            )?.ok_or("清算行未登记")?;
+            let registration_id = registration_storage(
+                &read, offbank::RegistrationId::<runtime::Runtime>::hashed_key_for(&cid),
+            )?.ok_or("缺少当前登记标识")?;
+            current_registration = Some(registration_id);
+            if info.peer_id.as_slice() != peer.as_bytes() {
+                return Err("本机节点与清算行登记不符".into());
+            }
+            offbank::batch_item::endpoint_payload(signing::fetch_genesis_hash()?, &cid, role.as_bytes(),
+                &who, &info, registration_id, domain.as_bytes(), port, state.hash, self.expires_at,
+                self.nonce.checked_add(1).ok_or("序号越界")?)
         } else {
             registration_payload(
                 signing::fetch_genesis_hash()?,
@@ -625,6 +711,8 @@ impl Registration {
                 body: signing::SignRequestBody {
                     action: if exit.is_some() {
                         qr_protocol::sign::QR_ACTION_OFFBANK_EXIT
+                    } else if self.update {
+                        qr_protocol::sign::QR_ACTION_OFFBANK_ENDPOINT
                     } else {
                         qr_protocol::sign::QR_ACTION_OFFBANK_APPROVAL
                     },
@@ -641,6 +729,7 @@ impl Registration {
         };
         Ok((
             VerifiedRegistration {
+                registration_id: current_registration,
                 amount,
                 expected: state.hash,
                 expires_at: self.expires_at,
@@ -656,6 +745,7 @@ impl Registration {
 pub async fn offbank_approval(
     app: AppHandle,
     exit: bool,
+    update: Option<bool>,
     signer_public_key: String,
     actor_cid_number: String,
     actor_role_code: String,
@@ -674,10 +764,13 @@ pub async fn offbank_approval(
         }
         let draft=match registration {
             Some(d)=>d,
-            None=>Registration{amount,expected:hex::encode(roster(&actor_cid_number)?.1.hash),
+            None=>Registration{update:update.unwrap_or(false),amount,expected:hex::encode(roster(&actor_cid_number)?.1.hash),
                 expires_at:signing::now_secs()?+signing::DEFAULT_TTL_SECS,
                 nonce:signing::fetch_nonce(&signing::signer_account_id_from_public_key(&signer_public_key)?)?,receipts:vec![]}
         };
+        if draft.update != update.unwrap_or(false) {
+            return Err("联署操作已变化".into());
+        }
         let (_,qr,ready)=draft.verify(&signer_public_key,&actor_cid_number,&actor_role_code,&peer_id,&rpc_domain,rpc_port,role.as_deref().zip(person.as_deref()).map(|(role, person)| (role, person, wallet.as_deref())), if exit {Some(app.state::<LedgerReader>().inner())} else {None})?;
         let fee = genesis::core_const::calculate_onchain_fee(draft.amount.parse().map_err(|_|"金额无效")?);
         Ok(json!({"draft":draft,"ready":ready,"qr":qr,"fee":fee.to_string(),"reserve":hex::encode(onapp_offbank::operations::settlement::reserve_account(actor_cid_number.as_bytes()))}))
@@ -716,7 +809,7 @@ pub async fn build_register_offbank_request(
         }
         let request = sign_request(
             &signer_public_key,
-            build_register_call_data(
+            build_node_call_data(registration.update,
                 &actor_cid_number,
                 &actor_role_code,
                 &peer_id,
@@ -756,7 +849,7 @@ pub async fn submit_register_offbank(
         return Err("登记已拒绝：节点未运行，无法提交交易".to_string());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let call_data = (|| {
+        let (call_data, registration_id) = (|| {
             if sign_nonce != registration.nonce {
                 return Err("登记序号已变化".into());
             }
@@ -777,7 +870,7 @@ pub async fn submit_register_offbank(
             if !probe(&rpc_domain,rpc_port,&actor_cid_number,&peer_id)?.all_ok {
                 return Err("清算行身份或连通性核验失败".into());
             }
-            let call_data = build_register_call_data(
+            let call_data = build_node_call_data(registration.update,
                 &actor_cid_number,
                 &actor_role_code,
                 &peer_id,
@@ -785,7 +878,7 @@ pub async fn submit_register_offbank(
                 rpc_port,
                 &verified,
             )?;
-            Ok::<_, String>(call_data)
+            Ok::<_, String>((call_data,verified.registration_id))
         })().map_err(|e| format!("登记已拒绝：{e}"))?;
         let broadcasting = std::cell::Cell::new(false);
         nodeclient::signing::verify_and_submit_with_handoff(
@@ -796,12 +889,25 @@ pub async fn submit_register_offbank(
             sign_nonce,
             sign_block_number,
             &response_json,
-            |_| { broadcasting.set(true); Ok(()) },
+            |extrinsic| {
+                if let Some(registration_id) = registration_id {
+                    use sp_runtime::traits::{BlakeTwo256,Hash};
+                    let bytes=hex::decode(extrinsic.trim_start_matches("0x")).map_err(|_|"交易编码错误")?;
+                    let hash=format!("{:#x}",BlakeTwo256::hash(&bytes));
+                    let at=nodeclient::query::fetch_finalized_head()?;
+                    let cursor=onapp_offbank::operations::settlement::block_height(receipt_rpc,&at)?;
+                    let identity=crate::health::Identity::new(signing::fetch_genesis_hash()?,&actor_cid_number,&peer_id)?;
+                    crate::tls::record_update(&nodedesktop::security::national_data_dir(&app)?,
+                        &identity,&rpc_domain,rpc_port,registration_id,hash,cursor,registration.expires_at)?;
+                }
+                broadcasting.set(true);
+                Ok(())
+            },
         ).map_err(|e| {
             let invalid = e.strip_prefix("RPC 返回错误: ")
                 .and_then(|json| serde_json::from_str::<Value>(json).ok())
                 .is_some_and(|error| error["code"] == 1010);
-            if !broadcasting.get() || invalid { format!("登记已拒绝：{e}") } else { e }
+            if !broadcasting.get() || (!registration.update && invalid) { format!("登记已拒绝：{e}") } else { e }
         })
     })
     .await
@@ -821,79 +927,11 @@ pub async fn verify_offbank_registration_signature(
         let (verified,_,ready) = registration.verify(&expected_public_key,&actor_cid_number,
             &actor_role_code,&peer_id,&rpc_domain,rpc_port,None,None)?;
         if !ready { return Err("机构联署尚未完成".into()); }
-        let data = build_register_call_data(&actor_cid_number,&actor_role_code,&peer_id,
+        let data = build_node_call_data(registration.update,&actor_cid_number,&actor_role_code,&peer_id,
             &rpc_domain,rpc_port,&verified)?;
         signing::verify_chain_response(&request_id,&expected_public_key,&expected_payload_hash,
             &data,sign_nonce,sign_block_number,&response_json)
     }).await.map_err(|_|"清算行登记验签中断")?
-}
-
-#[tauri::command]
-pub async fn build_update_offbank_endpoint_request(
-    app: AppHandle,
-    signer_public_key: String,
-    actor_cid_number: String,
-    actor_role_code: String,
-    new_domain: String,
-    new_port: u16,
-) -> Result<nodeclient::signing::VoteSignRequestResult, String> {
-    let status = nodecontrol::identity::current_status(&app)?;
-    if !status.running {
-        return Err("节点未运行".to_string());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        sign_request(
-            &signer_public_key,
-            build_update_endpoint_call_data(
-                &actor_cid_number,
-                &actor_role_code,
-                &new_domain,
-                new_port,
-            )?,
-        )
-    })
-    .await
-    .map_err(|e| format!("build_update_offbank_endpoint task failed:{e}"))?
-}
-
-#[tauri::command]
-#[allow(clippy::too_many_arguments)]
-pub async fn submit_update_offbank_endpoint(
-    app: AppHandle,
-    request_id: String,
-    expected_public_key: String,
-    expected_payload_hash: String,
-    actor_cid_number: String,
-    actor_role_code: String,
-    new_domain: String,
-    new_port: u16,
-    sign_nonce: u32,
-    sign_block_number: u64,
-    response_json: String,
-) -> Result<nodeclient::signing::VoteSubmitResult, String> {
-    let status = nodecontrol::identity::current_status(&app)?;
-    if !status.running {
-        return Err("节点未运行".to_string());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        let call_data = build_update_endpoint_call_data(
-            &actor_cid_number,
-            &actor_role_code,
-            &new_domain,
-            new_port,
-        )?;
-        nodeclient::signing::verify_and_submit(
-            &request_id,
-            &expected_public_key,
-            &expected_payload_hash,
-            &call_data,
-            sign_nonce,
-            sign_block_number,
-            &response_json,
-        )
-    })
-    .await
-    .map_err(|e| format!("submit_update_offbank_endpoint task failed:{e}"))?
 }
 
 #[tauri::command]
@@ -1054,11 +1092,24 @@ fn build_register_call_data(
 }
 
 /// 构造 update_offbank 的 call_data。 / Construct the call_data of update_offbank.
-pub(crate) fn build_update_endpoint_call_data(
+// 统一扫码流程最终签署各自的链上调用。
+fn build_node_call_data(
+    update: bool, cid: &str, role: &str, peer: &str, domain: &str, port: u16,
+    verified: &VerifiedRegistration,
+) -> Result<Vec<u8>, String> {
+    if update {
+        build_update_endpoint_call_data(cid, role, domain, port, verified)
+    } else {
+        build_register_call_data(cid, role, peer, domain, port, verified)
+    }
+}
+
+fn build_update_endpoint_call_data(
     actor_cid_number: &str,
     actor_role_code: &str,
     new_domain: &str,
     new_port: u16,
+    verified: &VerifiedRegistration,
 ) -> Result<Vec<u8>, String> {
     if actor_cid_number.is_empty()
         || actor_cid_number.len() > genesis::core_const::CID_NUMBER_MAX_BYTES as usize
@@ -1085,6 +1136,9 @@ pub(crate) fn build_update_endpoint_call_data(
                 .try_into()
                 .map_err(|_| "RPC域名超长")?,
             new_port,
+            expected: verified.expected,
+            expires_at: verified.expires_at,
+            approvals: verified.approvals.clone(),
         })
         .encode(),
     )

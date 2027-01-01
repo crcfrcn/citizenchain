@@ -1,20 +1,12 @@
 import {ok} from 'node:assert/strict'; import {execFileSync} from 'node:child_process';
 import {chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
-import {createHash, randomUUID} from 'node:crypto';
-import {pathToFileURL} from 'node:url'; import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
-import {odooLock, odooPython, prepareOdoo} from '../onapp/src/odoo.mjs';
+import {randomUUID} from 'node:crypto';
+import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
+import {buildApplications, deliversModule, executable as applicationExecutable, frontendLocks, requireModuleDelivery, validateResources as validateApplicationResources} from './onapp.mjs';
 import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease,moduleVersionParts,moduleBuildVersion} from './config.mjs';
 
-const tuyuModules = ['tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
-const applicationModules = ['personal', 'private', 'offbank', ...tuyuModules];
-
-export function requireDesktopApplications(platform, catalog) {
-  const installed = new Set(catalog.map(module => module.id));
-  const missing = applicationModules.filter(id => !installed.has(id));
-  ok(missing.length === 0, `${platform} 整包缺少链上应用模块：${missing.join('、')}`);
-}
-
+const deliveredModules = moduleIds.filter(id => deliversModule(id));
 // Tauri 在资源装配之后才生成主程序。签名前核对它的动态库，禁止运行时加载构建机上的 OpenSSL。
 export function packageDarwinMain(artifact, root, run) {
   const contents = join(artifact, 'Contents');
@@ -40,12 +32,12 @@ export function packageDarwinMain(artifact, root, run) {
   }
 }
 
-export function relocateDarwinLibraries({resources, pgOut, root, run, copy, appResources}) {
+export function relocateDarwinLibraries({resources, pgOut, root, run, copy, moduleRoots}) {
   // 资源包包含网页和静态资源；先读文件头，再让系统工具认定候选可执行件。
   const signatures = new Set([0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca]);
   const header = Buffer.alloc(4);
   const candidates = readdirSync(resources, {recursive: true, withFileTypes: true}).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
-  const files = candidates.filter(file => !file.startsWith(join(appResources, 'odoo') + sep)).filter(file => {
+  const files = candidates.filter(file => {
     const fd = openSync(file, 'r');
     try {
       return readSync(fd, header) === 4 && signatures.has(header.readUInt32BE())
@@ -81,8 +73,7 @@ export function relocateDarwinLibraries({resources, pgOut, root, run, copy, appR
         const sibling = join(dirname(file), basename(source));
         if (existsSync(sibling)) source = sibling;
       }
-      const moduleRoot = [join(resources, 'onstate-bin', 'modules'), join(appResources, 'modules')]
-        .find(path => file.startsWith(path + sep));
+      const moduleRoot = moduleRoots.find(path => file.startsWith(path + sep));
       const moduleLib = moduleRoot && join(moduleRoot, relative(moduleRoot, file).split(sep)[0], 'lib');
       const dest = join(moduleLib ?? join(pgOut, 'lib'), basename(source));
       if (!existsSync(dest)) {
@@ -99,12 +90,13 @@ export function relocateDarwinLibraries({resources, pgOut, root, run, copy, appR
 }
 
 export function validateModuleArtifact(directory, id, platform, version) {
+  requireModuleDelivery(id);
   const release = moduleRelease(id);
   moduleVersionParts(version);
   ok(product.platforms[platform]?.bundle, '模块平台不符');
   const contents = join(directory, 'Contents');
   const resources = join(contents, 'Resources');
-  const program = release.group === 'onapp' ? 'onapp' : id === 'onstate' ? id : `onstate-${id}`;
+  const program = release.group === 'onstate' ? (id === 'onstate' ? id : `onstate-${id}`) : applicationExecutable;
   const executable = join(contents, platform === 'macos' ? 'MacOS' : 'bin',
     program + (platform === 'windows' ? '.exe' : ''));
   ok(lstatSync(executable).isFile() && lstatSync(executable).size > 0, '模块可执行文件缺失');
@@ -122,45 +114,8 @@ export function validateModuleArtifact(directory, id, platform, version) {
         ok(desc.id === id && desc.version === version, '链上中国前端版本与安装清单不符');
       }
     }
-  } else if (id !== 'onapp') {
-    if (tuyuModules.includes(id)) {
-      const odoo = join(resources, 'odoo');
-      for (const path of [odooPython(odoo, platform), join(odoo, 'odoo/odoo-bin'), join(odoo, 'serve.py')]) {
-        ok(lstatSync(realpathSync(path)).isFile(), '途遇 Odoo 运行件缺失：' + path);
-      }
-    }
-    const entries = JSON.parse(readFileSync(join(resources, 'modules.json'), 'utf8'));
-    ok(entries.length === 1 && entries[0].id === id, '链上应用候选包必须只包含指定模块');
-    if (id === 'offbank') {
-      // 经营工作台独立交付，按宿主实际加载位置验包，禁止用公共登录页代替工作台。
-      const [entry] = entries;
-      ok(entry.name === release.title && entry.url === 'https://offbank.crcfrcn.com'
-        && entry.icon === 'bank.svg', '清算银行模块名称、管理域名或图标声明无效');
-      const file = (...parts) => {
-        let path = resources;
-        for (const [index,part] of parts.entries()) {
-          path = join(path, part);
-          const stat = lstatSync(path);
-          ok(index === parts.length-1 ? stat.isFile() && stat.size > 0 : stat.isDirectory(),
-            '清算银行资源缺失或类型错误：' + part);
-        }
-        return path;
-      };
-      const frontend = ['modules', id, 'frontend'];
-      const html = readFileSync(file(...frontend, 'index.html'), 'utf8');
-      ok(html.includes('src="/onapp-assets/assets/workspace.js"'), '清算银行工作台入口未引用独立脚本');
-      file(...frontend, 'assets', 'workspace.js');
-      const icon = readFileSync(file('icons', entry.icon));
-      const original = readFileSync(join(import.meta.dirname, '../assets/icons/bank.svg'));
-      ok(icon.equals(original) && icon.length <= 256 * 1024
-        && !/<(?:script|foreignObject|image|use|style)\b|\bon[a-z]+\s*=|href\s*=|url\s*\(/iu.test(icon.toString('utf8')),
-        '清算银行图标格式无效');
-      const contract = JSON.parse(readFileSync(file('offbank.json'), 'utf8'));
-      ok(contract.id === id && contract.routing === 'subject' && contract.host === actual.interface && contract.platform === platform
-        && /^[0-9a-f]{64}$/u.test(contract.database), '清算银行宿主合同与平台不符');
-    } else {
-      ok(lstatSync(join(resources, 'frontend/index.html')).size > 0, '链上应用登录页缺失');
-    }
+  } else {
+    validateApplicationResources(resources, release, platform, actual.interface);
   }
 }
 
@@ -190,6 +145,7 @@ if (import.meta.main && process.argv[2] === 'sign-module') {
 } else if (import.meta.main) {
 const root = resolve(import.meta.dirname, '..'), local = process.argv[2] === 'compile', platform = process.argv[local ? 3 : 2], plan = product.platforms[platform];
 const selected = process.argv[local ? 4 : 3];
+if (selected) requireModuleDelivery(selected);
 const release = selected ? {...moduleRelease(selected), version: moduleBuildVersion(selected, {verify:true})} : undefined;
 const stateSelected = release?.group === 'onstate';
 const stateModules = moduleIds.filter(id => id !== 'onstate' && moduleRelease(id).group === 'onstate');
@@ -200,7 +156,7 @@ ok(plan?.bundle && process.platform === plan.host && process.arch === plan.arch
 const work = join(root, 'target/build', selected ? join(platform, selected) : local ? 'local-darwin' : platform), output = join(work, 'artifact'), resources = join(work, 'resources'); const shared = join(homedir(), 'tataku'), target = join(work, 'cargo-target'), frontend = join(root, 'node/frontend'); const node = realpathSync(local && platform === 'macos' ? join(shared, 'bin/node') : process.execPath), npm = join(dirname(node), platform === 'windows' ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js');
 const env = {...process.env, NODE: node, CITIZENCHAIN_SOURCE_ROOT: root, CITIZENCHAIN_WORK_DIR: work, CITIZENCHAIN_BUILD_PLATFORM: platform, CARGO_TARGET_DIR: target, SKIP_WASM_BUILD: '1', CITIZENCHAIN_FRONTEND_DIST: join(work, 'frontend')};
 const bundleVersions = release ? {[selected]: release.version}
-  : Object.fromEntries(moduleIds.map(id => [id, moduleBuildVersion(id, {verify:true})]));
+  : Object.fromEntries(deliveredModules.map(id => [id, moduleBuildVersion(id, {verify:true})]));
 env.CITIZENCHAIN_MODULE_VERSION_MAP = JSON.stringify(bundleVersions);
 if (local && platform === 'macos') Object.assign(env, {PATH: [join(shared, 'bin'), '/opt/homebrew/bin', process.env.PATH].join(delimiter), RUSTUP_TOOLCHAIN: product.tools.rust, CARGO_HOME: join(shared, 'rust/cargo'), RUSTUP_HOME: join(shared, 'rust/rustup'), DEVELOPER_DIR: join(shared, 'Xcode.app/Contents/Developer'), PROTOC: process.env.PROTOC || '/opt/homebrew/bin/protoc', CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP: 'none', LIBCLANG_PATH: join(shared, 'Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib'), OPENSSL_DIR: join(shared, 'libraries/openssl')});
 // 运行件和依赖从本产品的原锁与隔离输入准备。
@@ -220,16 +176,11 @@ const run = (cmd, args, cwd = root, stdio = 'inherit') => execFileSync(cmd, args
   cwd, env, stdio: stdio === 'inherit' && local ? ['inherit', 'inherit', 1] : stdio, encoding: 'utf8',
 });
 mkdirSync(work, {recursive: true}); ok(realpathSync(work) === work); for (const path of [output, resources, join(work, 'onstate-modules')]) rmSync(path, {recursive: true, force: true});
-const odooRuntime = !selected || tuyuModules.includes(selected)
-  ? prepareOdoo(resolve(env.CITIZENCHAIN_ODOO_INPUT ?? join(tools, 'sources/odoo')), work, platform, env)
-  : undefined;
 // 每个产品只准备自己的锁。公民付通过运行时公开模块加载。
 const locks = !selected ? product.locks.filter(path => path.endsWith('package-lock.json'))
-  : selected === 'onapp' ? []
-  : ['crates/protocol/web/package-lock.json', ...(stateSelected
-      ? ['onstate/src/frontend/package-lock.json',
-         ...(selected === 'onstate' ? [] : [`onstate/${selected}/frontend/package-lock.json`])]
-      : [`onapp/${['personal', 'offbank'].includes(selected) ? selected : 'private'}/frontend/package-lock.json`])];
+  : stateSelected ? ['crates/protocol/web/package-lock.json', 'onstate/src/frontend/package-lock.json',
+      ...(selected === 'onstate' ? [] : [`onstate/${selected}/frontend/package-lock.json`])]
+    : frontendLocks(selected);
 for (const lock of locks) {
   const packages = JSON.parse(readFileSync(join(root, lock), 'utf8')).packages;
   // 本地依赖可能由 npm 打包或创建链接，沿用各工程锁记录的形式。
@@ -262,7 +213,7 @@ function emitModule(source, executable) {
   }) + '\n');
   if (platform === 'macos') {
     relocateDarwinLibraries({resources: contents, pgOut: join(contents, 'Frameworks'),
-      root, run, copy, appResources: assets});
+      root, run, copy, moduleRoots: [join(contents, 'onstate-bin', 'modules'), join(assets, 'modules')]});
     const info = join(contents, 'Info.plist');
     run('/usr/bin/plutil', ['-create', 'xml1', info]);
     for (const [key, value] of Object.entries({
@@ -282,12 +233,6 @@ if (stateSelected) {
     : join(work, 'onstate-modules', selected, 'frontend');
   copy(frontend, join(source, 'frontend'));
   emitModule(source, executable);
-} else if (selected === 'onapp') {
-  const source = join(resources, 'module');
-  mkdirSync(source, {recursive: true});
-  run(env.CARGO || 'cargo', ['--config', 'config.toml', 'build', '--release', '--locked',
-    ...(local ? ['--offline'] : []), '-p', 'onapp', '--bin', 'onapp', '--no-default-features', '--features', 'platform']);
-  emitModule(source, 'onapp');
 } else {
 if (!selected) {
   run(node, ['scripts/onstate.mjs', 'native']);
@@ -299,63 +244,11 @@ if (!selected) {
     }
   }
 }
-// 模块声明与运行件配方归各自目录。节点为就绪的模块统一装配登录宿主。
-const applications = join(root, 'onapp'), appResources = join(resources, 'onapp-bin');
-const catalog = [];
-for (const folder of readdirSync(applications, {withFileTypes: true}).filter(item => item.isDirectory()).map(item => item.name).sort()) {
-  if (!applicationModules.includes(folder) || (selected && selected !== folder)) continue;
-  const source = join(applications, folder), manifest = join(source, 'module.toml');
-  if (!existsSync(manifest)) continue;
-  const recipe = join(source, 'build.mjs');
-  const usesOdoo = tuyuModules.includes(folder);
-  const module = usesOdoo ? null : await import(pathToFileURL(recipe));
-  if (module && !module.enabled(env, local)) continue;
-  const info = Object.fromEntries(readFileSync(manifest, 'utf8').trim().split(/\r?\n/u).map(line => {
-    const entry = /^(id|name|icon|url|version) = ("[^"]+")$/u.exec(line);
-    ok(entry, '应用安装声明无效');
-    return [entry[1], JSON.parse(entry[2])];
-  }));
-  delete info.version;
-  const url = new URL(info.url);
-  ok(info.id === folder && /^[a-z][a-z0-9-]*$/u.test(info.id)
-    && info.icon === (folder === 'offbank' ? 'bank.svg' : info.id + '.png') && info.name.trim()
-    && url.protocol === 'https:' && url.port === '' && url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password);
-  ok(!catalog.some(item => new URL(item.url).origin === url.origin), '应用地址重复');
-  if (module) run(node, [recipe]);
-  mkdirSync(join(appResources, 'icons'), {recursive: true});
-  cpSync(module ? join(source, module.iconSource) : join(root, 'assets/icons', info.icon),
-    join(appResources, 'icons', info.icon));
-  catalog.push(info);
-}
-if (!selected) requireDesktopApplications(platform, catalog);
-if (catalog.length) {
-  if (catalog.some(entry => tuyuModules.includes(entry.id))) {
-    cpSync(odooRuntime, join(appResources, 'odoo'), {recursive: true, verbatimSymlinks: true});
-  }
-  if (selected) env.CITIZENCHAIN_ONAPP_MODULE = selected;
-  else delete env.CITIZENCHAIN_ONAPP_MODULE;
-  if (selected !== 'offbank') run(node, ['onapp/src/frontend/build.mjs']);
-  run(env.CARGO || 'cargo', ['--config', 'config.toml', 'build', '--release', '--locked',
-    ...(selected ? [...(local ? ['--offline'] : []), '--no-default-features', '--features', selected] : []), '-p', 'onapp', '--bin', 'onapp']);
-  const executable = platform === 'windows' ? 'onapp.exe' : 'onapp';
-  cpSync(join(target, 'release', executable), join(appResources, executable));
-  writeFileSync(join(appResources, 'modules.json'), JSON.stringify(catalog) + '\n');
-  for (const entry of catalog) {
-    // 与单模块安装器核对同一 ABI 和业务库合同。其它模块的锁变更不影响当前包。
-    const contract = createHash('sha256').update(entry.id);
-    if (tuyuModules.includes(entry.id)) contract.update(odooLock);
-    writeFileSync(join(appResources, `${entry.id}.json`), JSON.stringify({
-      id: entry.id, host: 2, routing: 'subject', database: contract.digest('hex'), platform,
-    }) + '\n');
-  }
-}
+const application = await buildApplications({root, resources, target, node, env, local, platform, selected, run});
 if (selected) {
-  ok(catalog.length === 1 && catalog[0].id === selected, '选定模块运行件未产出');
-  // 可执行文件由交付目录装配，资源目录只保留模块自己的资源。
-  rmSync(join(appResources, executableName('onapp')));
-  emitModule(appResources, 'onapp');
+  emitModule(application.source, application.executable);
 } else {
-writeFileSync(join(resources, 'modules.json'), JSON.stringify({bundleId: randomUUID().replaceAll('-', ''), modules: moduleIds.map(id => {
+writeFileSync(join(resources, 'modules.json'), JSON.stringify({bundleId: randomUUID().replaceAll('-', ''), modules: deliveredModules.map(id => {
   const {manifest, ...info} = moduleRelease(id);
   return {...info, version: bundleVersions[id]};
 })}) + '\n');
@@ -383,8 +276,9 @@ if (os === 'macos') {
   for (const [key, value] of Object.entries({CFBundleIdentifier: applicationIdentifier(platform)+'.installer', CFBundleExecutable: 'citizenchain-install', CFBundlePackageType: 'APPL', CFBundleVersion: version, CFBundleShortVersionString: version, CFBundleIconFile: iconFile})) run('/usr/bin/plutil', ['-insert', key, '-string', value, info]);
   const settings = join(work, 'InstallerSigning.swift'); writeFileSync(settings, 'enum InstallerSigning { static let identifier = '+JSON.stringify(applicationIdentifier(platform))+'; static let team = "MHYMVRN6FC"; static let version = ' + JSON.stringify(version) + ' }\n');
   run('/usr/bin/xcrun', ['swiftc', '-O', 'node/desktop/installer/macos.swift', settings, '-o', helper]);
-  relocateDarwinLibraries({resources, pgOut, root, run, copy, appResources});
-  if (!local) for (const file of [...readdirSync(resources, {recursive: true, withFileTypes: true}).filter(e => e.isFile() && !join(e.parentPath, e.name).startsWith(join(appResources, 'odoo') + sep) && run('/usr/bin/file', ['-b', join(e.parentPath,e.name)], root, 'pipe').startsWith('Mach-O')).map(e=>join(e.parentPath,e.name)), dirname(bundle)]) run('/usr/bin/codesign', ['--force', '--timestamp', '--options', 'runtime', '--sign', env.APPLE_SIGNING_IDENTITY, file]);
+  relocateDarwinLibraries({resources, pgOut, root, run, copy,
+    moduleRoots: [join(resources, 'onstate-bin', 'modules'), join(application.source, 'modules')]});
+  if (!local) for (const file of [...readdirSync(resources, {recursive: true, withFileTypes: true}).filter(e => e.isFile() && run('/usr/bin/file', ['-b', join(e.parentPath,e.name)], root, 'pipe').startsWith('Mach-O')).map(e=>join(e.parentPath,e.name)), dirname(bundle)]) run('/usr/bin/codesign', ['--force', '--timestamp', '--options', 'runtime', '--sign', env.APPLE_SIGNING_IDENTITY, file]);
 }
 if (os === 'linux') {
   const desktop=join(installer,'citizenchain.desktop');

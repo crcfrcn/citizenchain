@@ -192,6 +192,14 @@ it('任职管理只有一个列表，左标题右任免按钮',async()=>{
   expect(host.textContent).not.toContain('任职人员');
 });
 
+it('读取任免记录失败时只提示错误', async () => {
+  mocks.call.mockRejectedValueOnce(new Error('任免记录暂不可用'));
+  await act(async () => root.render(<Appointments auth={auth}/>));
+  expect(host.textContent).toContain('任免记录暂不可用');
+  expect(buttons('刷新')).toHaveLength(0);
+  expect(mocks.call).toHaveBeenCalledTimes(1);
+});
+
 it('机构信息三列左右显示名称和值，法定代表人独立显示在下方',async()=>{
   await act(async()=>root.render(<CourtyardWorkspace auth={auth}/>));
   await click('机构管理');

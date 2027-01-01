@@ -47,6 +47,8 @@ pub const QR_ACTION_OFFBANK_APPROVAL: u16 = 36;
 pub const QR_ACTION_OFFBANK_EXIT: u16 = 37;
 /// 仅批准本节点单一签名钱包的更换。
 pub const QR_ACTION_OFFBANK_KEY_CHANGE: u16 = 38;
+/// 机构联署修改本行端点，发起钱包另签 19:8 交易。
+pub const QR_ACTION_OFFBANK_ENDPOINT: u16 = 39;
 pub const OFFBANK_KEY_CHANGE_DOMAIN: &[u8] = b"offbank/node-key-change/v2";
 
 /// 机构配置逐岗审批，签署完整的 SCALE 配置请求。 / Approve an institution configuration in a specific role.

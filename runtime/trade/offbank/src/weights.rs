@@ -43,7 +43,7 @@ pub trait WeightInfo {
 	fn fee_rate() -> Weight;
 	fn max_fee() -> Weight;
 	fn register_offbank(administrators: u64, approvals: u32) -> Weight;
-	fn update_offbank() -> Weight;
+	fn update_offbank(administrators: u64, approvals: u32) -> Weight;
 	fn unregister_offbank(administrators: u64, approvals: u32) -> Weight;
 }
 
@@ -153,10 +153,11 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	}
 
 	/// 更新清算行节点 RPC 端点。
-	fn update_offbank() -> Weight {
-		Weight::from_parts(55_000_000, 0)
-			.saturating_add(Weight::from_parts(0, 5_000))
-			.saturating_add(T::DbWeight::get().reads(5))
+	fn update_offbank(administrators: u64, approvals: u32) -> Weight {
+		Weight::from_parts(55_000_000, 5_000)
+            .saturating_add(Weight::from_parts(90_000_000, 9_000).saturating_mul(administrators))
+            .saturating_add(Weight::from_parts(1_000_000_000, 100_000).saturating_mul(approvals.into()))
+			.saturating_add(T::DbWeight::get().reads(5 + administrators.saturating_mul(4) + u64::from(approvals) * 4))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
 
@@ -243,10 +244,11 @@ impl WeightInfo for () {
 			.saturating_add(qualification(RocksDbWeight::get()))
             .saturating_add(reserve_funds(RocksDbWeight::get(), 1))
 	}
-	fn update_offbank() -> Weight {
-		Weight::from_parts(55_000_000, 0)
-			.saturating_add(Weight::from_parts(0, 5_000))
-			.saturating_add(RocksDbWeight::get().reads(5))
+	fn update_offbank(administrators: u64, approvals: u32) -> Weight {
+		Weight::from_parts(55_000_000, 5_000)
+            .saturating_add(Weight::from_parts(90_000_000, 9_000).saturating_mul(administrators))
+            .saturating_add(Weight::from_parts(1_000_000_000, 100_000).saturating_mul(approvals.into()))
+			.saturating_add(RocksDbWeight::get().reads(5 + administrators.saturating_mul(4) + u64::from(approvals) * 4))
 			.saturating_add(RocksDbWeight::get().writes(1))
 	}
 	fn unregister_offbank(administrators: u64, approvals: u32) -> Weight {

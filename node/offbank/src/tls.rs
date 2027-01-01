@@ -20,17 +20,69 @@ type Secret = Zeroizing<Vec<u8>>;
 type Result<T> = std::result::Result<T, String>;
 static CHANGE: Mutex<()> = Mutex::new(());
 static LIVE: Mutex<Option<Weak<crate::Endpoint>>> = Mutex::new(None);
+static PREVIEW: Mutex<Option<Preview>> = Mutex::new(None);
+
+struct Preview {
+    profile: Profile,
+    key: Secret,
+    started: std::time::Instant,
+}
+
+/// 待接管记录与现用配置共用一次原子写入，私钥沿用系统凭据存储。
+#[derive(Serialize, Deserialize)]
+struct Pending {
+    profile: Profile,
+    tx_hash: String,
+    genesis_hash: String,
+    peer: String,
+    registration: [u8; 32],
+    cursor: u32,
+    expires_at: u64,
+    confirmed_at: Option<u32>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct UpdateStatus {
+    cid: String,
+    tx_hash: String,
+    state: UpdateState,
+    reason: Option<String>,
+}
+
+#[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+enum UpdateState {
+    Waiting,
+    Applying,
+    Applied,
+    Failed,
+}
+
+#[derive(Default)]
+struct Saved {
+    active: Option<Profile>,
+    pending: Option<Pending>,
+    result: Option<UpdateStatus>,
+}
+
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Mode {
+    #[default]
+    Active,
+    Probe,
+    Inactive,
+}
 
 /// 仅保存公有证书链及系统保护的密文或钥匙串引用。
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-#[derive(PartialEq, Eq)]
 struct Credential {
     chain: Vec<String>,
     protected: String,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
     pub cid: String,
@@ -41,6 +93,8 @@ pub struct Profile {
     server: Credential,
     client: Option<Credential>,
     roots: Vec<String>,
+    #[serde(skip)]
+    mode: Mode,
     #[serde(skip)]
     active_client: std::sync::OnceLock<CertifiedKey>,
 }
@@ -59,6 +113,7 @@ pub struct Status {
     keychain: bool,
     certificate_present: bool,
     private_key_present: bool,
+    update: Option<UpdateStatus>,
 }
 
 #[derive(Deserialize)]
@@ -83,6 +138,8 @@ pub enum Action {
     Reload,
     Server,
     Register,
+    Preview,
+    Restore,
     Keychain,
     Client,
     Trust,
@@ -315,14 +372,45 @@ mod vault {
     pub(super) fn retire(_: &str) {}
 }
 
+impl Saved {
+    fn load(dir: &Path) -> Result<Self> {
+        let Some(text) = security::read_text(&dir.join(FILE))? else {
+            return Ok(Self::default());
+        };
+        let mut values: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&text).map_err(|_| "清算行 HTTPS 设置损坏")?;
+        let parse_error = |_| "清算行 HTTPS 设置损坏";
+        let pending = values.remove("pending").map(serde_json::from_value).transpose().map_err(parse_error)?;
+        let result = values.remove("update_result").map(serde_json::from_value).transpose().map_err(parse_error)?;
+        let active = if values.is_empty() {
+            None
+        } else {
+            let profile: Profile = serde_json::from_value(values.into()).map_err(parse_error)?;
+            profile.authority()?;
+            Some(profile)
+        };
+        Ok(Self {active, pending, result})
+    }
+
+    fn write(&self, dir: &Path) -> Result<()> {
+        let mut values = match &self.active {
+            Some(active) => serde_json::to_value(active).map_err(|_| "设置编码失败")?
+                .as_object().cloned().ok_or("设置编码失败")?,
+            None => serde_json::Map::new(),
+        };
+        if let Some(pending) = &self.pending {
+            values.insert("pending".into(), serde_json::to_value(pending).map_err(|_| "设置编码失败")?);
+        }
+        if let Some(result) = &self.result {
+            values.insert("update_result".into(), serde_json::to_value(result).map_err(|_| "设置编码失败")?);
+        }
+        security::write_secret_text_atomic(&dir.join(FILE), &serde_json::Value::Object(values).to_string())
+    }
+}
+
 impl Profile {
     pub fn load(dir: &Path) -> Result<Option<Self>> {
-        let Some(text) = security::read_text(&dir.join(FILE))? else {
-            return Ok(None);
-        };
-        let profile: Self = serde_json::from_str(&text).map_err(|_| "清算行 HTTPS 设置损坏")?;
-        profile.authority()?;
-        Ok(Some(profile))
+        Ok(Saved::load(dir)?.active)
     }
 
     #[cfg(test)]
@@ -336,14 +424,25 @@ impl Profile {
     }
 
     pub fn write(&self, dir: &Path) -> Result<()> {
-        let text = serde_json::to_string(self).map_err(|_| "设置编码失败")?;
-        security::write_secret_text_atomic(&dir.join(FILE), &text)
+        let mut saved = Saved::load(dir)?;
+        if saved.pending.is_some() { return Err("端点修改尚待接管".into()); }
+        saved.active = Some(self.clone());
+        saved.result = None;
+        saved.write(dir)
     }
 
     // 服务端换证不改变银行间身份，信任根或客户端变化必须重新核验。
     pub fn same_business(&self, other: &Self) -> bool {
         self.cid == other.cid && self.domain == other.domain && self.port == other.port
             && self.listen == other.listen && self.roots == other.roots && self.client == other.client
+    }
+
+    /// 预检私钥只在内存中，未取得链上最终确认前只开放身份探测。
+    pub fn probe_only(&self) -> bool { self.mode != Mode::Active || self.server.protected.is_empty() }
+
+    pub(crate) fn matches_probe(&self, candidate: &Self) -> bool {
+        self.mode == Mode::Probe && self.same_business(candidate)
+            && self.server == candidate.server
     }
 
     pub fn authority(&self) -> Result<String> {
@@ -397,7 +496,7 @@ impl Profile {
     }
 
     pub fn outer_gateway(&self) -> bool {
-        crate::relay::is_default(&self.domain,self.port)
+        self.mode != Mode::Inactive && crate::relay::is_default(&self.domain,self.port)
             && (self.server.protected=="cloudflare"
                 || std::env::var_os("CITIZENCHAIN_OFFBANK_RELAY_GATEWAY").is_some_and(|value|value=="1"))
     }
@@ -602,6 +701,7 @@ fn label(cid: &str, client: bool) -> String {
 pub struct Change {
     pub profile: Profile,
     pub config: Option<(Arc<ServerConfig>, bool)>,
+    pub save: bool,
     pub reply: std::sync::mpsc::Sender<Result<()>>,
 }
 
@@ -618,16 +718,168 @@ pub fn attach(dir: &Path) -> Result<futures::channel::mpsc::UnboundedReceiver<Ch
     Ok(rx)
 }
 
-fn apply(dir: &Path, mut profile: Profile, imported: bool) -> Result<()> {
-    let tx = CONTROL.lock().map_err(|_| "清算行控制锁异常")?.as_ref()
-        .filter(|(base,_)| base == dir).map(|(_,tx)|tx.clone()).ok_or("本机节点未运行")?;
+fn apply(dir: &Path, mut profile: Profile, imported: bool, save: bool) -> Result<()> {
     profile.authority()?;
     let config = if profile.enabled || imported || profile.outer_gateway() {
         Some(profile.prepare()?)
     } else { None };
+    apply_config(dir, profile, config, save)
+}
+
+fn apply_config(dir: &Path, profile: Profile, config: Option<(Arc<ServerConfig>, bool)>, save: bool) -> Result<()> {
+    let tx = CONTROL.lock().map_err(|_| "清算行控制锁异常")?.as_ref()
+        .filter(|(base,_)| base == dir).map(|(_,tx)|tx.clone()).ok_or("本机节点未运行")?;
     let (reply, result) = std::sync::mpsc::channel();
-    tx.unbounded_send(Change {profile, config, reply}).map_err(|_| "本机节点已停止")?;
+    tx.unbounded_send(Change {profile, config, save, reply}).map_err(|_| "本机节点已停止")?;
     result.recv().map_err(|_| "清算行控制任务已退出")?
+}
+
+fn live() -> Result<Option<Arc<crate::Endpoint>>> {
+    Ok(LIVE.lock().map_err(|_| "服务状态不可用")?.as_ref().and_then(Weak::upgrade))
+}
+
+fn restore_active(dir: &Path, saved: &Saved, candidate: &Profile) -> Result<()> {
+    if let Some(active) = &saved.active {
+        apply(dir, active.clone(), false, false)
+    } else {
+        let mut inactive = candidate.clone();
+        inactive.enabled = false;
+        inactive.mode = Mode::Inactive;
+        apply_config(dir, inactive, None, false)
+    }
+}
+
+fn restore_preview(dir: &Path, cid: &str) -> Result<Status> {
+    let mut slot = PREVIEW.lock().map_err(|_| "端点测试不可用")?;
+    if let Some(preview) = slot.as_ref() {
+        if preview.profile.cid != cid { return Err("端点测试机构不符".into()); }
+        restore_active(dir, &Saved::load(dir)?, &preview.profile)?;
+        slot.take();
+    }
+    status(dir, cid)
+}
+
+fn expire_preview(dir: &Path, cid: &str, started: std::time::Instant) -> Result<()> {
+    let _guard = CHANGE.lock().map_err(|_| "清算行修改锁异常")?;
+    let current = PREVIEW.lock().map_err(|_| "端点测试不可用")?.as_ref()
+        .is_some_and(|candidate| candidate.profile.cid == cid && candidate.started == started);
+    if current { restore_preview(dir, cid)?; }
+    Ok(())
+}
+
+/// 只在交易验签后、首次广播前保存候选。磁盘上的现用配置始终可供重启加载。
+pub(crate) fn record_update(
+    dir: &Path, identity: &crate::health::Identity, domain: &str, port: u16,
+    registration: [u8; 32], tx_hash: String, cursor: u32, expires_at: u64,
+) -> Result<()> {
+    let _guard = CHANGE.lock().map_err(|_| "清算行修改锁异常")?;
+    let mut saved = Saved::load(dir)?;
+    if saved.pending.is_some() { return Err("端点修改尚待接管".into()); }
+    let mut slot = PREVIEW.lock().map_err(|_| "端点测试不可用")?;
+    let preview = slot.as_ref().filter(|p| p.profile.cid == identity.offbank_cid &&
+        p.profile.domain == domain && p.profile.port == port).ok_or("请重新进行端点自测")?;
+    let mut profile = preview.profile.clone();
+    profile.mode = Mode::Active;
+    let reference = vault::seal(&label(&profile.cid, false), &preview.key)?;
+    profile.server.protected.clone_from(&reference);
+    saved.pending = Some(Pending {profile, tx_hash, genesis_hash: identity.genesis_hash.clone(), peer: identity.peer_id.clone(),
+        registration, cursor, expires_at, confirmed_at:None});
+    if let Err(error) = saved.write(dir) {
+        vault::retire(&reference);
+        return Err(error);
+    }
+    slot.take();
+    Ok(())
+}
+
+fn pending_status(pending: &Pending, state: UpdateState, reason: Option<String>) -> UpdateStatus {
+    UpdateStatus {cid:pending.profile.cid.clone(), tx_hash:pending.tx_hash.clone(), state, reason}
+}
+
+fn retire_server(profile: &Profile) {
+    if profile.server.protected.starts_with(&format!("{}-", label(&profile.cid, false))) {
+        vault::retire(&profile.server.protected);
+    }
+}
+
+fn reject_update(dir: &Path, mut saved: Saved, reason: String) -> Result<()> {
+    let pending = saved.pending.take().ok_or("缺少待接管端点")?;
+    restore_active(dir, &saved, &pending.profile)?;
+    saved.result = Some(pending_status(&pending, UpdateState::Failed, Some(reason)));
+    saved.write(dir)?;
+    retire_server(&pending.profile);
+    Ok(())
+}
+
+fn commit_update(saved: &Saved, endpoint: &crate::Endpoint,
+    persist: impl FnOnce(&Saved) -> Result<()>,
+) -> Result<()> {
+    let pending = saved.pending.as_ref().filter(|p|p.confirmed_at.is_some()).ok_or("待接管交易尚未最终确认")?;
+    let promoted = Arc::new(pending.profile.clone());
+    let next = Saved {active:Some((*promoted).clone()), pending:None,
+        result:Some(pending_status(pending,UpdateState::Applied,None))};
+    // 同一个已通过探测的监听器直接解除预检限制，避免重新加载证书或重启中继。
+    endpoint.commit_probe(promoted, || persist(&next))
+}
+
+/// 恢复任务由原生节点启动。预检和回滚沿用原 HTTPS 控制任务，接管只认实际运行的身份。
+pub fn recover_update(dir: &Path, genesis: [u8;32], peer: &str) -> Result<()> {
+    let Ok(_guard) = CHANGE.try_lock() else { return Ok(()); };
+    let mut saved = Saved::load(dir)?;
+    let Some(pending) = saved.pending.as_ref() else {
+        // 若进程在落盘后结束，启动时的暂时绑定失败也可以自动重试。
+        if let Some(active) = saved.active.as_ref().filter(|p|p.enabled) {
+            let committed = saved.result.as_ref().is_some_and(|r|r.cid==active.cid && r.state==UpdateState::Applied);
+            if committed && live()?.is_none() { apply(dir,active.clone(),false,false)?; }
+        }
+        return Ok(());
+    };
+    if pending.genesis_hash != hex::encode(genesis) || pending.peer != peer {
+        return Err("待接管记录与本节点不符".into());
+    }
+    if pending.confirmed_at.is_none() {
+        // 广播后等待最终性期间恢复旧监听，重启也只加载现用配置。
+        if live()?.map(|endpoint|endpoint.profile()).transpose()?.is_some_and(|p|p.probe_only()) {
+            restore_active(dir, &saved, &pending.profile)?;
+        }
+        let pending = saved.pending.as_mut().ok_or("缺少待接管端点")?;
+        match crate::commands::endpoint_result(&pending.tx_hash, pending.cursor, pending.expires_at,
+            &pending.profile.cid, &pending.profile.domain, pending.profile.port)? {
+            crate::commands::EndpointResult::Waiting(cursor) => {
+                if cursor != pending.cursor { pending.cursor = cursor; saved.write(dir)?; }
+                return Ok(());
+            }
+            crate::commands::EndpointResult::Failed(reason) => return reject_update(dir,saved,reason),
+            crate::commands::EndpointResult::Confirmed(height) => { pending.confirmed_at = Some(height); saved.write(dir)?; }
+        }
+    }
+    let pending = saved.pending.as_ref().ok_or("缺少待接管端点")?;
+    if crate::commands::finalized_height()? < pending.confirmed_at.ok_or("未取得最终确认")? {
+        return Ok(());
+    }
+    let profile = &pending.profile;
+    let identity = crate::health::Identity::new(genesis, &profile.cid, peer)?;
+    let route = || crate::health::route_registration(&identity, &profile.domain, profile.port);
+    if route()? != Some(pending.registration) {
+        return reject_update(dir,saved,"登记节点或端点已变更".into());
+    }
+    let mut trial = profile.clone();
+    trial.mode = Mode::Probe;
+    let result = (||{
+        apply(dir,trial,true,false)?;
+        if !crate::health::run_endpoint_connectivity_test(&profile.domain,profile.port,&identity).all_ok {
+            return Err("新端点尚未接通".into());
+        }
+        if route()? != Some(pending.registration) { return Err("登记节点或端点已变更".into()); }
+        let endpoint = live()?.ok_or("新端点尚未监听")?;
+        commit_update(&saved,&endpoint,|next|next.write(dir))
+    })();
+    if let Err(error) = result {
+        restore_active(dir,&saved,profile)?;
+        return Err(error);
+    }
+    if let Some(active) = saved.active.as_ref() { retire_server(active); }
+    Ok(())
 }
 
 pub fn listening(endpoint: Option<&Arc<crate::Endpoint>>) {
@@ -670,19 +922,18 @@ fn registration_key(profile: Option<&Profile>) -> Result<Secret> {
 }
 
 pub fn status(dir: &Path, cid: &str) -> Result<Status> {
-    let profile = Profile::load(dir)?;
-    let saved = profile.as_ref().filter(|p| p.cid == cid || cid.is_empty());
+    let config = Saved::load(dir)?;
+    let profile = config.active.as_ref();
+    let saved = profile.filter(|p| p.cid == cid || cid.is_empty());
     // 未选机构时只公开本机凭据存在状态。选中其他机构时不复用原机构凭据。
     let can_read = saved.is_some() || profile.is_none();
     let certificate_present = can_read && registration_chain(saved).is_ok_and(|chain| !chain.is_empty());
     let private_key_present = can_read && registration_key(saved).is_ok_and(|key| !key.is_empty());
     let saved = saved.filter(|_| !cid.is_empty());
-    let live = LIVE
-        .lock()
-        .map_err(|_| "服务状态不可用")?
-        .as_ref()
-        .and_then(Weak::upgrade)
-        .filter(|ep| ep.identity.offbank_cid == cid);
+    let live = live()?.filter(|ep|ep.identity.offbank_cid==cid);
+    let live_active = live.as_ref().and_then(|ep|ep.profile().ok()).zip(saved)
+        .is_some_and(|(live,saved)| !live.probe_only() && live.same_business(saved)
+            && live.server.protected==saved.server.protected);
     Ok(Status {
         domain: saved.as_ref().map(|p| p.domain.clone()).unwrap_or_default(),
         port: saved.as_ref().map_or(443, |p| p.port),
@@ -697,6 +948,12 @@ pub fn status(dir: &Path, cid: &str) -> Result<Status> {
         keychain: cfg!(target_os = "macos"),
         certificate_present,
         private_key_present,
+        update: config.pending.as_ref().filter(|p|p.profile.cid==cid).map(|p|
+            pending_status(p,if p.confirmed_at.is_some() {UpdateState::Applying} else {UpdateState::Waiting},None)
+        ).or_else(|| config.result.filter(|r|r.cid==cid).map(|mut r|{
+            if r.state==UpdateState::Applied && !live_active { r.state=UpdateState::Applying; }
+            r
+        })),
     })
 }
 
@@ -785,6 +1042,23 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
     let _guard = CHANGE.try_lock().map_err(|_| "正在修改清算行设置")?;
     let mut entered_key = input.private_key.take().map(Zeroizing::new);
     let mut entered_cert = input.certificate.take();
+    if input.action == Action::Restore {
+        if entered_key.is_some() || entered_cert.is_some() { return Err("结束预检无需提供凭据".into()); }
+        return restore_preview(dir, &input.cid);
+    }
+    if Saved::load(dir)?.pending.is_some() { return Err("端点修改尚待接管".into()); }
+    let preview = input.action == Action::Preview;
+    if PREVIEW.lock().map_err(|_| "端点测试不可用")?.is_some() {
+        if !preview { return Err("请先结束端点测试".into()); }
+        restore_preview(dir, &input.cid)?;
+    }
+    if preview {
+        let registered = crate::health::fetch_offbank_node(&input.cid)?.ok_or("清算行未登记")?;
+        if registered.rpc_domain == input.domain && registered.rpc_port == input.port {
+            return Err("请先修改域名或端口".into());
+        }
+        input.action = Action::Register;
+    }
     if !matches!(input.action, Action::Server | Action::Register) && (entered_key.is_some() || entered_cert.is_some()) {
         return Err("仅服务端证书导入允许文本凭据".into());
     }
@@ -797,7 +1071,7 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
         }
         input.enabled = true;
         if entered_cert.is_none() && entered_key.is_none() {
-            if old.as_ref().is_some_and(|p| {
+            if !preview && old.as_ref().is_some_and(|p| {
                 p.domain == input.domain && p.port == input.port && p.listen == input.listen
             }) {
                 let current = status(dir, &input.cid)?;
@@ -805,13 +1079,14 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
                     return Ok(current);
                 }
                 input.action = Action::Start;
-            } else if old.is_none() && cfg!(target_os = "macos") && origin_address(&input.domain,input.port,input.listen).is_ok()
+            } else if !preview && old.is_none() && cfg!(target_os = "macos") && origin_address(&input.domain,input.port,input.listen).is_ok()
                 && registration_chain(None).is_ok() && registration_key(None).is_ok() {
                 // 未上传文件时，两个预置来源都可读才走已有源站关联。
                 registration_chain(None).map_err(|_| "请上传 HTTPS 证书")?;
                 registration_key(None).map_err(|_| "请上传 HTTPS 私钥")?;
                 input.action = Action::Keychain;
-            } else if crate::relay::is_default(&input.domain,input.port) {
+            } else if crate::relay::is_default(&input.domain,input.port)
+                && old.as_ref().is_none_or(|p| p.domain != input.domain) {
                 // 默认行的资金凭据只在本机生成。复用系统密钥存储和现有生效流程。
                 let (chain,key)=local_certificate(&input.domain)?;
                 entered_cert=Some(chain);
@@ -850,6 +1125,7 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
         Action::Client => "导入银行间客户端证书与私钥",
         Action::Trust => "更换客户端信任根",
         Action::Keychain => "关联本机 Cloudflare 源站钥匙串项目",
+        Action::Preview | Action::Restore => return Err("端点测试操作无效".into()),
     };
     let enabled = if input.enabled { "启用" } else { "停用" };
     if !app
@@ -866,6 +1142,7 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
     let client = input.action == Action::Client;
     let mut replaced = None;
     let mut created = None;
+    let mut preview_key = None;
     let mut profile = match input.action {
         Action::Start | Action::Stop | Action::Reload | Action::Trust => {
             let mut p = old.take().ok_or("请先导入服务端证书")?;
@@ -915,9 +1192,14 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
                 {
                     return Err("请单独选择私钥文件".into());
                 }
-                let reference = vault::seal(&label(&input.cid, client), &key)?;
-                created = Some(reference.clone());
-                reference
+                if preview {
+                    preview_key = Some(key);
+                    String::new()
+                } else {
+                    let reference = vault::seal(&label(&input.cid, client), &key)?;
+                    created = Some(reference.clone());
+                    reference
+                }
             };
             let credential = Credential { chain, protected };
             if client {
@@ -937,16 +1219,40 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
                     server: credential,
                     client: None,
                     roots: vec![],
+                    mode: Mode::Active,
                     active_client: Default::default(),
                 }
             }
         }
+        Action::Preview | Action::Restore => return Err("端点测试操作无效".into()),
     };
     profile.enabled = input.enabled;
     profile.domain = input.domain;
     profile.port = input.port;
     profile.listen = input.listen;
-    if let Err(e) = apply(dir, profile, input.action != Action::Stop) {
+    if let Some(key) = preview_key {
+        profile.mode = Mode::Probe;
+        let config = profile.build_server(&key)?;
+        let mut slot = PREVIEW.lock().map_err(|_| "端点测试不可用")?;
+        apply_config(dir, profile.clone(), Some(config), false)?;
+        let started = std::time::Instant::now();
+        *slot = Some(Preview {profile, key, started});
+        let cid = input.cid.clone();
+        let base = dir.to_owned();
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(std::time::Duration::from_secs(genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS)).await;
+            let _ = tauri::async_runtime::spawn_blocking(move || {
+                if let Err(error) = expire_preview(&base, &cid, started) {
+                    log::warn!("清算行端点预检回收失败：{error}");
+                }
+            }).await;
+        });
+        let mut status = status(dir, &input.cid)?;
+        status.certificate_present = true;
+        status.private_key_present = true;
+        return Ok(status);
+    }
+    if let Err(e) = apply(dir, profile, input.action != Action::Stop, true) {
         if let Some(value) = created {
             vault::retire(&value);
         }
@@ -1015,7 +1321,7 @@ mod tests {
             cid:genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap(),
             domain:FUNDING_HOST.into(),port:443,listen:"127.0.0.1:8443".parse().unwrap(),enabled:true,
             server:Credential {chain:vec!["invalid".into()],protected:"cloudflare".into()},
-            client:None,roots:vec![],active_client:Default::default()
+            client:None,roots:vec![],mode:Mode::Active,active_client:Default::default()
         };
         let read = || read_chain(&path);
         assert!(!p.prepare_origin(read,|profile|{
@@ -1075,6 +1381,7 @@ mod tests {
             },
             client: None,
             roots: vec![],
+            mode: Mode::Active,
             active_client: Default::default(),
         };
         assert!(!profile.build_server(&secret).unwrap().1);
@@ -1131,6 +1438,7 @@ mod tests {
             },
             client: None,
             roots: vec![],
+            mode: Mode::Active,
             active_client: Default::default(),
         };
         assert!(profile.trust().unwrap().is_empty());
@@ -1141,6 +1449,77 @@ mod tests {
         let text = serde_json::to_string(&profile).unwrap();
         assert!(!text.contains("active_client"));
         assert!(serde_json::from_str::<Profile>(&text).is_ok());
+    }
+
+    #[test]
+    fn endpoint_recovery_keeps_original_and_pending_until_live_commit() {
+        let dir = std::env::temp_dir().join(format!("offbank-endpoint-{}",rand::random::<u64>()));
+        std::fs::create_dir(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let pair = libp2p_identity::Keypair::generate_ed25519();
+        let peer = pair.public().to_peer_id().to_string();
+        let cid = genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
+        let original = Profile {
+            cid:cid.clone(),domain:"old.example".into(),port:443,
+            listen:"127.0.0.1:8443".parse().unwrap(),enabled:true,
+            server:Credential {chain:vec![],protected:"old-reference".into()},
+            client:None,roots:vec![],mode:Mode::Active,active_client:Default::default(),
+        };
+        original.write(&dir).unwrap();
+        let mut next = original.clone();
+        next.domain = "new.example".into();
+        next.port = 9443;
+        next.server.protected = "new-reference".into();
+        let mut saved = Saved::load(&dir).unwrap();
+        saved.pending = Some(Pending {
+            profile:next.clone(),tx_hash:format!("0x{}","11".repeat(32)),
+            genesis_hash:hex::encode([1u8;32]),peer:peer.clone(),registration:[2;32],
+            cursor:8,expires_at:600,confirmed_at:None,
+        });
+        saved.write(&dir).unwrap();
+
+        // 首次重启只加载现用配置，候选仍带原交易和凭据引用。
+        let mut after_restart = Saved::load(&dir).unwrap();
+        assert_eq!(Profile::load(&dir).unwrap().unwrap().domain,"old.example");
+        let pending = after_restart.pending.as_mut().unwrap();
+        assert_eq!(pending.profile.port,9443);
+        assert_eq!(pending.profile.server.protected,"new-reference");
+        assert!(pending.confirmed_at.is_none());
+
+        let mut probe = next.clone();
+        probe.mode = Mode::Probe;
+        let endpoint = crate::Endpoint {
+            identity:crate::health::Identity::new([1;32],&cid,&peer).unwrap(),
+            tls:Arc::new(crate::NetworkIdentity(std::sync::RwLock::new(Arc::new(probe)))),
+            active:std::sync::RwLock::new(None),running:std::sync::RwLock::new(true),
+        };
+        assert!(commit_update(&after_restart,&endpoint,|_|panic!("最终确认前禁止写盘")).is_err());
+        after_restart.pending.as_mut().unwrap().confirmed_at = Some(9);
+        after_restart.write(&dir).unwrap();
+        let confirmed = Saved::load(&dir).unwrap();
+        assert_eq!(confirmed.pending.as_ref().unwrap().confirmed_at,Some(9));
+
+        // 实际监听不匹配，或磁盘保存失败，均保留旧配置和再次接管所需的记录。
+        endpoint.replace_profile(Arc::new(original.clone())).unwrap();
+        assert!(commit_update(&confirmed,&endpoint,|_|panic!("未接通新端点时禁止写盘")).is_err());
+        let mut probe = next.clone();
+        probe.mode = Mode::Probe;
+        endpoint.replace_profile(Arc::new(probe)).unwrap();
+        assert!(commit_update(&confirmed,&endpoint,|_|Err("模拟写盘失败".into())).is_err());
+        assert!(endpoint.profile().unwrap().probe_only());
+        let failed = Saved::load(&dir).unwrap();
+        assert_eq!(failed.active.as_ref().unwrap().server.protected,"old-reference");
+        assert_eq!(failed.pending.as_ref().unwrap().profile.server.protected,"new-reference");
+        assert!(failed.result.is_none());
+
+        commit_update(&failed,&endpoint,|state|state.write(&dir)).unwrap();
+        let applied = Saved::load(&dir).unwrap();
+        assert_eq!(applied.active.unwrap().port,9443);
+        assert!(applied.pending.is_none());
+        assert!(applied.result.unwrap().state==UpdateState::Applied);
+        assert!(!endpoint.profile().unwrap().probe_only());
+        std::fs::remove_file(dir.join(FILE)).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
     }
 
     #[test]
@@ -1161,6 +1540,7 @@ mod tests {
             },
             client: None,
             roots: vec![],
+            mode: Mode::Active,
             active_client: Default::default(),
         };
         profile.persist(&dir, false).unwrap();
@@ -1195,6 +1575,7 @@ mod tests {
             },
             client: None,
             roots: vec![],
+            mode: Mode::Active,
             active_client: Default::default(),
         };
         profile.write(&dir).unwrap();
@@ -1222,6 +1603,14 @@ mod tests {
         let mut registration = request.clone();
         registration["action"] = serde_json::json!("register");
         assert!(matches!(serde_json::from_value::<Settings>(registration).unwrap().action, Action::Register));
+        for (name, action) in [("preview", Action::Preview), ("restore", Action::Restore)] {
+            let mut settings = request.clone();
+            settings["action"] = serde_json::json!(name);
+            assert!(serde_json::from_value::<Settings>(settings).unwrap().action == action);
+        }
+        let mut former_commit = request.clone();
+        former_commit["action"] = serde_json::json!("commit");
+        assert!(serde_json::from_value::<Settings>(former_commit).is_err());
         for field in ["password", "key", "path", "protected"] {
             let mut invalid = request.clone();
             invalid[field] = serde_json::json!("invalid");

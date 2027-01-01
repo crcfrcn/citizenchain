@@ -15,16 +15,11 @@ workspace = true
 
 [features]
 default = ["all"]
-all = ["platform", "personal", "private", "offbank", "tuyufood", "tuyuhotel", "tuyuticket", "tuyutour", "tuyufactory"]
+all = ["platform", "personal", "private", "offbank"]
 platform = []
 personal = []
 private = ["dep:onapp-private"]
 offbank = ["dep:onapp-offbank"]
-tuyufood = ["dep:tuyufood"]
-tuyuhotel = ["dep:tuyuhotel"]
-tuyufactory = ["dep:tuyufactory"]
-tuyuticket = ["dep:tuyuticket"]
-tuyutour = ["dep:tuyutour"]
 
 [dependencies]
 axum = "=0.8.9"
@@ -35,8 +30,6 @@ codec = { workspace = true, default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase" }
 genesis = { path = "../../runtime/genesis" }
 hex = "=0.4.3"
-hyper = "=1.11.1"
-hyper-util = { version = "=0.1.20", features = ["tokio"] }
 onapp-private = { path = "../private", optional = true }
 onapp-offbank = { path = "../offbank", optional = true }
 nodeon = { path = "../../node/on" }
@@ -57,11 +50,6 @@ subxt-rpcs = { version = "0.43.0", default-features = false }
 tokio = { version = "=1.53.1", features = ["macros", "rt-multi-thread", "signal", "net", "sync", "fs", "io-util"] }
 tower = { version = "=0.5.3", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
-tuyufood = { path = "../tuyufood", optional = true }
-tuyuhotel = { path = "../tuyuhotel", optional = true }
-tuyufactory = { path = "../tuyufactory", optional = true }
-tuyuticket = { path = "../tuyuticket", optional = true }
-tuyutour = { path = "../tuyutour", optional = true }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]

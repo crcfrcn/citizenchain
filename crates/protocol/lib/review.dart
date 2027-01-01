@@ -817,6 +817,9 @@ class PayloadDecoder {
       if (expectedAction == 'offbank_exit') {
         return _decodeUnregisterOffbank(raw, approval:true);
       }
+      if (expectedAction == 'offbank_endpoint') {
+        return _decodeUpdateOffbankEndpoint(raw, approval: true);
+      }
       if (expectedAction == 'offbank_approval') {
         return _decodeRegisterOffbank(raw, approval: true);
       }
@@ -5614,47 +5617,55 @@ class PayloadDecoder {
       summary:'登记清算行 ${actor.$1}，注资 ${_fenToYuan(amount)} $_unit',fields:fields);
   }
 
-  // 清算端点更新 19.8 读取操作人、岗位、新域名和端口。
-  static DecodedPayload? _decodeUpdateOffbankEndpoint(Uint8List bytes) {
-    var offset = 2;
-    final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) {
+  // 更新联署签署当前登记、原端点和目标端点，最终交易带同一机构的联署回执。
+  static DecodedPayload? _decodeUpdateOffbankEndpoint(Uint8List bytes, {bool approval = false}) {
+    final start = approval ? 32 : 0;
+    if (bytes.length <= start + 2 || bytes[start] != 19 || bytes[start + 1] != 8) return null;
+    final actor = _readCidNumber(bytes, start + 2);
+    if (actor == null || !_isStructuredInstitutionCid(actor.$1)) return null;
+    final role = _readRoleCode(bytes, actor.$2);
+    if (role == null || !_isSystemSigner(role.$1, 0)) return null;
+    var at = role.$2;
+    final fields = <String,String>{'actor_cid_number':actor.$1,'actor_role_code':role.$1};
+    var payer = '发起钱包';
+    if (approval) {
+      if (at + 32 >= bytes.length) return null;
+      payer = _bytesToLowerHex(bytes.sublist(at, at + 32));
+      final (peer, generation) = _readUtf8Vec(bytes, at + 32);
+      if (peer == null || !RegExp(r'^12D3KooW[a-zA-Z0-9]{38,56}$').hasMatch(peer) ||
+          generation + 32 >= bytes.length) return null;
+      final (domain, portAt) = _readUtf8Vec(bytes, generation + 32);
+      if (domain == null || !RegExp(r'^[a-z0-9.-]{1,128}$').hasMatch(domain) || portAt + 2 >= bytes.length) return null;
+      final port = bytes[portAt] | (bytes[portAt + 1] << 8);
+      if (!_validOffbankPort(port)) return null;
+      fields.addAll({'genesis_hash':_bytesToLowerHex(bytes.sublist(0,32)),
+        'peer_id':peer,'config_hash':_bytesToLowerHex(bytes.sublist(generation,generation+32)),
+        'rpc_domain':domain,'rpc_port':'$port'});
+      at = portAt + 2;
+    }
+    final (domain, portAt) = _readUtf8Vec(bytes, at);
+    if (domain == null || !RegExp(r'^[a-z0-9.-]{1,128}$').hasMatch(domain) || portAt + 42 >= bytes.length) return null;
+    final port = bytes[portAt] | (bytes[portAt + 1] << 8);
+    final expiry = _readU64Le(bytes, portAt + 34);
+    if (!_validOffbankPort(port) || expiry <= 0) return null;
+    fields.addAll({'new_domain':domain,'new_port':'$port','expires_at':'$expiry',
+      'expected_state_hash':_bytesToLowerHex(bytes.sublist(portAt+2,portAt+34)),
+      'governance_detail':'发起岗位 ${role.$1}，交易费由 $payer 支付'});
+    at = portAt + 42;
+    if (approval) {
+      if (at + 4 >= bytes.length) return null;
+      final signer = _readRoleCode(bytes, at + 4);
+      if (signer == null || !_isSystemSigner(signer.$1, 0)) return null;
+      final person = _readCidNumber(bytes, signer.$2);
+      if (person == null || !_isConfigurationPerson(person.$1) || person.$2 != bytes.length) return null;
+      fields.addAll({'actor_role_code':signer.$1,'signing_person_cid':person.$1,
+        'nonce':_readU32Le(bytes,at).toString()});
+    } else if (!_systemSigningTail(bytes,at,0,minimum:2) &&
+        !(role.$1!='LR' && _systemSigningTail(bytes,at,1,minimum:2))) {
       return null;
     }
-    offset = actorRead.$2;
-    final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) {
-      return null;
-    }
-    offset = roleRead.$2;
-    final (newDomain, domainNext) = _readUtf8Vec(bytes, offset);
-    if (newDomain == null) {
-      return null;
-    }
-    offset = domainNext;
-    if (offset + 2 > bytes.length) {
-      return null;
-    }
-    final newPort = bytes[offset] | (bytes[offset + 1] << 8);
-    if (!_validOffbankPort(newPort)) return null;
-    if (!_hasValidSigningTail(bytes, offset + 2)) {
-      return null;
-    }
-
-    return DecodedPayload(
-      action: 'update_offbank_endpoint',
-      summary: _text("更新清算行 {arg0} 端点 → {arg1}:{arg2}", [
-        (actorRead.$1).toString(),
-        (newDomain).toString(),
-        (newPort).toString(),
-      ]),
-      fields: {
-        'actor_cid_number': actorRead.$1,
-        'actor_role_code': roleRead.$1,
-        'new_domain': newDomain,
-        'new_port': newPort.toString(),
-      },
-    );
+    return DecodedPayload(action:approval?'offbank_endpoint':'update_offbank_endpoint',
+      summary:_text('更新清算行 {arg0} 端点 → {arg1}:{arg2}',[actor.$1,domain,'$port']),fields:fields);
   }
 
   static String? _offbankAccount(String cid,int tag) {
@@ -6948,14 +6959,15 @@ class QrReviewService {
           actionLabel:qrActionLabel,rejectReason:context.formatText('清算行密钥变更授权无效'));
       }
     }
-    if (const {'offbank_approval','register_offbank','offbank_exit','unregister_offbank'}.contains(decoded.action)) {
+    if (const {'offbank_approval','register_offbank','offbank_exit','unregister_offbank',
+      'offbank_endpoint','update_offbank_endpoint'}.contains(decoded.action)) {
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final expiry = int.tryParse(decoded.fields['expires_at'] ?? '');
       if (network == null || expiry == null || expiry <= now ||
           expiry > now + GeneratedQrActionRegistry.maxRequestLifetimeSeconds ||
-          ((decoded.action == 'offbank_approval' || decoded.action == 'offbank_exit') && (body.expiresAt != expiry || network.genesisHash != domainGenesis))) {
+          (const {'offbank_approval','offbank_exit','offbank_endpoint'}.contains(decoded.action) && (body.expiresAt != expiry || network.genesisHash != domainGenesis))) {
         return OfflineSignVerification(decoded:decoded,status:SignDecisionStatus.reject,
-          actionLabel:qrActionLabel,rejectReason:context.formatText('清算行登记的链或联署期限无效'));
+          actionLabel:qrActionLabel,rejectReason:context.formatText('清算行联署的链或期限无效'));
       }
     }
     if (decoded.action == 'self_registration_approval' || decoded.action == 'self_registration') {
@@ -7355,6 +7367,9 @@ Uint8List qrSigningBytes(
   }
   if (action == GeneratedQrActionRegistry.actionCodeForKey('offbank_key_change')) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('offbank/node-key-change/v2'), ...payload]));
+  }
+  if (action == GeneratedQrActionRegistry.actionCodeForKey('offbank_endpoint')) {
+    return _qrDigest(Uint8List.fromList([...ascii.encode('offbank/endpoint/v1'), ...payload]));
   }
   if (action == GeneratedQrActionRegistry.actionCodeForKey('offbank_exit')) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('offbank/exit/v1'), ...payload]));

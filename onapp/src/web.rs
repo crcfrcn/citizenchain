@@ -188,8 +188,6 @@ pub(crate) fn router(state: App) -> Router {
         .route("/", get(page))
         .route("/login", get(page))
         .route("/register", get(page))
-        .route(TUYUWORK_PAGE, get(page))
-        .nest(TUYUWORK_API, tuyuwork::router())
         .route(
             "/api/onapp/host/health",
             get(|State(app): State<App>| async move {
@@ -214,6 +212,11 @@ pub(crate) fn router(state: App) -> Router {
         )
         // 内层工作台路由自行提取参数，外层代理不捕获通配路径。
         .fallback(proxy);
+    let router = if state.module.tuyuwork_enabled() {
+        router.route(TUYUWORK_PAGE, get(page)).nest(TUYUWORK_API, tuyuwork::router())
+    } else {
+        router
+    };
     #[cfg(feature = "personal")]
     let router = if state.config.module.id == crate::personal::ID {
         crate::personal::registration_routes(router)
@@ -270,9 +273,13 @@ async fn public_host(State(app): State<App>, request: Request, next: Next) -> Re
     }
     if origin.origin() == app.config.origin.origin() {
         let path = request.uri().path();
+        if !app.module.tuyuwork_enabled()
+            && (matches!(path, TUYUWORK_PAGE | "/tuyuwork/") || is_tuyuwork_api(path))
+        {
+            return StatusCode::NOT_FOUND.into_response();
+        }
         if app.config.module.id == "personal"
-            && (matches!(path, "/register" | TUYUWORK_PAGE) || path.starts_with("/api/onapp/registration/")
-                || is_tuyuwork_api(path))
+            && (path == "/register" || path.starts_with("/api/onapp/registration/"))
         {
             return StatusCode::NOT_FOUND.into_response();
         }
@@ -606,7 +613,7 @@ async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
         return logout(State(app), request.into_parts().0.headers).await;
     }
     if *request.method() == Method::GET
-        && app.module.odoo_path(path)
+        && app.module.upstream_path(path)
         && app.module.upstream_logout(path)
     {
         let headers = request.headers();
@@ -616,7 +623,7 @@ async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
             .and_then(|value| reqwest::Url::parse(value).ok())
             .is_some_and(|url| url.origin() == app.config.origin.origin());
         if !same_site && !same_referrer {
-            return Err(fail(StatusCode::FORBIDDEN, "请从 Odoo 管理页退出"));
+            return Err(fail(StatusCode::FORBIDDEN, "请从应用管理页退出"));
         }
         return end_session(&app, headers).await;
     }
@@ -626,7 +633,7 @@ async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
     let Some(access) = app.auth.access(token).map_err(invalid)? else {
         return Ok(Redirect::to("/login").into_response());
     };
-    let return_to_login = (app.module.odoo_path(path) && *request.method() == Method::GET)
+    let return_to_login = (app.module.upstream_path(path) && *request.method() == Method::GET)
         .then(|| token.to_owned());
     match app.module.admin(&access.cid, &access.digest, request).await {
         Err((StatusCode::UNAUTHORIZED, _)) if return_to_login.is_some() => {
@@ -970,10 +977,10 @@ mod tuyuwork {
             Redirect::to(&ticket.entry)).into_response())
     }
 
-    pub(super) async fn web_page(app: &App, mut request: Request) -> Http<Response> {
+    pub(super) async fn web_page(app: &App, request: Request) -> Http<Response> {
         let denied = || fail(StatusCode::UNAUTHORIZED, "请重新扫码登录员工网页");
         let path = request.uri().path();
-        if !app.module.odoo_path(path) {
+        if !app.module.upstream_path(path) {
             return Err(fail(StatusCode::NOT_FOUND, "此路径不属于员工网页"));
         }
         let (cid, token) = super::cookie(request.headers(), WEB_COOKIE)
@@ -987,7 +994,7 @@ mod tuyuwork {
             app.module.logout(&key).await;
             return Ok(web_exit());
         }
-        if path == "/web/session/logout" {
+        if app.module.upstream_logout(path) {
             let headers = request.headers();
             if *request.method() == axum::http::Method::GET
                 && !headers.get("sec-fetch-site").is_some_and(|value| value == "same-origin")
@@ -1003,9 +1010,6 @@ mod tuyuwork {
             return Ok(web_exit());
         }
         let cid = cid.to_owned();
-        if path == "/websocket" {
-            crate::modules::guard_employee_socket(&mut request, auth.clone(), key.clone());
-        }
         match app.module.admin(&cid, &key, request).await {
             Err((StatusCode::UNAUTHORIZED, _)) => {
                 auth.sign_out(&key).map_err(invalid)?;

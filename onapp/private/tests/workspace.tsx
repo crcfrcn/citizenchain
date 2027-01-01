@@ -1,4 +1,4 @@
-// 私权机构工作台、独立顶栏及七个顶级页签。
+// 私权机构工作台、独立顶栏及六个顶级页签。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -6,7 +6,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { act, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { PrivateApplication, PrivateInstitutionWorkspace } from "../frontend/workspace";
-import leftArrow from '../../../assets/icons/left.svg?url';
 
 const passkey = vi.hoisted(() => ({
   auth: {
@@ -35,13 +34,15 @@ vi.mock('../../../node/frontend/on/auth', async original => ({
 vi.mock('../../../node/frontend/on/accounts', async original => ({
   ...await original<typeof import('../../../node/frontend/on/accounts')>(),
   AccountManageSection: ({frame: Frame}: {frame:Frame}) => <Frame title="账户列表"><span>账户视图</span></Frame>,
-  InstitutionFundsPanel: ({frame: Frame}: {frame:Frame}) => <Frame title="机构治理"><span>治理视图</span></Frame>,
+  InstitutionFundsPanel: ({frame: Frame, children}: {frame:Frame; children: import('react').ReactNode}) =>
+    <Frame title="工作台" actions={<button>操作</button>}>{children}</Frame>,
 }));
 vi.mock('../../../node/frontend/on/orgs', async original => ({
   ...await original<typeof import('../../../node/frontend/on/orgs')>(),
   getOwnInstitution: passkey.ownInstitution,
+  getGovernanceState: async (_auth: unknown, cidNumber: string) => ({ cidNumber,
+    representative: { personCid: 'CN220-CTZN2-198805200-2026', familyName: '示例', givenName: '法代' } }),
   useInstitutionCodeLabels: () => ({SFGY:'公益组织'}),
-  RepresentativeView: ({embedded}: {embedded?:boolean}) => embedded ? <section aria-label="法定代表人">法定代表人视图</section> : <div>法定代表人视图</div>,
   RolesView: ({frame: Frame}: {frame:Frame}) => <Frame title="链上岗位"><span>岗位视图</span></Frame>,
   AssignmentsView: ({frame: Frame}: {frame:Frame}) => <Frame title="任职管理"><span>任职视图</span></Frame>,
 }));
@@ -98,7 +99,7 @@ describe('私权本机构工作台', () => {
       });
       await act(async () => button()?.click());
       expect(button()).toBeUndefined();
-      expect(host.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('首页');
+      expect(host.querySelector('[role=tab][aria-selected=true]')?.textContent).toBe('工作台');
     } finally {
       await act(async () => root.unmount());
       vi.unstubAllGlobals();
@@ -108,13 +109,15 @@ describe('私权本机构工作台', () => {
     expect(renderToStaticMarkup(<PrivateInstitutionWorkspace loadCitizenPay={passkey.loadPay} auth={{} as never} />)).toBe('');
     for (const kind of ['registry', 'judicial', 'legislation']) expect(renderToStaticMarkup(<PrivateInstitutionWorkspace loadCitizenPay={passkey.loadPay} auth={auth(kind)} />)).toBe('');
   });
-  it('私权机构仅展示已登记的七个页签', () => {
+  it('私权机构默认进入工作台，显示操作和六个页签', () => {
     const normal = renderToStaticMarkup(<PrivateInstitutionWorkspace loadCitizenPay={passkey.loadPay} auth={auth('private')} />);
     expect(normal).toContain('机构 CID'); expect(normal).not.toContain('管理员'); expect(normal).not.toContain('ant-spin');
     const tabs = [...new DOMParser().parseFromString(normal, 'text/html').querySelectorAll('[role="tab"]')];
     expect(tabs.map(tab => tab.textContent))
-      .toEqual(['首页', '公民付', '账户管理', '机构治理', '岗位管理', '任职管理', '机构信息']);
-    expect(tabs[0].querySelector('img[alt=""]')?.getAttribute('src')).toBe(leftArrow);
+      .toEqual(['工作台', '公民付', '账户管理', '岗位管理', '任职管理', '机构管理']);
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    expect(normal).toContain('>操作</button>');
+    expect(tabs[0].children).toHaveLength(0);
     expect(normal).not.toContain('暂无操作记录');
   });
   it('私权工作台激活宿主的零外边距样式', () => {
@@ -136,7 +139,7 @@ describe('私权本机构工作台', () => {
 });
 
 
-it('七个页签分别打开自己的内容，顶栏与退出在公民付失败时仍可用', async () => {
+it('六个页签分别打开自己的内容，顶栏与退出在公民付失败时仍可用', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const host = document.createElement('div');
   const root = createRoot(host);
@@ -175,20 +178,20 @@ it('七个页签分别打开自己的内容，顶栏与退出在公民付失败�
     expect(panel()?.textContent).toContain('公民付暂不可用');
     expectFrame();
     expect(host.querySelector('header')).toBe(header);
-    expect(host.querySelectorAll('[role=tab]')).toHaveLength(7);
+    expect(host.querySelectorAll('[role=tab]')).toHaveLength(6);
     await click('重试');
     expect(passkey.loadPay).toHaveBeenLastCalledWith(true);
     expect(panel()?.textContent).toContain('共用公民付');
     expectFrame();
 
     for (const [tab, text] of [
-      ['账户管理', '账户视图'], ['机构治理', '治理视图'], ['岗位管理', '岗位视图'],
-      ['任职管理', '任职视图'], ['机构信息', '本机构信息'], ['首页', '机构 CID'],
+      ['账户管理', '账户视图'], ['岗位管理', '岗位视图'],
+      ['任职管理', '任职视图'], ['机构管理', '机构管理'], ['工作台', '机构 CID'],
     ]) {
       await click(tab);
       expect(panel()?.textContent).toContain(text);
       expectFrame();
-      if (tab === '机构信息') {
+      if (tab === '机构管理') {
         const grid = panel()?.querySelector('.ant-descriptions');
         const label = grid?.querySelector('.ant-descriptions-item-label');
         expect(label?.nextElementSibling?.matches('.ant-descriptions-item-content')).toBe(true);
@@ -197,7 +200,9 @@ it('七个页签分别打开自己的内容，顶栏与退出在公民付失败�
         expect(grid?.textContent).not.toContain('主账户');
         expect(grid?.textContent).not.toContain('创建时间');
         const representative=panel()?.querySelector('[aria-label="法定代表人"]');
-        expect(representative).toBeTruthy();
+        expect(representative?.textContent).toContain('示例法代');
+        expect(representative?.textContent).toContain('CN220-CTZN2-198805200-2026');
+        for (const label of ['刷新', '解除任职', '更换', '设置']) expect(representative?.textContent).not.toContain(label);
         expect(grid!.compareDocumentPosition(representative!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       }
     }

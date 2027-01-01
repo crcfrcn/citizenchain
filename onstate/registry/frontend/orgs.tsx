@@ -527,12 +527,21 @@ export function lookupRegistrationPerson(
   return adminRequest(`/api/onstate/registry/institutions/registration/person?${params}`, auth, { signal });
 }
 
-// 本机构的岗位任免由专用配置页面办理。 / Appointments use the institution configuration views.
-export function InstitutionConfigurationPanel({ auth, cidNumber, canWrite }: {
+// 详情页头的操作按钮沿用本机构资金权限和付款记录。
+export function InstitutionOperations({ auth, cidNumber, canWrite }: {
   auth: AdminAuth; cidNumber: string; canWrite: boolean;
 }) {
-  return <DirectOperationDialogs.Provider value><InstitutionFundsPanel auth={auth} cidNumber={cidNumber} canWrite={canWrite} layout="governance"
-    workbenchActions={auth.institutionCidNumber === cidNumber && <InstitutionCitizenPay auth={auth} transfer />} /></DirectOperationDialogs.Provider>;
+  const [modal, setModal] = useState<'unopened' | 'open' | 'closed'>('unopened');
+  const open = modal === 'open';
+  const own = auth.institutionCidNumber === cidNumber;
+  if (!canWrite && !(own && auth.roleCodes.includes('ACCOUNT_ADMINISTRATOR'))) return null;
+  return <DirectOperationDialogs.Provider value>
+    <Button autoInsertSpace={false} onClick={() => setModal('open')}>操作</Button>
+    {modal !== 'unopened' && <OperationModal open={open} title="操作" cancelText="关闭" width={1000} onCancel={() => setModal('closed')}>
+      <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} canWrite={canWrite} layout="governance" active={open}
+        workbenchActions={own && <InstitutionCitizenPay auth={auth} transfer />} />
+    </OperationModal>}
+  </DirectOperationDialogs.Provider>;
 }
 
 // 提供机构登记共用表单，处理名称、属主及法定代表人输入。 / Provide the shared form for institutional registration, and process the input of the name, owner and legal representative.
@@ -2504,14 +2513,13 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
     </DirectoryCard>
   );
 
-  const governanceSection = <InstitutionConfigurationPanel auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable} />;
-
   return (
     <>
       <InstitutionDetailNavLayout
         backAction={onBack ? { label: backLabel ?? '返回列表', onClick: onBack } : undefined}
         title={titleText}
         subtitle={<IdentityCidText value={`身份CID号：${inst.cidNumber}`} />}
+        headerExtra={<InstitutionOperations key={inst.cidNumber} auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable} />}
         status={
           <Tag color={inst.status === 'ACTIVE' ? 'green' : 'red'}>
             {inst.status === 'ACTIVE' ? '正常' : '已注销'}
@@ -2519,9 +2527,6 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
         }
         items={[
           { key: 'info', label: '机构管理', content: institutionInfoSection },
-          ...(governanceWritable || (auth.institutionCidNumber === inst.cidNumber && auth.roleCodes.includes('ACCOUNT_ADMINISTRATOR'))
-            ? [{ key: 'governance', label: '机构治理', content: governanceSection }]
-            : []),
           {key:'roles',label:'岗位管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
           { key: 'assignments', label: '任职管理', content: <RegistryAppointments auth={auth} cidNumber={inst.cidNumber} shortName={inst.shortName} /> },
           { key: 'accounts', label: '账户管理', badge: accounts.length, content: <InstitutionAccounts auth={auth}
@@ -2746,6 +2751,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
           backAction={onBack ? { label: backLabel ?? '返回列表', onClick: onBack } : undefined}
           title={inst.fullName ?? inst.shortName ?? '(未设置全称)'}
           subtitle={<IdentityCidText value={`身份CID号：${inst.cidNumber}`} />}
+          headerExtra={<InstitutionOperations key={inst.cidNumber} auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable} />}
           status={
             <Tag color={inst.status === 'ACTIVE' ? 'green' : 'red'}>
               {SUBJECT_STATUS_LABEL[inst.status] || inst.status}
@@ -2753,19 +2759,6 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
           }
           items={[
             { key: 'info', label: '机构管理', content: institutionInfoSection },
-            ...(governanceWritable || (auth.institutionCidNumber === inst.cidNumber && auth.roleCodes.includes('ACCOUNT_ADMINISTRATOR'))
-              ? [{
-                  key: 'governance',
-                  label: '机构治理',
-                  content: (
-                    <InstitutionConfigurationPanel
-                      auth={auth}
-                      cidNumber={inst.cidNumber}
-                      canWrite={governanceWritable}
-                    />
-                  ),
-                }]
-              : []),
             {key:'roles',label:'岗位管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
             { key: 'assignments', label: '任职管理', content: <RegistryAppointments auth={auth} cidNumber={inst.cidNumber} shortName={inst.shortName} /> },
             { key: 'accounts', label: '账户管理', badge: accounts.length, content: <InstitutionAccounts auth={auth}

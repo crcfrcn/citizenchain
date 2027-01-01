@@ -32,6 +32,26 @@ pub fn registration_payload(
         .encode()
 }
 
+/// 修改只授权当前登记的节点从原端点切换到本次签署的新端点。
+pub fn endpoint_payload(
+    genesis: impl Encode,
+    offbank: &[u8],
+    role: &[u8],
+    who: &AccountId32,
+    node: &OffbankNodeInfo<AccountId32, impl Encode>,
+    registration_id: [u8; 32],
+    domain: &[u8],
+    port: u16,
+    expected: [u8; 32],
+    expires_at: u64,
+    nonce: impl Encode,
+) -> Vec<u8> {
+    (
+        genesis, [19u8, 8], offbank, role, who, &node.peer_id, registration_id,
+        &node.rpc_domain, node.rpc_port, domain, port, expected, expires_at, nonce,
+    ).encode()
+}
+
 /// 注销绑定当前登记、节点、实际清算账户和唯一收款主账户。
 pub fn exit_payload(
     genesis: impl Encode,
@@ -78,10 +98,10 @@ pub fn approval_message(
 
 pub fn management_digest(message: &[u8]) -> [u8; 32] {
     // 创世哈希后的两个固定字节为模块号与调用号，由 Runtime 构造。
-    let domain: &[u8] = if message.get(32..34) == Some(&[19, 9]) {
-        b"offbank/exit/v1"
-    } else {
-        b"offbank/register/v1"
+    let domain: &[u8] = match message.get(32..34) {
+        Some([19, 8]) => b"offbank/endpoint/v1",
+        Some([19, 9]) => b"offbank/exit/v1",
+        _ => b"offbank/register/v1",
     };
     sp_io::hashing::blake2_256(&[domain, message].concat())
 }

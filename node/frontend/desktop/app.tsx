@@ -6,7 +6,6 @@ import {changeLanguage, i18n, languages, selectedLanguage, refreshDeviceLanguage
 
 import {ExchangeSection} from "../exchange/page";
 import { NrcSection } from "../institution/nrc";
-import { InstitutionArrow } from '../institution';
 import { PrcSection } from "../institution/prc";
 import { PrbSection } from "../institution/prb";
 import { OffbankSection } from "../offbank/page";
@@ -293,7 +292,7 @@ export default function App() {
         </div>}
       </header>
       <nav className="top-nav">
-        <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}><InstitutionArrow direction="left"/>{t("首页")}</button>
+        <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}>{t("首页")}</button>
         <button className={tab === 'mining' ? 'active' : ''} onClick={() => setTab('mining')}>{t("挖矿")}</button>
         <button className={tab === 'onapp' ? 'active' : ''} onClick={() => setTab('onapp')}>{t("链上应用")}</button>
         <button className={tab === 'onstate' ? 'active' : ''} onClick={() => setTab('onstate')}>{t("链上中国")}</button>

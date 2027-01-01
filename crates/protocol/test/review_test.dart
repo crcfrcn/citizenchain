@@ -955,6 +955,31 @@ void reviewCitizenPay() {
     expect(service.verifyPayload(request(end-400,end-400)).canSign,isFalse);
   });
 
+  test('清算行端点修改联署的审阅和 Runtime 金标一致', () {
+    final network = _OffbankNetwork();
+    final payer = hex(List.filled(32, 1));
+    final service = QrReviewService(context: ReviewContext(
+      networkByGenesis:(h)=>h==network.genesisHash?network:null,encodeAddress:_unusedAddress));
+    SignReviewRequest request(int expiry, {int action = 39, int? envelope}) => SignReviewRequest(
+      action:action,signerAccountId:payer,expiresAt:envelope??expiry,payloadBytes:Uint8List.fromList([
+        ...List.filled(32,17),19,8,...offbank,...vec('LR'),...List.filled(32,1),
+        ...vec('12D3KooW12345678901234567890123456789012345678'),...List.filled(32,3),
+        ...vec('offbank.example'),...le(9944,2),...vec('new.example'),...le(9443,2),
+        ...List.filled(32,7),...le(expiry,8),...le(1,4),...vec('LR'),...vec('CN220-CTZN2-198805200-2026'),
+    ]));
+    expect(hex(qrSigningBytes(request(1900000000),accountId:payer)),'0x22a9cfb46b63419eed48ae29ececaf170da56a33ff1bc058e9718a3dd00abc65');
+    final end = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 300;
+    final result = service.verifyPayload(request(end));
+    expect(result.canSign,isTrue,reason:result.rejectReason);
+    expect(result.decoded?.fields['actor_cid_number'],'AH001-SCB0N-202605010-2026');
+    expect(result.decoded?.fields['rpc_domain'],'offbank.example');
+    expect(result.decoded?.fields['new_domain'],'new.example');
+    expect(result.decoded?.fields['new_port'],'9443');
+    expect(service.verifyPayload(request(end,action:36)).canSign,isFalse);
+    expect(service.verifyPayload(request(end,envelope:end+1)).canSign,isFalse);
+    expect(service.verifyPayload(request(end-400)).canSign,isFalse);
+  });
+
   test('清算注销联署原文及全额归主账户金标，禁止替换收款人和复用登记签名',(){
     final network=_OffbankNetwork();
     final service=QrReviewService(context:ReviewContext(networkByGenesis:(h)=>h==network.genesisHash?network:null,encodeAddress:_unusedAddress));

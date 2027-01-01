@@ -124,12 +124,6 @@ jobs:
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm"
         export SKIP_WASM_BUILD=1
         cargo test --manifest-path crates/protocol/Cargo.toml --locked
-    - name: 恢复本平台 Odoo 原锁运行件
-      if: ${{ !inputs.module || startsWith(inputs.module, 'tuyu') }}
-      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
-      with:
-        path: "${{ runner.temp }}/tataku/sources/odoo"
-        key: odoo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/src/sources.lock.json', 'onapp/src/odoo.mjs', 'scripts/config.mjs', 'scripts/build.mjs') }}
     - name: 编译并归档指定模块
       if: ${{ inputs.module }}
       env:

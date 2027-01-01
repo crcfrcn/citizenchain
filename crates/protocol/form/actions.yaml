@@ -550,6 +550,28 @@
     - recipient_account_id
     - governance_detail
 
+- action_key: offbank_endpoint
+  action_code: 39
+  action_label_zh: 清算行端点修改联署
+  kind: offbank_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: offbank_endpoint
+  hash_only_allowed: false
+  signing_category: offbank_auth
+  required_fields:
+    - genesis_hash
+    - actor_cid_number
+    - actor_role_code
+    - signing_person_cid
+    - peer_id
+    - rpc_domain
+    - rpc_port
+    - new_domain
+    - new_port
+    - governance_detail
+
 - action_key: grandpa_key_approval
   action_code: 30
   action_label_zh: 签署 GRANDPA 密钥更换
@@ -1464,6 +1486,7 @@
     - actor_role_code
     - new_domain
     - new_port
+    - governance_detail
 
 - action_key: unregister_offbank
   action_code: 0x1309

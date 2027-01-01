@@ -432,10 +432,10 @@ mod encoding {
 
     // 使用真实机构名册及钱包验签接线。此处独立测试联署，不授予夹具机构清算资格。
     #[test]
-    fn offbank_registration_uses_live_system_roles() {
+    fn offbank_registration_and_endpoint_use_live_system_roles() {
         use offbank::offbank_check::CidAccountQuery;
         use entitybase::roles::{ROLE_CODE_LEGAL_REPRESENTATIVE as LR, ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN};
-        use offbank::batch_item::{registration_payload,approval_message,management_digest};
+        use offbank::batch_item::{registration_payload,endpoint_payload,approval_message,management_digest};
         new_test_ext().execute_with(|| {
             let cid=test_cid_number(entitybase::institution::presidential_office_cid());
             let pairs=(0..5).map(|_|sr25519::Pair::generate().0).collect::<Vec<_>>();
@@ -450,11 +450,20 @@ mod encoding {
             });
             let state=crate::Manage::governance_state(&cid).unwrap();
             let expiry=Timestamp::get()/1000+genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
-            let check=|initiator:usize, indices:&[usize], tamper:bool|{
+            let peer=b"12D3KooW12345678901234567890123456789012345678";
+            let info=offbank::OffbankNodeInfo{
+                peer_id:peer.to_vec().try_into().unwrap(),rpc_domain:b"offbank.example".to_vec().try_into().unwrap(),
+                rpc_port:9944,registered_at:1u64,registrar_account_id:wallets[0].clone(),
+            };
+            let check=|update:bool, initiator:usize, indices:&[usize], tamper:bool|{
                 let role=if initiator==0 {LR} else {ADMIN};
-                let mut data=registration_payload(System::block_hash(0),&cid,role,&wallets[initiator],
-                    b"12D3KooW12345678901234567890123456789012345678",b"offbank.example",9944,
-                    offbank::solvency::MIN_CAPITAL,state.hash,expiry,1u32);
+                let mut data=if update {
+                    endpoint_payload(System::block_hash(0),&cid,role,&wallets[initiator],
+                        &info,[3;32],b"new.example",9443,state.hash,expiry,1u32)
+                } else {
+                    registration_payload(System::block_hash(0),&cid,role,&wallets[initiator],
+                        peer,b"offbank.example",9944,offbank::solvency::MIN_CAPITAL,state.hash,expiry,1u32)
+                };
                 let approvals=indices.iter().map(|&i|{
                     let seat=state.signers.iter().find(|s|s.person==people[i].as_slice()).unwrap();
                     let digest=management_digest(&approval_message(&data,seat));
@@ -465,13 +474,15 @@ mod encoding {
                 assert!(!MultisigCidAccountQuery::management_approved(&cid,&wallets[initiator],role,[0;32],expiry,&data,&approvals));
                 MultisigCidAccountQuery::management_approved(&cid,&wallets[initiator],role,state.hash,expiry,&data,&approvals)
             };
-            assert!(check(0,&[0,1,2],false));
-            assert!(check(1,&[1,2,3,4],false));
-            assert!(!check(0,&[0,1],false));
-            assert!(!check(1,&[1,2,3],false));
-            assert!(!check(0,&[0,1,1],false));
-            assert!(!check(0,&[1,2,3,4],false));
-            assert!(!check(0,&[0,1,2],true));
+            for update in [false,true] {
+                assert!(check(update,0,&[0,1,2],false));
+                assert!(check(update,1,&[1,2,3,4],false));
+                assert!(!check(update,0,&[0,1],false));
+                assert!(!check(update,1,&[1,2,3],false));
+                assert!(!check(update,0,&[0,1,1],false));
+                assert!(!check(update,0,&[1,2,3,4],false));
+                assert!(!check(update,0,&[0,1,2],true));
+            }
         });
     }
 
@@ -555,6 +566,9 @@ mod encoding {
                         actor_role_code: actor_role_code.clone(),
                         new_domain: rpc_domain,
                         new_port: 9_945,
+                        expected: [7; 32],
+                        expires_at: 600,
+                        approvals: vec![],
                     }),
                 ),
                 (

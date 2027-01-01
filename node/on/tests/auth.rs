@@ -2266,8 +2266,9 @@ macro_rules! auth_tests {
 
             tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap().block_on(async {
                 let chain = chain_runtime::institution_lookup(cid).await.unwrap().unwrap();
-                let account = chain.legal_representative.unwrap().account_id.unwrap();
-                let account = format!("0x{}", hex::encode(account));
+                let representative = chain.legal_representative.unwrap();
+                let person_cid = String::from_utf8(representative.cid_number).unwrap();
+                let account = format!("0x{}", hex::encode(representative.account_id.unwrap()));
                 // 从已验签的登录入口继续，链上只核验实际钱包和任职，数据库仅为独占实例。
                 let login = || async {
                     state.db.institution(cid, issue_session_after_onchain_gate(&state, &account, cid, Utc::now(), true, None))
@@ -2354,13 +2355,29 @@ macro_rules! auth_tests {
                     .header("authorization", format!("Bearer {access_token}"))
                     .body(Body::empty()).unwrap()).await.unwrap();
                 assert_eq!(response.status().as_u16(), 403);
-                let foreign = person_lookup.replace("{cid_number}", genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID)
-                    + "?purpose=configuration&personCid=GZ001-CTZN0-000000001-2026";
-                let response = router.oneshot(Request::builder().uri(foreign)
+                let own = person_lookup.replace("{cid_number}", cid);
+                let uri = format!("{own}?purpose=assignment&roleCode=LR&wallet={account}");
+                let response = router.clone().oneshot(Request::builder().uri(uri)
                     .header("origin", crate::PRIVATE_APPLICATION_ORIGIN)
                     .header("authorization", format!("Bearer {access_token}"))
                     .body(Body::empty()).unwrap()).await.unwrap();
-                assert_eq!(response.status().as_u16(), 403);
+                let status = response.status();
+                let payload: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(), 1_048_576).await.unwrap()).unwrap();
+                assert_eq!(status.as_u16(), 200, "{:?}", payload.get("message"));
+                assert_eq!(payload["data"]["personCid"].as_str(), Some(person_cid.as_str()));
+                assert!(payload["data"]["familyName"].is_string() && payload["data"]["givenName"].is_string());
+                let foreign = person_lookup.replace("{cid_number}", genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID);
+                for uri in [
+                    format!("{foreign}?purpose=configuration&personCid={person_cid}"),
+                    format!("{foreign}?purpose=assignment&roleCode=LR&wallet={account}"),
+                    format!("{own}?purpose=configuration&roleCode=LR&wallet={account}"),
+                ] {
+                    let response = router.clone().oneshot(Request::builder().uri(uri)
+                        .header("origin", crate::PRIVATE_APPLICATION_ORIGIN)
+                        .header("authorization", format!("Bearer {access_token}"))
+                        .body(Body::empty()).unwrap()).await.unwrap();
+                    assert_eq!(response.status().as_u16(), 403);
+                }
             });
         }
 

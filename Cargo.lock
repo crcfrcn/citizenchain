@@ -10998,8 +10998,6 @@ dependencies = [
  "entitybase",
  "genesis",
  "hex",
- "hyper 1.11.1",
- "hyper-util",
  "nodeon",
  "onapp-offbank",
  "onapp-private",
@@ -11022,11 +11020,6 @@ dependencies = [
  "tokio",
  "tower 0.5.3",
  "tower-http 0.6.11",
- "tuyufactory",
- "tuyufood",
- "tuyuhotel",
- "tuyuticket",
- "tuyutour",
  "uuid",
 ]
 

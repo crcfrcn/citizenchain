@@ -1053,9 +1053,10 @@ pub(crate) mod offbank {
             let proof=relay::prove(&endpoint.identity,offbank_host(&req.host),"server",registration,challenge,leaf?,sign)?;
             return Some((serde_json::to_value(proof).ok()?,None));
         }
+        let probe_only=endpoint.profile().ok()?.probe_only();
         let funds=endpoint.funds().filter(|rpc| {
             let registration=rpc.registration_id();
-            relay_epoch.is_none_or(|epoch|epoch==Some(registration)) &&
+            !probe_only && relay_epoch.is_none_or(|epoch|epoch==Some(registration)) &&
                 req.registration.is_none_or(|epoch|epoch==registration)
         });
         dispatch(&endpoint.identity,funds,sign,req,peer,handle)
@@ -1225,18 +1226,36 @@ pub(crate) mod offbank {
         };
         control.finish_startup();
         if let Err(e)=result {log::warn!("清算行 HTTPS 启动失败：{e}");}
+        let peer = control.peer_id().to_owned();
+        let mut recovery = tokio::task::JoinSet::new();
+        let mut retry = tokio::time::interval(Duration::from_secs(3));
+        retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let renewal_interval=Duration::from_secs(24*60*60);
         let mut renewal=tokio::time::interval_at(tokio::time::Instant::now()+renewal_interval,renewal_interval);
         loop {
-            let renew=server.relay_stop.is_some();
+            let renew=server.relay_stop.is_some() && server.endpoint.as_ref()
+                .and_then(|endpoint|endpoint.profile().ok()).is_some_and(|p|!p.probe_only());
             let listener=&mut server.listener;
             while listener.jobs.try_join_next().is_some() {}
             tokio::select! {
                 biased;
                 change = control.changes.next() => {
                     let Some(change) = change else {return Ok(())};
-                    let result=server.update(&mut control,change.profile,change.config,true,&sign).await;
+                    let result=server.update(&mut control,change.profile,change.config,change.save,&sign).await;
                     let _ = change.reply.send(result);
+                }
+                _ = retry.tick(), if recovery.is_empty() => {
+                    let base = control.base.clone();
+                    let peer = peer.clone();
+                    // 接管协程可等待对外 TLS 自测，监听循环继续处理探测连接。
+                    recovery.spawn_blocking(move || nodeoffbank::tls::recover_update(&base,genesis,&peer));
+                }
+                result = recovery.join_next(), if !recovery.is_empty() => {
+                    match result {
+                        Some(Ok(Err(error))) => log::debug!("清算行端点待接管：{error}"),
+                        Some(Err(error)) => log::warn!("清算行端点恢复任务中断：{error}"),
+                        _ => {}
+                    }
                 }
                 _ = renewal.tick(), if renew => {
                     // 先生成替换身份，再切换银行内层连接。现有账本权限继续按最终块核验。

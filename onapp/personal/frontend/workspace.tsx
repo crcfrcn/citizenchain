@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { AuthProvider, useAuthContext } from '../../../node/frontend/on/auth';
 import type { PersonalAuth, PersonalIdentity } from '../../../node/frontend/on/auth';
 import { LoginPage, LoginView } from '../../../node/frontend/on/login';
-import ErrorBoundary, { BackArrow, cidTheme, notice, PlatformBrand, WorkbenchHeader, WorkbenchSession, WorkspaceTabs, workspaceContentStyle } from '../../../node/frontend/on/controls';
+import ErrorBoundary, { cidTheme, notice, PlatformBrand, WorkbenchHeader, WorkbenchSession, WorkspaceTabs, workspaceContentStyle } from '../../../node/frontend/on/controls';
 import type { CitizenPayLoader } from '../../src/frontend/main';
 
 import { ApiError, request } from '../../../node/frontend/on/http';
@@ -23,7 +23,7 @@ function personalLogout(auth: PersonalAuth): Promise<void> {
 type PayView = 'account' | 'receipts';
 
 const personalTabs = [
-  { key: 'receipts', title: '首页', icon: <BackArrow /> },
+  { key: 'receipts', title: '首页' },
   { key: 'account', title: '公民付' },
 ] as const;
 

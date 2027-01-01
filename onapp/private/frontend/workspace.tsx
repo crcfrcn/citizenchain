@@ -1,7 +1,7 @@
 // 私权机构工作台。
 
-import { RolesView, AssignmentsView, RepresentativeView, getOwnInstitution, InstitutionCategoryLabel,
-  PRIVATE_TYPE_LABEL, PARTNERSHIP_KIND_LABEL, useInstitutionCodeLabels, type Institution } from '../../../node/frontend/on/orgs';
+import { RolesView, AssignmentsView, RepresentativeInformation, getOwnInstitution, getGovernanceState, InstitutionCategoryLabel,
+  PRIVATE_TYPE_LABEL, PARTNERSHIP_KIND_LABEL, useInstitutionCodeLabels, type GovernanceState, type Institution } from '../../../node/frontend/on/orgs';
 import type { CitizenPayLoader } from '../../src/frontend/main';
 import { Alert, Button, ConfigProvider, Descriptions, Spin } from 'antd';
 import { useEffect, useState } from 'react';
@@ -12,7 +12,7 @@ import { AccountManageSection, InstitutionFundsPanel } from "../../../node/front
 import { LoginPage, LoginView } from '../../../node/frontend/on/login';
 import { request } from '../../../node/frontend/on/http';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
-import ErrorBoundary, { BackArrow, cidTheme, notice, PlatformBrand, WorkbenchHeader, WorkbenchSession, WorkspaceTabs, workspaceContentStyle } from '../../../node/frontend/on/controls';
+import ErrorBoundary, { cidTheme, notice, PlatformBrand, WorkbenchHeader, WorkbenchSession, WorkspaceTabs, workspaceContentStyle } from '../../../node/frontend/on/controls';
 import { DirectoryCard } from '../../src/frontend/cards';
 
 // 私权机构本机构工作台。 / The workbench of the private power institution.
@@ -61,22 +61,35 @@ function PrivateCitizenPay({ auth, loadCitizenPay }: PrivateInstitutionWorkspace
 function PrivateInstitutionInfo({ auth }: { auth: AdminAuth }) {
   const [institution, setInstitution] = useState<Institution>();
   const [failed, setFailed] = useState(false);
+  const [representative, setRepresentative] = useState<GovernanceState['representative']>();
+  const [representativeFailed, setRepresentativeFailed] = useState(false);
   const codes = useInstitutionCodeLabels();
   useEffect(() => {
     let active = true;
     setInstitution(undefined);
     setFailed(false);
+    setRepresentative(undefined);
+    setRepresentativeFailed(false);
     // 只读取当前会话的本机构，避免把旧机构资料带入新会话。
     getOwnInstitution(auth)
       .then(({ institution: detail }) => { if (active) setInstitution(detail); })
       .catch(() => { if (active) setFailed(true); });
+    getGovernanceState(auth, auth.institutionCidNumber)
+      .then(({ cidNumber, representative: current }) => {
+        if (!active) return;
+        if (cidNumber === auth.institutionCidNumber) setRepresentative(current ?? null);
+        else setRepresentativeFailed(true);
+      })
+      .catch(() => { if (active) setRepresentativeFailed(true); });
     return () => { active = false; };
   }, [auth]);
 
   const code = institution?.institutionCode || auth.institutionCode;
   const scope = institution ? [institution.provinceName, institution.cityName, institution.townName]
     : [auth.scopeProvinceName, auth.scopeCityName, auth.scopeTownName];
-  return <DirectoryCard title="本机构信息">
+  const photo = representative && institution?.cidNumber === auth.institutionCidNumber
+    && institution.legalRepresentative?.cid_number === representative.personCid ? institution : null;
+  return <DirectoryCard title="机构管理">
     {failed ? <Alert type="error" message="暂无法读取机构信息"/> : <Spin spinning={!institution}>
       <Descriptions bordered column={{ xs: 1, sm: 2, lg: 3 }} layout="horizontal"
         styles={{ content: { overflowWrap: 'anywhere' } }}>
@@ -98,25 +111,30 @@ function PrivateInstitutionInfo({ auth }: { auth: AdminAuth }) {
         {institution?.parentCidNumber && <Descriptions.Item label="所属法人身份CID号"><IdentityCidText value={institution.parentCidNumber}/></Descriptions.Item>}
       </Descriptions>
     </Spin>}
-    <RepresentativeView auth={auth} cidNumber={auth.institutionCidNumber} institution={institution} embedded/>
+    <section aria-label="法定代表人" style={{ marginTop: 24 }}>
+      <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
+      {representativeFailed ? <Alert type="error" message="暂无法读取法定代表人"/> :
+        <Spin spinning={representative === undefined}>
+          <RepresentativeInformation auth={auth} current={representative} photo={photo}/>
+        </Spin>}
+    </section>
   </DirectoryCard>;
 }
 
 export function PrivateInstitutionWorkspace({ auth, loadCitizenPay }: PrivateInstitutionWorkspaceProps) {
-  const [active, setActive] = useState('home');
+  const [active, setActive] = useState('workbench');
   if (auth.workspace?.workspace_kind !== 'private') return null;
 
   const cidNumber = auth.institutionCidNumber;
   const tabs = [
-    { key: 'home', title: '首页', icon: <BackArrow />, content: <DirectoryCard title="首页"><Descriptions bordered items={[
-      { key: 'cid', label: '机构 CID', children: <IdentityCidText value={cidNumber}/> },
-    ]}/></DirectoryCard> },
+    { key: 'workbench', title: '工作台', content: <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} layout="governance" frame={DirectoryCard}>
+      <Descriptions bordered items={[{ key: 'cid', label: '机构 CID', children: <IdentityCidText value={cidNumber}/> }]}/>
+    </InstitutionFundsPanel> },
     { key: 'citizenpay', title: '公民付', content: <PrivateCitizenPay auth={auth} loadCitizenPay={loadCitizenPay}/> },
     { key: 'accounts', title: '账户管理', content: <AccountManageSection auth={auth} frame={DirectoryCard}/> },
-    { key: 'governance', title: '机构治理', content: <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} layout="governance" frame={DirectoryCard}/> },
     { key: 'roles', title: '岗位管理', content: <RolesView auth={auth} cidNumber={cidNumber} frame={DirectoryCard}/> },
     { key: 'assignments', title: '任职管理', content: <AssignmentsView auth={auth} cidNumber={cidNumber} frame={DirectoryCard}/> },
-    { key: 'information', title: '机构信息', content: <PrivateInstitutionInfo auth={auth}/> },
+    { key: 'information', title: '机构管理', content: <PrivateInstitutionInfo auth={auth}/> },
   ];
 
   return <WorkspaceTabs label="私权机构工作台" tabs={tabs} active={active} onChange={setActive}>

@@ -580,26 +580,24 @@ pub mod pallet {
             )
         }
 
-        /// 更新清算行节点的 RPC 端点(域名
-        ///
-        /// 校验: / Verification:
-        /// 1. origin 是签名账户 / 1. Origin is a signed account
-        /// 2. actor_cid_number 已注册清算行节点
-        /// 3. 调用方同时匹配机构 CID、岗位码、有效任职和本动作权限 / 3. The caller matches the institutional CID, job code, valid position and this action authority at the same time.
-        /// 4. new_domain / new_port 字段合法 / 4. new_domain / new_port field is legal
-        ///
-        /// 不重新校验资格白名单(注册时已校验,后续无需重复)。 / Do not re-check the qualification white list (it has been verified at the time of registration, and there is no need to repeat it in the future).
+        /// 与登记共用本机构联署。发起钱包签署更新交易，端点绑定当前登记与节点身份。
         #[pallet::call_index(8)]
-        #[pallet::weight(T::WeightInfo::update_offbank())]
+        #[pallet::weight(T::WeightInfo::update_offbank(
+            <T::CidAccountQuery as crate::offbank_check::CidAccountQuery<T::AccountId>>::administrators(actor_cid_number.as_slice()),
+            approvals.len() as u32))]
         pub fn update_offbank(
             origin: OriginFor<T>,
             actor_cid_number: crate::InstitutionCidNumber,
             actor_role_code: crate::ActorRoleCode,
             new_domain: BoundedVec<u8, sp_core::ConstU32<128>>,
             new_port: u16,
+            expected: [u8; 32],
+            expires_at: u64,
+            approvals: Vec<RoleApproval<T::AccountId>>,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
-            Self::do_update_offbank(who, actor_cid_number, actor_role_code, new_domain, new_port)
+            Self::do_update_offbank(who, actor_cid_number, actor_role_code,
+                new_domain, new_port, expected, expires_at, approvals)
         }
 
         /// 法代参与严格过半或全体系统管理员联署。清算余额全额归本机构主账户。
@@ -888,6 +886,9 @@ impl<T: pallet::Config> pallet::Pallet<T> {
         actor_role_code: crate::ActorRoleCode,
         new_domain: BoundedVec<u8, sp_core::ConstU32<128>>,
         new_port: u16,
+        expected: [u8; 32],
+        expires_at: u64,
+        approvals: Vec<RoleApproval<T::AccountId>>,
     ) -> DispatchResult {
         use crate::offbank_check::CidAccountQuery;
 
@@ -901,15 +902,15 @@ impl<T: pallet::Config> pallet::Pallet<T> {
         let mut info = pallet::OffbankNodes::<T>::get(&actor_cid_number)
             .ok_or(pallet::Error::<T>::OffbankNodeNotFound)?;
 
-        ensure!(
-            T::CidAccountQuery::is_institution_role_authorized(
-                actor_cid_number.as_slice(),
-                actor_role_code.as_slice(),
-                &who,
-                entitybase::business_action::ACTION_OFFBANK_UPDATE_ENDPOINT,
-            ),
-            pallet::Error::<T>::UnauthorizedAdmin
+        let registration_id = RegistrationId::<T>::get(&actor_cid_number)
+            .ok_or(pallet::Error::<T>::OffbankNodeNotFound)?;
+        let payload = batch_item::endpoint_payload(
+            frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
+            &actor_cid_number, &actor_role_code, &who, &info, registration_id,
+            &new_domain, new_port, expected, expires_at, frame_system::Pallet::<T>::account_nonce(&who),
         );
+        ensure!(T::CidAccountQuery::management_approved(&actor_cid_number, &who, &actor_role_code,
+            expected, expires_at, &payload, &approvals), Error::<T>::InvalidApproval);
 
         info.rpc_domain = new_domain.clone();
         info.rpc_port = new_port;

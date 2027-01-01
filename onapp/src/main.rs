@@ -32,6 +32,15 @@ async fn main() {
 
 async fn serve() -> Result<(), String> {
     let args = std::env::args().skip(1).collect::<Vec<_>>();
+    if let [verb, module] = args.as_slice()
+        && verb == "supports-module"
+    {
+        return if modules::supports(module) {
+            Ok(())
+        } else {
+            Err("该应用没有安装可启动的宿主".into())
+        };
+    }
     let data = PathBuf::from(std::env::var_os("ONAPP_DATA_DIR").ok_or("缺少链上应用数据目录")?);
     if !data.is_absolute() {
         return Err("链上应用数据目录必须为绝对路径".into());

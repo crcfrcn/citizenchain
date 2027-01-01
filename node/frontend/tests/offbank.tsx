@@ -9,14 +9,20 @@ import {offbankApi} from '../offbank/api';
 const mocks=vi.hoisted(()=>({invoke:vi.fn()}));
 vi.mock('../client/tauri',()=>({invoke:mocks.invoke,sanitizeError:String}));
 const api=offbankApi as unknown as Record<string,(...args:unknown[])=>Promise<unknown>>;
-beforeEach(()=>{mocks.invoke.mockReset();sessionStorage.clear();});
+beforeEach(()=>{
+  mocks.invoke.mockReset();
+  sessionStorage.clear();
+  if(!HTMLDialogElement.prototype.showModal){
+    Object.defineProperty(HTMLDialogElement.prototype,'showModal',{
+      configurable:true,value(this:HTMLDialogElement){this.open=true;},
+    });
+  }
+});
 it("testOffbankEndpointConnectivity保留唯一IPC合同且返回真实回执", async () => { const receipt = { receipt: '合成回执' }; mocks.invoke.mockResolvedValueOnce(receipt); await expect(api["testOffbankEndpointConnectivity"](...["test.example",443,"peer","fixture"])).resolves.toBe(receipt); expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("test_offbank_endpoint_connectivity", {"domain":"test.example","port":443,"expectedPeerId":"peer","offbankCid":"fixture"}); });
 const registration={amount:"100000000",nonce:3,expiresAt:600,expected:"00".repeat(32),receipts:[]};
 it.each([
  {method:'buildRegisterOffbankRequest',command:'build_register_offbank_request',args:['public','44','ROLE_B','peer','test.example',443,registration],payload:{signerPublicKey:'public',actorCidNumber:'44',actorRoleCode:'ROLE_B',peerId:'peer',rpcDomain:'test.example',rpcPort:443,registration}},
  {method:'submitRegisterOffbank',command:'submit_register_offbank',args:['request','public','hash','44','ROLE_B','peer','test.example',443,registration,3,0,'response'],payload:{requestId:'request',expectedPublicKey:'public',expectedPayloadHash:'hash',actorCidNumber:'44',actorRoleCode:'ROLE_B',peerId:'peer',rpcDomain:'test.example',rpcPort:443,registration,signNonce:3,signBlockNumber:0,responseJson:'response'}},
- {method:'buildUpdateOffbankEndpointRequest',command:'build_update_offbank_endpoint_request',args:['public','44','ROLE_B','test.example',443],payload:{signerPublicKey:'public',actorCidNumber:'44',actorRoleCode:'ROLE_B',newDomain:'test.example',newPort:443}},
- {method:'submitUpdateOffbankEndpoint',command:'submit_update_offbank_endpoint',args:['request','public','hash','44','ROLE_B','test.example',443,3,0,'response'],payload:{requestId:'request',expectedPublicKey:'public',expectedPayloadHash:'hash',actorCidNumber:'44',actorRoleCode:'ROLE_B',newDomain:'test.example',newPort:443,signNonce:3,signBlockNumber:0,responseJson:'response'}},
  {method:'buildUnregisterOffbankRequest',command:'build_unregister_offbank_request',args:['public','44','ROLE_B',registration],payload:{signerPublicKey:'public',actorCidNumber:'44',actorRoleCode:'ROLE_B',registration}},
  {method:'submitUnregisterOffbank',command:'submit_unregister_offbank',args:['request','public','hash','44','ROLE_B',registration,3,0,'response'],payload:{requestId:'request',expectedPublicKey:'public',expectedPayloadHash:'hash',actorCidNumber:'44',actorRoleCode:'ROLE_B',registration,signNonce:3,signBlockNumber:0,responseJson:'response'}},
 ])('$method把明确所选岗位传至原生构建和提交，不使用默认岗位',async({method,command,args,payload})=>{
@@ -252,10 +258,7 @@ it('设置显示三列，不渲染旧按钮，注销入口在配置表外并核�
   expect(within(table).getByText('offbank.example:443')).toBeTruthy();
   expect(await within(table).findAllByText('已上传')).toHaveLength(2);
   const modify=within(table).getByRole<HTMLButtonElement>('button',{name:'修改'});
-  expect(modify.disabled).toBe(true);
-  expect(document.getElementById(modify.getAttribute('aria-describedby')!)?.textContent).toBe('本机没有已激活且具备端点更新权限的签署钱包');
-  fireEvent.click(modify);
-  expect(screen.queryByLabelText('域名')).toBeNull();
+  expect(modify.disabled).toBe(false);
   expect(mocks.invoke.mock.calls.some(([command])=>command==='test_offbank_endpoint_connectivity')).toBe(false);
   expect(screen.queryByText(/保存 HTTPS|刷新 HTTPS|停止 HTTPS|重新加载证书|导入客户端 CA/)).toBeNull();
   const exit=await screen.findByRole('button',{name:/注销清算行|reviewDeregisterOffbank/});
@@ -265,68 +268,136 @@ it('设置显示三列，不渲染旧按钮，注销入口在配置表外并核�
   expect(screen.queryByRole('button',{name:'发起联署'})).toBeNull();
 });
 
-it('设置先禁用修改直到签署权限可用，旧链上值保留到交易最终确认',async()=>{
-  const accountId='0x'+'01'.repeat(32);
-  const roles=[{roleCode:'LR',roleName:'法定代表人',active:true,seats:1,
-    permissions:[{moduleTag:'offbank',actionCode:51,operation:0}],
-    assignments:[{personCid:'person',accountId,effective:true,active:true}]}];
-  const qr={requestId:'update',requestJson:JSON.stringify({i:'update',e:Math.floor(Date.now()/1000)+signingQrLifetimeSeconds}),
-    expectedPayloadHash:'hash',signNonce:3,signBlockNumber:1};
-  let finish:(value:{state:string;cursor:number})=>void=()=>{};
-  const finality=new Promise(resolve=>{finish=resolve;});
-  const access=[{roleCode:'LR',personCid:'person',accountId}];
-  let confirmAccess:(value:typeof access)=>void=()=>{};
-  const accessResult=new Promise(resolve=>{confirmAccess=resolve;});
+it.each([
+  {mode:'法定代表人参与',state:'updated'},
+  {mode:'全体系统管理员',state:'updated'},
+  {mode:'法定代表人参与',state:'failed'},
+])('未激活也能从同款弹窗修改端点（$mode，$state）',async({mode,state})=>{
+  const allAdmins=mode==='全体系统管理员';
+  const cidNumber='fixture';
+  const node={cidNumber,rpcDomain:'old.example',rpcPort:443,peerId:'fixture-peer',registeredAt:10};
+  const candidate={
+    cidNumber,fullName:'示例股份公司',walletKey:addressKey,
+    seats:[
+      {role:'LR',person:'representative',mine:!allAdmins,bound:true,representative:true},
+      {role:'SYSTEM_ADINISTRATOR',person:'admin-a',mine:allAdmins,bound:true,representative:false},
+      {role:'SYSTEM_ADINISTRATOR',person:'admin-b',mine:false,bound:true,representative:false},
+    ],
+  };
+  const expiresAt=Math.floor(Date.now()/1000)+signingQrLifetimeSeconds;
+  const qr={requestId:'update',requestJson:JSON.stringify({e:expiresAt}),expectedPayloadHash:'hash',signNonce:3,signBlockNumber:1};
+  let finish:(value:unknown)=>void=()=>{};
+  const nextStatus=new Promise(resolve=>{finish=resolve;});
+  let submitted=false;
+  let applied=false;
+  const live=()=>({...httpsStatus,domain:applied?'new.example':'old.example',port:applied?9443:443});
   mocks.invoke.mockImplementation(async(command:string,args)=>{
-    if(command==='query_offbank_node_info')return {rpcDomain:'offbank.example',rpcPort:443,peerId:'peer',registeredAt:10};
-    if(command==='fetch_offbank_institution_detail')return {fullName:'测试行',cidNumber:'fixture',roles,...accountFixture};
-    if(command==='get_role_access')return accessResult;
-    if(command==='offbank_https_status')return httpsStatus;
-    if(command==='test_offbank_endpoint_connectivity')return {allOk:true,checks:[]};
-    if(command==='build_update_offbank_endpoint_request')return qr;
-    if(command==='submit_update_offbank_endpoint')return {txHash:'update-hash'};
-    if(command==='offbank_result')return args.txHash?finality:{cursor:2};
-    throw Error(command);
+    switch(command){
+      case 'query_offbank_node_info':return applied?{...node,rpcDomain:'new.example',rpcPort:9443}:node;
+      case 'fetch_offbank_institution_detail':return {fullName:'测试行',cidNumber,roles:[],...accountFixture};
+      case 'get_role_access':return [];
+      case 'query_local_peer_id':return node.peerId;
+      case 'offbank_https_status':return submitted?nextStatus:live();
+      case 'quote_offbank_registration':return '100000';
+      case 'find_offbank_registration_candidates':return args.offbankCid===cidNumber?[candidate]:[];
+      case 'configure_offbank_https':return {...httpsStatus,running:true};
+      case 'test_offbank_endpoint_connectivity':return {allOk:true,checks:[]};
+      case 'offbank_approval':{
+        const draft=args.registration??{update:true,amount:'0',expected:'fixture',expiresAt,nonce:3,receipts:[]};
+        return {draft,qr:args.role?qr:null,ready:draft.receipts.length===2};
+      }
+      case 'build_register_offbank_request':return qr;
+      case 'verify_offbank_registration_signature':return 'update-hash';
+      case 'submit_register_offbank':submitted=true;return {txHash:'update-hash'};
+      default:throw Error(command);
+    }
   });
-  render(<OffbankSettings cid="fixture" onBack={()=>{}} onDeregistered={()=>{}}/>);
-  expect(await screen.findByText('offbank.example:443')).toBeTruthy();
+  render(<OffbankSettings cid={cidNumber} onBack={()=>{}} onDeregistered={()=>{}}/>);
+  await screen.findByText('old.example:443');
   const modify=screen.getByRole<HTMLButtonElement>('button',{name:'修改'});
-  expect(modify.disabled).toBe(true);
-  expect(screen.getByText('正在读取签署权限…')).toBeTruthy();
-  confirmAccess(access);
-  await waitFor(()=>expect(modify.disabled).toBe(false));
+  expect(modify.disabled).toBe(false);
   fireEvent.click(modify);
-  fireEvent.change(screen.getByLabelText('域名'),{target:{value:'new.offbank.example'}});
-  fireEvent.change(screen.getByLabelText('端口'),{target:{value:'9443'}});
-  const connectivity=screen.getByRole<HTMLButtonElement>('button',{name:'连通测试'});
-  expect(connectivity.disabled).toBe(false);
-  fireEvent.click(connectivity);
-  expect(await screen.findByText('已测试')).toBeTruthy();
+  const dialog=await screen.findByRole('dialog',{name:'修改清算行'});
+  expect((within(dialog).getByLabelText('域名') as HTMLInputElement).value).toBe('old.example');
+  expect((within(dialog).getByLabelText('注册资本（元）') as HTMLInputElement).readOnly).toBe(true);
+  fireEvent.click(within(dialog).getByRole('button',{name:'扫码填入'}));
+  fireEvent.click(await screen.findByText('模拟扫描账户'));
+  await within(dialog).findByText('示例股份公司');
+  if(allAdmins)fireEvent.change(within(dialog).getByLabelText('签名模式'),{target:{value:'admins'}});
+  expect(mocks.invoke).toHaveBeenCalledWith('find_offbank_registration_candidates',{wallet:addressKey,offbankCid:cidNumber});
+  fireEvent.change(within(dialog).getByLabelText('域名'),{target:{value:'new.example'}});
+  fireEvent.change(within(dialog).getByLabelText('端口'),{target:{value:'9443'}});
+  fireEvent.click(within(dialog).getByRole('button',{name:'连通测试'}));
+  await within(dialog).findByText('已通过');
   expect(mocks.invoke).toHaveBeenCalledWith('test_offbank_endpoint_connectivity',{
-    domain:'offbank.example',port:443,expectedPeerId:'peer',offbankCid:'fixture',
+    domain:'new.example',port:9443,expectedPeerId:node.peerId,offbankCid:cidNumber,
   });
-  fireEvent.click(screen.getByRole('button',{name:'自测并签署更新'}));
-  fireEvent.click(await screen.findByRole('button',{name:'扫描回执'}));
-  expect(await screen.findByText('等待最终确认 update-hash')).toBeTruthy();
-  expect(screen.queryByText('new.offbank.example:9443')).toBeNull();
-  finish({state:'updated',cursor:3});
-  expect(await screen.findByText('new.offbank.example:9443')).toBeTruthy();
-  expect(screen.getByText('未测试')).toBeTruthy();
-  expect(mocks.invoke).toHaveBeenCalledWith('offbank_result',{txHash:'update-hash',cursor:2});
+  const confirm=within(dialog).getByRole<HTMLButtonElement>('button',{name:'确认'});
+  const signing=within(dialog).getByRole('region',{name:'签名'});
+  expect(confirm.disabled).toBe(true);
+  for(const index of [0,1]){
+    fireEvent.click(within(signing).getAllByRole('button',{name:'签名'})[0]);
+    fireEvent.click(await screen.findByText('识别账户码 '+(index+1)));
+    fireEvent.click(await screen.findByText('扫描回执'));
+    await waitFor(()=>expect(within(signing).getAllByText('已签名')).toHaveLength(index+1));
+  }
+  expect(confirm.disabled).toBe(false);
+  fireEvent.click(confirm);
+  fireEvent.click(await screen.findByText('扫描回执'));
+  await within(dialog).findByText('等待链上最终性');
+  expect(screen.getByText('old.example:443')).toBeTruthy();
+  expect(mocks.invoke).toHaveBeenCalledWith('submit_register_offbank',expect.objectContaining({
+    rpcDomain:'new.example',rpcPort:9443,registration:expect.objectContaining({
+      amount:'0',update:true,receipts:expect.arrayContaining([
+        expect.objectContaining({role:allAdmins?'SYSTEM_ADINISTRATOR':'LR'}),
+      ]),
+    }),
+  }));
+  applied=state==='updated';
+  finish({...live(),update:{txHash:'update-hash',state:applied?'applied':'failed',
+    reason:applied?undefined:'端点联署已过期'}});
+  if(applied){
+    await screen.findByText('new.example:9443');
+    expect(screen.queryByRole('dialog',{name:'修改清算行'})).toBeNull();
+  }else{
+    await within(dialog).findByText('端点联署已过期');
+    expect(screen.getByText('old.example:443')).toBeTruthy();
+    expect(screen.queryByText('new.example:9443')).toBeNull();
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(within(dialog).getByRole('button',{name:'取消'}));
+    expect(screen.queryByRole('dialog',{name:'修改清算行'})).toBeNull();
+  }
+  const tlsActions=mocks.invoke.mock.calls.filter(([name])=>name==='configure_offbank_https')
+    .map(([,args])=>args.settings.action);
+  expect(tlsActions).toEqual(['preview']);
+  expect(sessionStorage.getItem('gmb-offbank-pending-endpoint')).toBeNull();
 });
 
-it('端点修改在签署权限读取失败时保留入口并说明原因',async()=>{
+it.each(['old.example',''])('重新进入设置从节点恢复待接管状态（原端点 %s）',async(oldDomain)=>{
+  const cidNumber='fixture';
+  const node={cidNumber,rpcDomain:'new.example',rpcPort:9443,peerId:'fixture-peer',registeredAt:10};
+  let applied=false;
   mocks.invoke.mockImplementation(async(command:string)=>{
-    if(command==='query_offbank_node_info')return {rpcDomain:'offbank.example',rpcPort:443,peerId:'peer'};
-    if(command==='fetch_offbank_institution_detail')return {fullName:'测试行',cidNumber:'fixture',roles:[],...accountFixture};
-    if(command==='offbank_https_status')return httpsStatus;
-    throw Error('合成权限读取失败');
+    switch(command){
+      case 'query_offbank_node_info':return node;
+      case 'fetch_offbank_institution_detail':return {fullName:'测试行',cidNumber,roles:[],...accountFixture};
+      case 'get_role_access':return [];
+      case 'offbank_https_status':return {...httpsStatus,domain:applied?'new.example':oldDomain,port:applied?9443:443,
+        update:{txHash:'update-hash',state:applied?'applied':'applying'}};
+      default:throw Error(command);
+    }
   });
-  render(<OffbankSettings cid="fixture" onBack={()=>{}} onDeregistered={()=>{}}/>);
-  expect(await screen.findByText('签署权限读取失败')).toBeTruthy();
-  const modify=screen.getByRole<HTMLButtonElement>('button',{name:'修改'});
-  expect(modify.disabled).toBe(true);
-  expect(document.getElementById(modify.getAttribute('aria-describedby')!)?.textContent).toBe('签署权限读取失败');
+  const first=render(<OffbankSettings cid={cidNumber} onBack={()=>{}} onDeregistered={()=>{}}/>);
+  await screen.findByText('待接管');
+  expect(screen.getByText(oldDomain?'old.example:443':'未启用')).toBeTruthy();
+  expect(screen.queryByText('new.example:9443')).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'修改'}).disabled).toBe(true);
+  first.unmount();
+  applied=true;
+  render(<OffbankSettings cid={cidNumber} onBack={()=>{}} onDeregistered={()=>{}}/>);
+  await screen.findByText('new.example:9443');
+  expect(screen.queryByText('待接管')).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'修改'}).disabled).toBe(false);
 });
 
 it('首次上传配对后才请求原生导入，取消选择不产生操作',async()=>{
@@ -834,7 +905,7 @@ it('已登记清算行显示三个岗位的有效人员，人员管理和设置�
     const table=await screen.findByRole('table',{name:'节点配置'});
     expect(within(table).getByRole('button',{name:'上传证书'})).toBeTruthy();
     expect(within(table).getByRole('button',{name:'上传私钥'})).toBeTruthy();
-    expect(within(table).getByRole<HTMLButtonElement>('button',{name:'修改'}).disabled).toBe(true);
+    expect(within(table).getByRole<HTMLButtonElement>('button',{name:'修改'}).disabled).toBe(false);
     const rows=within(table).getAllByRole('row');
     expect(rows).toHaveLength(5);
     for(const row of rows){

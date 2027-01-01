@@ -198,8 +198,6 @@ pub mod desktop {
                 nodeoffbank::commands::offbank_result,
                 nodeoffbank::commands::build_register_offbank_request,
                 nodeoffbank::commands::submit_register_offbank,
-                nodeoffbank::commands::build_update_offbank_endpoint_request,
-                nodeoffbank::commands::submit_update_offbank_endpoint,
                 nodeoffbank::commands::build_unregister_offbank_request,
                 nodeoffbank::commands::submit_unregister_offbank,
                 nodeinstitution::commands::fetch_offbank_institution_detail,

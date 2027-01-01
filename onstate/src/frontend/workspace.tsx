@@ -1040,7 +1040,7 @@ function GenericOperations({ auth, requestedModule }: GenericWorkspaceProps) {
   return <InstitutionDetailNavLayout initialActiveKey={requestedModule ? `module:${requestedModule}` : 'accounts'} items={[
     {key:'accounts',label:'账户管理',content:<AccountManageSection auth={auth} title="账户管理"/>},
     {key:'citizenpay',label:'公民付',content:<InstitutionCitizenPay auth={auth}/>},
-    {key:'governance',label:'机构治理',content:<InstitutionFundsPanel auth={auth} cidNumber={auth.institutionCidNumber} layout="governance" workbenchActions={<InstitutionCitizenPay auth={auth} transfer />}/>},
+    {key:'workbench',label:'工作台',content:<InstitutionFundsPanel auth={auth} cidNumber={auth.institutionCidNumber} layout="governance" frame={DirectoryCard} workbenchActions={<InstitutionCitizenPay auth={auth} transfer />}/>},
     {key:'roles',label:'岗位管理',content:<RolesView auth={auth} cidNumber={auth.institutionCidNumber}/>},
     {key:'assignments',label:'任职管理',content:<AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber}/>},
     ...pages,

@@ -1501,7 +1501,7 @@ fn offbank_metadata_pins_offbank_and_wallet_scope() {
         ("fee_rate", &["actor_cid_number", "actor_role_code", "institution_account_id", "new_rate_bp"]),
         ("max_fee", &["new_max"]),
         ("register_offbank", &["actor_cid_number", "actor_role_code", "peer_id", "rpc_domain", "rpc_port", "amount", "expected", "expires_at", "approvals"]),
-        ("update_offbank", &["actor_cid_number", "actor_role_code", "new_domain", "new_port"]),
+        ("update_offbank", &["actor_cid_number", "actor_role_code", "new_domain", "new_port", "expected", "expires_at", "approvals"]),
         ("unregister_offbank", &["actor_cid_number", "actor_role_code", "amount", "expected", "expires_at", "approvals"]),
         ("revoke", &["offbank_cid", "registration_id", "authorization_id"]),
         ("confirm_closing", &["agreement", "bank", "peer"]),

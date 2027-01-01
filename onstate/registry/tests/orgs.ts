@@ -303,7 +303,7 @@ it('机构治理准备等待一次Passkey，保留请求且失败不重试', asy
   });
 });
 describe('机构详情非管理员治理入口', () => {
-  it('公权和私权详情保留正常治理页面，删除钱包维护入口', async () => {
+  it('公权和私权详情把资金入口放在页头，并按原权限显示', async () => {
     vi.resetModules();
     const React = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
@@ -321,10 +321,12 @@ describe('机构详情非管理员治理入口', () => {
       const { GovDetailPage } = await import('../frontend/orgs');
       const { PrivateDetailLayout } = await import('../frontend/orgs');
       const auth = { ...regIdentity, accessToken: 'fixture-session', accountId: 'fixture-account', institutionCidNumber: detail.institution.cidNumber, institutionCode: 'SFGY' } as never;
-      const official = renderDetail(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: true, initialActiveKey: 'governance' }));
+      const official = renderDetail(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: true }));
       const privatePage = renderDetail(React.createElement(PrivateDetailLayout, { auth, detail: { ...detail, institution: { ...detail.institution, category: 'PRIVATE_INSTITUTION' } } as never, canWrite: true, loading: false, onReload: () => {} }));
       for (const html of [official, privatePage]) {
-        for (const label of ['岗位管理', '任职管理', '机构治理', '账户管理']) expect(html).toContain(label);
+        for (const label of ['岗位管理', '任职管理', '账户管理']) expect(html).toContain(label);
+        expect(html).toContain('>操作</span>');
+        expect(html).not.toContain('>机构治理<');
         expect(html).toMatch(/>账户管理<.*>公民付<.*>资料库</s);
         expect(html).not.toContain('岗位操作');
         expect(html).not.toContain('岗位权限集合');
@@ -340,6 +342,7 @@ describe('机构详情非管理员治理入口', () => {
       const readOnly = renderDetail(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: false }));
       for (const label of ['岗位管理', '任职管理']) expect(readOnly).toContain(label);
       expect(readOnly).not.toContain('>机构治理<');
+      expect(readOnly).not.toContain('>操作</span>');
     } finally {
       if (previous == null) localStorage.removeItem(cacheKey);
       else localStorage.setItem(cacheKey, previous);
@@ -384,7 +387,7 @@ describe('机构治理只使用本机构当前岗位', () => {
   });
 });
 
-(process.env.ONSTATE_TEST_DOM ? it : it.skip)('治理操作区不再提供退役的注册局任职入口',async()=>{
+(process.env.ONSTATE_TEST_DOM ? it : it.skip)('详情操作保留本机构原付款请求并隔离其他会话和机构',async()=>{
   vi.resetModules();
   const {createRequire}=await import('node:module');
   const {JSDOM}=createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
@@ -393,33 +396,94 @@ describe('机构治理只使用本机构当前岗位', () => {
   dom.window.matchMedia=()=>({matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}});
   for(const key of ['window','document','navigator','HTMLElement','Element','ShadowRoot','SVGElement','getComputedStyle','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame'])vi.stubGlobal(key,dom.window[key]);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
-  vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(),useChainSign:()=>({signChain:vi.fn(),chainSignModal:null}),submitChainSign:vi.fn()}));
+  const account = regAccount(8);
+  const signed = { accountId: account, signature: 'fixture-signature' };
+  const signChain = vi.fn().mockResolvedValue(signed);
+  const submit = vi.fn().mockRejectedValueOnce(new Error('回执暂不可用'))
+    .mockResolvedValueOnce({ txHash: 'fixture-transaction', blockNumber: 2 })
+    .mockRejectedValue(new Error('回执暂不可用'));
+  vi.doMock('../../../node/frontend/on/signing', async original => ({
+    ...await original<typeof import('../../../node/frontend/on/signing')>(),
+    useChainSign: () => ({signChain, chainSignModal: null}), submitChainSign: submit,
+  }));
+  const {passkeyClient}=await import('../../../node/frontend/on/auth');
+  const assertion=vi.spyOn(passkeyClient,'assert').mockResolvedValue('fixture-assertion');
   const React=await import('react');const {createRoot}=await import('react-dom/client');
   const {WorkbenchLayout}=await import('../../../node/frontend/on/controls');
   const {workspaceLayout}=await import('@citizenchain/onstate-platform/controls/cardStyles');
-  const {InstitutionConfigurationPanel}=await import('../frontend/orgs');
-  const state={...registrationState(),governanceThreshold:null};
-  const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async path => {
+  const {InstitutionOperations}=await import('../frontend/orgs');
+  const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async (path, init) => {
     const url=String(path);
-    const data=url.endsWith('/governance') ? state
-      : url.endsWith('/funds') ? { accounts:[], canTransfer:false }
-      : url.endsWith('/funds/proposals') ? { items:[], nextCursor:null, blockHash:'0x01' }
+    const data=url.endsWith('/funds') ? { accounts:[], canTransfer:false }
+      : url.endsWith('/funds/proposals') ? { items:[{ proposalId:'1', kind:'transfer', status:0, endBlock:100,
+        sourceAccountId:account, beneficiaryAccountId:regAccount(9), amountFen:'100', remark:'', signed:0, required:2, canSign:true }],
+        nextCursor:null, blockHash:'0x01' }
+      : url.endsWith('/funds/sign/prepare') ? { requestId:'fixture-original-payment', signRequest:'fixture-payment-qr' }
       : null;
+    if (url.endsWith('/funds/sign/prepare')) expect(JSON.parse(String(init?.body))).toEqual({ proposalId:'1' });
     if (!data) throw new Error(`Unexpected request: ${url}`);
     return new Response(JSON.stringify({code:0,data}));
   });
   const root=createRoot(document.getElementById('wallet-root')!);
-  const props={auth:{...regIdentity,accessToken:'wallet-form',accountId:regAccount(8),institutionCidNumber:'ZS001-FRG07-249474503-2026'} as never,cidNumber:regCid,canWrite:true};
+  type Auth = import('../../../node/frontend/on/auth').AdminAuth;
+  const actor={...regIdentity,accessToken:'wallet-form',accountId:account,institutionCidNumber:'ZS001-FRG07-249474503-2026'} as Auth;
+  const render=(auth:Auth,cidNumber=regCid)=>React.act(async()=>{
+    root.render(React.createElement(WorkbenchLayout.Provider,{value:workspaceLayout},
+      React.createElement(InstitutionOperations,{auth,cidNumber,canWrite:true})));
+  });
+  const button=(label:string)=>[...document.querySelectorAll<HTMLButtonElement>('button')]
+    .find(item=>item.textContent?.replace(/\s/g,'')===label);
+  const click=async(label:string)=>{
+    const control=button(label);
+    expect(control, label).toBeDefined();
+    await React.act(async()=>control!.click());
+  };
   try{
-    await React.act(async()=>{root.render(React.createElement(WorkbenchLayout.Provider,{value:workspaceLayout},React.createElement(InstitutionConfigurationPanel,props)));});
-    await React.act(async()=>{await new Promise(r=>setTimeout(r,30));});
+    await render(actor);
+    expect(fetcher).not.toHaveBeenCalled();
+    await click('操作');
     const buttons=[...document.querySelectorAll<HTMLButtonElement>('.ant-card-head button')];
     expect(buttons.map(button=>(button.textContent??'').replace(/\s/g,''))).toContain('转账');
     expect(document.body.textContent).not.toContain('首次治理配置');
     expect(document.body.textContent).not.toContain('登记市注册局专员');
-    expect(document.querySelector('[role="dialog"]')).toBeNull();
-    expect(fetcher.mock.calls.every(([,init])=>init?.method!=='POST')).toBe(true);
-  }finally{await React.act(async()=>root.unmount());fetcher.mockRestore();dom.window.close();vi.unstubAllGlobals();vi.doUnmock('@citizenchain/onstate-platform/qr/useChainSign');}
+    expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+    expect(buttons.find(button=>(button.textContent??'').replace(/\s/g,'')==='转账')?.disabled).toBe(true);
+    expect(button('签署付款')?.disabled).toBe(true);
+    await click('关闭');
+    const own={...actor,institutionCidNumber:regCid};
+    await render(own);
+    await click('操作');
+    await click('签署付款');
+    expect(button('恢复原交易')).toBeDefined();
+    await click('关闭');
+    await click('操作');
+    await click('恢复原交易');
+    expect(submit.mock.calls.map(([, request, signer, signature])=>[request,signer,signature])).toEqual([
+      ['fixture-original-payment',account,signed.signature], ['fixture-original-payment',account,signed.signature],
+    ]);
+    expect(assertion).toHaveBeenCalledTimes(1);
+    expect(signChain).toHaveBeenCalledTimes(1);
+    expect(button('恢复原交易')).toBeUndefined();
+
+    await click('签署付款');
+    expect(button('恢复原交易')).toBeDefined();
+    await click('关闭');
+    const nextSession={...own,accessToken:'wallet-form-new'};
+    await render(nextSession);
+    await click('操作');
+    expect(button('恢复原交易')).toBeUndefined();
+    await click('签署付款');
+    expect(button('恢复原交易')).toBeDefined();
+    await click('关闭');
+    await render(nextSession,actor.institutionCidNumber);
+    await click('操作');
+    expect(button('恢复原交易')).toBeUndefined();
+    expect(submit).toHaveBeenCalledTimes(4);
+  }finally{
+    await React.act(async()=>root.unmount());
+    assertion.mockRestore();fetcher.mockRestore();dom.window.close();vi.unstubAllGlobals();
+    vi.doUnmock('../../../node/frontend/on/signing');
+  }
 },15000);
 
 

@@ -6,20 +6,23 @@ import type { OffbankNodeOnChainInfo, ConnectivityTestReport } from "./types";
 
 
 // 清算行 offbank 网络专用 Tauri API。机构身份只读命令归相邻目录 ../institution/api.ts。
-export type Registration = {
+export type Registration = {update?: boolean;
   amount:string; expected:string; expiresAt:number; nonce:number;
   receipts:{role:string;person:string;requestId:string;wallet?:string;response:string}[];
 };
 export type Approval = {fee:string;draft:Registration; ready:boolean; qr:{requestId:string;requestJson:string}|null; reserve:string};
 export type ExitSnapshot = { balance:string; liability:string; count:string; source:string; main:string; exitFee:string };
 export type Result = { cursor:number; reason?:string; state?:'registered'|'updated'|'closed'|'failed'|'pending' };
-export type HttpsAction = 'start' | 'stop' | 'reload' | 'server' | 'register' | 'keychain' | 'trust' | 'client';
+export type HttpsAction = 'start' | 'stop' | 'reload' | 'server' | 'register' | 'preview' | 'restore' | 'keychain' | 'trust' | 'client';
 export type HttpsSettings = {
   cid: string; domain: string; port: number; listen: string; enabled: boolean;
   certificate?: string; privateKey?: string;
 };
+export type EndpointUpdate = {
+  txHash:string; state:'waiting'|'applying'|'applied'|'failed'; reason?:string|null;
+};
 export type HttpsStatus = Omit<HttpsSettings, 'cid' | 'certificate' | 'privateKey'> & {
-  client: boolean; trusted: boolean; running: boolean; funds: boolean; keychain: boolean; certificatePresent: boolean; privateKeyPresent: boolean;
+  client: boolean; trusted: boolean; running: boolean; funds: boolean; keychain: boolean; certificatePresent: boolean; privateKeyPresent: boolean; update?:EndpointUpdate|null;
 };
 
 export type RegistrationSeat = {role:string;person:string;mine:boolean;bound:boolean;representative:boolean};
@@ -32,8 +35,8 @@ export type SignedRegistration = {
 
 export const offbankApi = {
   settingsCid:()=>invoke<string|null>('offbank_settings_cid'),
-  findRegistrationCandidates: (wallet:string) =>
-    invoke<RegistrationCandidate[]>('find_offbank_registration_candidates',{wallet}),
+  findRegistrationCandidates: (wallet:string, offbankCid?:string) =>
+    invoke<RegistrationCandidate[]>('find_offbank_registration_candidates',offbankCid?{wallet,offbankCid}:{wallet}),
   quoteRegistration: (amount:string) => invoke<string>('quote_offbank_registration',{amount}),
   verifyRegistrationSignature: (signed:SignedRegistration) =>
     invoke<string>('verify_offbank_registration_signature',{...signed}),
@@ -43,9 +46,9 @@ export const offbankApi = {
   exitSnapshot:(cid:string)=>invoke<ExitSnapshot>('offbank_exit_snapshot',{cid}),
   result:(txHash:string|null,cursor:number)=>invoke<Result>('offbank_result',{txHash,cursor}),
   offbankApproval: (signerPublicKey:string,actorCidNumber:string,actorRoleCode:string,peerId:string,
-    rpcDomain:string,rpcPort:number,amount:string,registration:Registration|null,role:string|null,person:string|null,exit=false,wallet?:string) =>
+    rpcDomain:string,rpcPort:number,amount:string,registration:Registration|null,role:string|null,person:string|null,exit=false,wallet?:string,update=false) =>
     invoke<Approval>('offbank_approval',{signerPublicKey,actorCidNumber,actorRoleCode,peerId,
-      rpcDomain,rpcPort,amount,registration,role,person,exit,...(wallet ? {wallet} : {})}),
+      rpcDomain,rpcPort,amount,registration,role,person,exit,...(update ? {update} : {}),...(wallet ? {wallet} : {})}),
   queryOffbankNodeInfo: (cidNumber: string) =>
     invoke<OffbankNodeOnChainInfo | null>('query_offbank_node_info', {
       cidNumber: cidNumber,
@@ -109,46 +112,6 @@ export const offbankApi = {
       responseJson: responseJson,
     }),
 
-  buildUpdateOffbankEndpointRequest: (
-    signerPublicKey: string,
-    actorCidNumber: string,
-    actorRoleCode: string,
-    newDomain: string,
-    newPort: number,
-  ) =>
-    invoke<VoteSignRequestResult>('build_update_offbank_endpoint_request', {
-      signerPublicKey,
-      actorCidNumber: actorCidNumber,
-      actorRoleCode,
-      newDomain: newDomain,
-      newPort: newPort,
-    }),
-
-  submitUpdateOffbankEndpoint: (
-    requestId: string,
-    expectedPublicKey: string,
-    expectedPayloadHash: string,
-    actorCidNumber: string,
-    actorRoleCode: string,
-    newDomain: string,
-    newPort: number,
-    signNonce: number,
-    signBlockNumber: number,
-    responseJson: string,
-  ) =>
-    invoke<VoteSubmitResult>('submit_update_offbank_endpoint', {
-      requestId: requestId,
-      expectedPublicKey,
-      expectedPayloadHash: expectedPayloadHash,
-      actorCidNumber: actorCidNumber,
-      actorRoleCode,
-      newDomain: newDomain,
-      newPort: newPort,
-      signNonce: signNonce,
-      signBlockNumber: signBlockNumber,
-      responseJson: responseJson,
-    }),
-
   buildUnregisterOffbankRequest: (signerPublicKey: string, actorCidNumber: string, actorRoleCode: string, registration:Registration) =>
     invoke<VoteSignRequestResult>('build_unregister_offbank_request', {
       signerPublicKey,
@@ -205,4 +168,20 @@ export async function waitOffbank(hash:string,cursor:number,expected:Result['sta
     await new Promise(resolve=>setTimeout(resolve,3000));
   }
   throw new Error('交易待确认，请按原哈希查询');
+}
+
+
+// 修改操作由节点原生侧查证和接管，浏览器只等待本机状态。
+export async function waitEndpointUpdate(cid:string,hash:string,onApplying:(pending:boolean)=>void) {
+  for(let i=0;i<60;i++){
+    const status=await offbankApi.httpsStatus(cid).catch(()=>null);
+    const update=status?.update;
+    if(update?.txHash===hash){
+      if(update.state==='failed')throw new OffbankFailure(update.reason||'端点修改失败');
+      if(update.state==='applied')return;
+      onApplying(update.state==='applying');
+    }
+    await new Promise(resolve=>setTimeout(resolve,3000));
+  }
+  throw Error('端点修改仍待确认或接管');
 }

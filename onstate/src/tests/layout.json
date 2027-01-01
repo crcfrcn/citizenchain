@@ -764,12 +764,10 @@
   "appHostFiles": [
     "Cargo.toml",
     "main.rs",
-
     "modules.rs",
     "self.rs",
     "session.rs",
     "tsconfig.json",
-    "tuyuwork.rs",
     "web.rs"
   ]
 }

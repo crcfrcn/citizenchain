@@ -44,7 +44,6 @@ pub const ACTION_SAFETY_FUND_TRANSFER: u32 = 1;
 pub const ACTION_OFFBANK_SUBMIT_BATCH: u32 = 34;
 pub const ACTION_OFFBANK_PROPOSE_FEE_RATE: u32 = 40;
 // 清算行登记由机构系统岗位共同签署，不开放单岗位发起权限。
-pub const ACTION_OFFBANK_UPDATE_ENDPOINT: u32 = 51;
 // 注销和注册均须机构系统联署，不分配单岗位注销权。
 pub const ACTION_ENACT_LAW: u32 = 0;
 pub const ACTION_AMEND_LAW: u32 = 1;

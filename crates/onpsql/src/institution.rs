@@ -601,23 +601,6 @@ impl Store {
         self.prepare_database(application, cid, Some(secret))
     }
 
-    /// 在模块库中串行完成首次 Odoo 初始化和站点启动。
-    pub fn with_odoo_database<T: Send>(
-        &self,
-        application: Application,
-        cid: &str,
-        secret: &str,
-        run: impl FnOnce(ApplicationDatabase) -> Result<T, String> + Send,
-    ) -> Result<T, String> {
-        let scope = format!("odoo:{}", application.database(cid)?);
-        self.catalog(|conn| {
-            conn.query_one("SELECT pg_advisory_lock(hashtextextended($1,0))", &[&scope])
-                .map_err(|error| db::postgres_error_text(&error))?;
-            let database = self.application_database(application, cid, secret)?;
-            run(database)
-        })
-    }
-
     /// 清算组件在最终块验权后调用，数据库角色不允许外部登录。
     pub fn offbank(&self, cid: &str) -> Result<Pool, String> {
         let db = self.prepare_database(Application::Offbank, cid, None)?;

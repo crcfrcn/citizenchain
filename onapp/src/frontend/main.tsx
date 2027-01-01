@@ -18,7 +18,6 @@ import { TuyuWorkManagement, type TuyuWorkLabels } from './tuyuwork';
 
 declare const __ONAPP_PRIVATE__: boolean;
 declare const __ONAPP_PERSONAL__: boolean;
-declare const __ONAPP_BUILD_MODULE__: string;
 // 公民付只装载模块产物，复用当前页面的 React、会话和扫码组件。
 if (__ONAPP_PRIVATE__ || __ONAPP_PERSONAL__) {
   globalThis.OnStateModules = Object.create(null);
@@ -55,15 +54,6 @@ const PrivateApplication = __ONAPP_PRIVATE__
 const PersonalApplication = __ONAPP_PERSONAL__
   ? lazy(() => import('../../personal/frontend/workspace').then(module => ({ default: module.PersonalApplication })))
   : null;
-
-// 独立产物只装入对应登录页；整包按当前模块选择。版式和背景归各自模块。
-const tuyuLoginPages = {
-  tuyufood: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyufood' ? lazy(() => import('../../tuyufood/frontend/login')) : undefined,
-  tuyuhotel: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyuhotel' ? lazy(() => import('../../tuyuhotel/frontend/login')) : undefined,
-  tuyufactory: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyufactory' ? lazy(() => import('../../tuyufactory/frontend/login')) : undefined,
-  tuyuticket: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyuticket' ? lazy(() => import('../../tuyuticket/frontend/login')) : undefined,
-  tuyutour: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyutour' ? lazy(() => import('../../tuyutour/frontend/login')) : undefined,
-};
 
 type Boot = { moduleId: string; name: string; signed: boolean; workbench: string; tuyuwork: TuyuWorkLabels };
 type Choice = { code: string; label: string };
@@ -114,10 +104,6 @@ function Screen() {
       }).catch(cause=>{if(active)setError(String(cause));});
     return()=>{active=false;};
   },[signingUp]);
-  const tuyuLogin = boot && Object.hasOwn(tuyuLoginPages, boot.moduleId)
-    ? tuyuLoginPages[boot.moduleId as keyof typeof tuyuLoginPages]
-    : undefined;
-  const MerchantLoginPage = tuyuLogin ?? LoginPage;
   const workspace = boot?.moduleId === 'personal' || boot?.moduleId === 'private';
   const parameters = new URLSearchParams(location.search);
   const login = (cid?: string) => query('/login', cid ? { institutionCid: cid } : {});
@@ -128,7 +114,7 @@ function Screen() {
     {PersonalApplication && boot && !signingUp && boot.moduleId === 'personal' &&
       <Suspense fallback={null}><Workspace><PersonalApplication loadCitizenPay={loadCitizenPay}/></Workspace></Suspense>}
     {boot && !signingUp && !managingTuyuWork && !workspace && <Suspense fallback={null}>
-      <MerchantLoginPage title={tuyuLogin ? `${boot.name}管理系统` : boot.name} actions={!tuyuLogin && <>
+      <LoginPage title={boot.name} actions={<>
         {boot.signed && <a href={boot.workbench}>进入工作台</a>}
         <a href="/register">注册</a>
         <a href="/tuyuwork">途遇工作端</a>
@@ -137,7 +123,7 @@ function Screen() {
           onMerchantLogin={path => {
             if (path === boot.workbench) location.assign(parameters.get('next') === 'tuyuwork' ? '/tuyuwork' : path);
           }} />
-      </MerchantLoginPage>
+      </LoginPage>
     </Suspense>}
     {boot && managingTuyuWork && !workspace && <h1>{boot.name}</h1>}
     {boot && managingTuyuWork && !workspace && (boot.signed

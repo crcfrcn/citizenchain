@@ -1,4 +1,4 @@
-//! 用独立数据目录回归默认挂载、登录边界和锁定上游站点。
+//! 用独立数据目录回归默认挂载、登录和会话隔离。
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use crate::{
@@ -22,10 +22,10 @@ use std::{
 };
 use tower::ServiceExt;
 
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
-    fn new() -> Self {
+    pub(crate) fn new() -> Self {
         let root = std::env::temp_dir()
             .canonicalize()
             .unwrap()
@@ -303,7 +303,9 @@ async fn merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
         let config = Config::load(&scratch.0, &scratch.0, id).unwrap();
         let host = config.origin.host_str().unwrap().to_owned();
         let origin = config.origin.origin().ascii_serialization();
-        let backend = modules::backend(&config, &store).unwrap();
+        assert!(!modules::supports(id));
+        assert!(modules::backend(&config, &store).is_err());
+        let backend = Arc::new(Example);
         let workbench = backend.workbench();
         let auth = Auth {
             store: store.clone(),
@@ -391,188 +393,6 @@ async fn merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
             .body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(response.headers()[header::LOCATION], "/login", "{id}");
     }
-}
-
-#[cfg(all(unix, feature = "all"))]
-#[tokio::test]
-#[ignore = "需要原锁 Odoo 运行件和全新的独占 PostgreSQL 19.0"]
-async fn tuyu_wallet_sessions_open_original_odoo() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
-    let root = PathBuf::from(std::env::var_os("ONAPP_TEST_ODOO_ROOT").unwrap());
-    assert!(root.is_absolute() && root.join("ready").is_file());
-    let resources = root.join("resources");
-    fs::create_dir_all(resources.join("frontend")).unwrap();
-    fs::write(resources.join("frontend/index.html"), "<div id=\"root\"></div>").unwrap();
-    let manifests = [
-        include_str!("../../tuyufood/module.toml"),
-        include_str!("../../tuyuhotel/module.toml"),
-        include_str!("../../tuyuticket/module.toml"),
-        include_str!("../../tuyutour/module.toml"),
-        include_str!("../../tuyufactory/module.toml"),
-    ];
-    let catalog = manifests.map(|manifest| {
-        let fields: std::collections::BTreeMap<_, _> = manifest.lines().filter_map(|line| {
-            let (key, value) = line.split_once(" = ")?;
-            Some((key, serde_json::from_str::<String>(value).ok()?))
-        }).collect();
-        json!({"id":fields["id"], "name":fields["name"], "url":fields["url"], "icon":fields["icon"]})
-    });
-    fs::write(resources.join("modules.json"), serde_json::to_vec(&catalog).unwrap()).unwrap();
-
-    let database = format!("host={} port=55469 user=onapp_work dbname=postgres", root.join("sockets").display());
-    let store = Store::open(&database).unwrap();
-    let cid = "GZ003-SFGT4-501251921-2026";
-    let inspect = |database: String| tokio::task::spawn_blocking(move || {
-        let mut client = postgres::Client::connect(&database, postgres::NoTls).unwrap();
-        let prefix = format!("{cid}_");
-        client.query_one(
-            "SELECT count(*) FROM pg_database WHERE starts_with(datname,$1)",
-            &[&prefix],
-        ).unwrap().get::<_, i64>(0)
-    });
-    assert_eq!(inspect(database.clone()).await.unwrap(), 0);
-    let genesis = [7; 32];
-    let mut runs = tokio::task::JoinSet::new();
-    for manifest in &catalog {
-        let module = manifest["id"].as_str().unwrap();
-        let chain = format!("0x{}", hex::encode(genesis));
-        store.application(cid, module, chain.clone(), true).unwrap();
-        // 另一个机构已完成链上登记，仍不能复用本站的网页登录会话。
-        store.application("GZ018-SFGYR-201206100-2026", module, chain, true).unwrap();
-    }
-    for manifest in &catalog {
-        let module = manifest["id"].as_str().unwrap().to_owned();
-        let config = Config::load(&resources, &root.join("gateway"), &module).unwrap();
-        let store = store.clone();
-        runs.spawn(async move { validate_odoo_login(config, store, &module, cid, genesis).await });
-    }
-    while let Some(result) = runs.join_next().await {
-        result.unwrap();
-    }
-    assert_eq!(inspect(database).await.unwrap(), 5);
-}
-
-#[cfg(all(unix, feature = "all"))]
-async fn validate_odoo_login(config: Config, store: Store, id: &str, cid: &str, genesis: [u8; 32]) {
-    use crate::session::merchant::MerchantLogin;
-    use nodeon::onauth::verify_login_signature;
-    use sp_core::{Pair, sr25519};
-
-    let site_config = config.data.join("odoo").join(cid).join("odoo.cfg");
-    assert!(!site_config.exists(), "{id} 验收现场已有站点配置");
-    let host = config.origin.host_str().unwrap().to_owned();
-    let origin = config.origin.origin().ascii_serialization();
-    let rcgen::CertifiedKey { cert, key_pair } = rcgen::generate_simple_self_signed(vec![host.clone()]).unwrap();
-    private::Directory::open(config.certificate.parent().unwrap(), true).unwrap();
-    fs::write(&config.certificate, cert.pem()).unwrap();
-    private::write_secret_bytes_atomic(&config.key, key_pair.serialize_pem().as_bytes()).unwrap();
-    let backend = modules::backend(&config, &store).unwrap();
-    backend.verify().unwrap();
-    let module = Arc::<str>::from(id);
-    let origin_scope = Arc::<str>::from(origin.as_str());
-    let merchant = MerchantLogin {
-        store: store.clone(), genesis, module: module.clone(), origin: origin_scope.clone(),
-        backend: backend.clone(),
-    };
-    let app = web::router(web::App::new(config, Auth {
-        store: store.clone(), genesis, module_id: module, origin: origin_scope,
-    }, backend));
-    let request = |method: &str, path: &str, cookie: &str, body: Body| {
-        Request::builder().method(method).uri(path)
-            .header(header::HOST, &host).header(header::ORIGIN, &origin)
-            .header(header::COOKIE, cookie).header(header::CONTENT_TYPE, "application/json")
-            .body(body).unwrap()
-    };
-    let response = app.clone().oneshot(request("GET", "/odoo", "", Body::empty())).await.unwrap();
-    assert_eq!(response.headers()[header::LOCATION], "/login");
-    let page = app.clone().oneshot(request("GET", "/login", "", Body::empty())).await.unwrap();
-    let flow_cookie = page.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap();
-    let flow = format!("{}:hotel-browser", uuid::Uuid::parse_str(flow_cookie.split_once('=').unwrap().1).unwrap());
-    let chain = format!("0x{}", hex::encode(genesis));
-    let records = store.application(cid, id, chain, false).unwrap();
-    let (wallet, _) = sr25519::Pair::generate();
-    let account = format!("0x{}", hex::encode(wallet.public().0));
-    let person = format!("途遇扫码验收-{}", uuid::Uuid::new_v4().simple());
-    let mut previous_uid = None;
-    for _ in 0..2 {
-        let challenge = uuid::Uuid::new_v4().to_string();
-        let now = chrono::Utc::now().timestamp();
-        records.put_challenge(&challenge, &flow, cid, &account, now, now + 120).unwrap();
-        let wrong_origin = nodeon::qr::build_signature_message(
-            nodeon::qr::QrKind::SignResponse, &challenge, Some("https://other.example.invalid"), Some(now + 120), &account,
-        );
-        let rejected_signature = wallet.sign(wrong_origin.as_bytes());
-        use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
-        let rejected_wire = json!({"p":"QR_V1","k":2,"i":challenge,"e":now + 120,
-            "b":{"u":URL_SAFE_NO_PAD.encode(wallet.public().0),"s":URL_SAFE_NO_PAD.encode(rejected_signature.0)}});
-        let rejected = app.clone().oneshot(request("POST", "/api/node/auth/qr/complete", flow_cookie,
-            Body::from(json!({"challengeId":challenge,"sessionId":"hotel-browser","candidateCid":cid,
-                "accountId":account,"signature":format!("0x{}", hex::encode(rejected_signature.0)),
-                "response":rejected_wire.to_string()}).to_string()),
-        )).await.unwrap();
-        assert_eq!(rejected.status(), StatusCode::UNPROCESSABLE_ENTITY);
-        assert!(!rejected.headers().contains_key(header::SET_COOKIE));
-
-        let message = nodeon::qr::build_signature_message(
-            nodeon::qr::QrKind::SignResponse, &challenge, Some(&origin), Some(now + 120), &account,
-        );
-        let signature = wallet.sign(message.as_bytes());
-        let signed = format!("0x{}", hex::encode(signature.0));
-        assert!(verify_login_signature(&account, &challenge, &origin, now + 120, &signed));
-        assert!(!verify_login_signature(&account, &challenge, "https://other.example.invalid", now + 120, &signed));
-        // 从最终块任职复核成功后的入口开始，实际连接独占 Odoo。
-        let login = match merchant.open_session(cid, &person, &challenge, &flow).await {
-            Ok(login) => login,
-            Err(response) => {
-                let body = axum::body::to_bytes(response.into_body(), 8192).await.unwrap();
-                panic!("{id} 验签后没有建立 Odoo 会话：{}", String::from_utf8_lossy(&body));
-            }
-        };
-        let cookie = login.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap().to_owned();
-        let reply: Value = serde_json::from_slice(
-            &axum::body::to_bytes(login.into_body(), 8192).await.unwrap(),
-        ).unwrap();
-        assert_eq!(reply["data"]["path"], "/odoo");
-        assert!(merchant.open_session(cid, &person, &challenge, &flow).await.is_err());
-        for _ in 0..2 {
-            let page = app.clone().oneshot(request("GET", "/odoo", &cookie, Body::empty())).await.unwrap();
-            assert_eq!(page.status(), StatusCode::OK);
-            assert!(!page.headers().contains_key(header::SET_COOKIE));
-            let html = axum::body::to_bytes(page.into_body(), 16 * 1024 * 1024).await.unwrap();
-            assert!(String::from_utf8_lossy(&html).contains("web.assets_web"));
-        }
-        let info = app.clone().oneshot(request("POST", "/web/session/get_session_info", &cookie,
-            Body::from(r#"{"jsonrpc":"2.0","method":"call","id":1,"params":{}}"#),
-        )).await.unwrap();
-        let info: Value = serde_json::from_slice(&axum::body::to_bytes(info.into_body(), 2 * 1024 * 1024).await.unwrap()).unwrap();
-        let uid = info["result"]["uid"].as_u64().unwrap();
-        assert!(uid > 1);
-        assert_eq!(info["result"]["name"], person);
-        assert_eq!(previous_uid.unwrap_or(uid), uid);
-        previous_uid = Some(uid);
-        let menus = app.clone().oneshot(request("GET", "/web/webclient/load_menus?lang=zh_CN", &cookie, Body::empty()))
-            .await.unwrap();
-        assert_eq!(menus.status(), StatusCode::OK);
-        let menus = axum::body::to_bytes(menus.into_body(), 8 * 1024 * 1024).await.unwrap();
-        let menus: Value = serde_json::from_slice(&menus).unwrap();
-        assert!(menus.get("root").is_some(), "{id} 未加载原版菜单");
-        if id == "tuyuhotel" {
-            assert!(menus.as_object().unwrap().values().any(|menu| menu["name"] == "酒店管理"));
-        }
-
-        let spoofed = cookie.replace(cid, "GZ018-SFGYR-201206100-2026");
-        let denied = app.clone().oneshot(request("GET", "/odoo", &spoofed, Body::empty())).await.unwrap();
-        assert_eq!(denied.headers()[header::LOCATION], "/login");
-        let mut logout = request("GET", "/web/session/logout", &cookie, Body::empty());
-        logout.headers_mut().insert(header::REFERER, format!("{origin}/odoo").parse().unwrap());
-        let logout = app.clone().oneshot(logout).await.unwrap();
-        assert!(logout.status().is_redirection());
-        let expired = app.clone().oneshot(request("GET", "/odoo", &cookie, Body::empty())).await.unwrap();
-        assert_eq!(expired.headers()[header::LOCATION], "/login");
-    }
-
-    assert!(site_config.is_file(), "{id} 未自动生成机构站点配置");
-    println!("{id} 首次扫码完成初始化并进入原版 /odoo，再次登录复用同一用户。");
 }
 
 #[tokio::test]
@@ -704,11 +524,35 @@ impl Backend for Example {
     fn workbench(&self) -> &'static str {
         "/workbench"
     }
+    fn tuyuwork_enabled(&self) -> bool {
+        true
+    }
+
     fn tuyuwork_labels(&self) -> Value {
         json!({})
     }
     fn valid_employee(&self, name: &str) -> bool {
         !name.is_empty()
+    }
+
+    fn upstream_path(&self, path: &str) -> bool {
+        path == "/employee" || self.upstream_logout(path)
+    }
+
+    fn upstream_logout(&self, path: &str) -> bool {
+        path == "/employee/logout"
+    }
+
+    fn staff_web<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str, can_charge: bool)
+        -> Operation<'a, String>
+    {
+        Box::pin(async move {
+            if can_charge {
+                Ok("/employee".into())
+            } else {
+                Err(web::fail(StatusCode::FORBIDDEN, "测试工作台要求收款授权"))
+            }
+        })
     }
     fn admin<'a>(
         &'a self,
@@ -1718,81 +1562,55 @@ macro_rules! tuyuwork_host_tests {
 
         #[cfg(all(unix, feature = "all"))]
         #[tokio::test]
-        #[ignore = "需要本轮隔离的原版 Odoo 和 PostgreSQL"]
+        #[ignore = "需要独占的 PostgreSQL 19 测试实例"]
         async fn tuyuwork_web_redeems_once_and_obeys_device_grants() {
-            use axum::{body::{Body, to_bytes}, http::{Request, header}};
-            use crate::{modules, web};
+            use axum::{body::Body, http::{Request, header}};
+            use crate::{host_tests::{Example, Scratch}, modules::{self, Backend}, web};
             use onpsql::institution::Application;
-            use std::time::Duration;
-            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            use std::{net::TcpListener, sync::Arc};
             use tower::ServiceExt;
 
-            let _ = rustls::crypto::ring::default_provider().install_default();
-            let root = std::path::PathBuf::from(std::env::var_os("ONAPP_TEST_ODOO_ROOT").unwrap());
-            assert!(root.is_absolute() && root.join("ready").is_file());
-            let resources = root.join("resources");
-            let catalog = [
-                include_str!("../tuyufood/module.toml"),
-                include_str!("../tuyuhotel/module.toml"),
-                include_str!("../tuyuticket/module.toml"),
-                include_str!("../tuyutour/module.toml"),
-                include_str!("../tuyufactory/module.toml"),
-            ].map(|manifest| {
-                let fields: std::collections::BTreeMap<_, _> = manifest.lines().filter_map(|line| {
-                    let (key, value) = line.split_once(" = ")?;
-                    Some((key, serde_json::from_str::<String>(value).ok()?))
-                }).collect();
-                json!({"id":fields["id"],"name":fields["name"],"url":fields["url"],"icon":fields["icon"]})
-            });
-            std::fs::write(resources.join("modules.json"), serde_json::to_vec(&catalog).unwrap()).unwrap();
-            std::fs::create_dir_all(resources.join("frontend")).unwrap();
-            std::fs::write(resources.join("frontend/index.html"), "<div id=\"root\"></div>").unwrap();
-            let database = format!("host={} port=55469 user=onapp_work dbname=postgres", root.join("sockets").display());
-            let databases = onpsql::Store::open(&database).unwrap();
+            let scratch = Scratch::new();
+            let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+            let cluster = onpsql::Cluster::start(onpsql::db::embedded::Config {
+                bin: std::env::var_os("ONPSQL_TEST_PG_BIN").unwrap().into(),
+                data: scratch.0.join("pgdata"),
+                archive: None,
+                port,
+            }).unwrap();
+            let databases = onpsql::Store::open(&cluster.maintenance_url()).unwrap();
             let cid = "GZ003-SFGT4-501251921-2026";
-            for application in [Application::Food, Application::Hotel, Application::Ticket, Application::Tour, Application::Factory] {
+            let other = "GZ018-SFGYR-201206100-2026";
+            let applications = [Application::Food, Application::Hotel];
+
+            std::fs::create_dir(scratch.0.join("frontend")).unwrap();
+            std::fs::write(scratch.0.join("frontend/index.html"), "<div id="root"></div>").unwrap();
+            let catalog = applications.map(|application| {
+                let id = application.module();
+                json!({"id":id,"name":id,"url":format!("https://{id}.example.invalid"),"icon":format!("{id}.png")})
+            });
+            std::fs::write(scratch.0.join("modules.json"), serde_json::to_vec(&catalog).unwrap()).unwrap();
+
+            for application in applications {
                 let module = application.module();
-                let other = "GZ018-SFGYR-201206100-2026";
-                databases.application_database(application, other, &format!("{}{}", random(), random())).unwrap();
-                let config = modules::Config::load(&resources, &root.join("gateway"), module).unwrap();
+                for institution in [cid, other] {
+                    let credential = format!("{}{}", random(), random());
+                    databases.application_database(application, institution, &credential).unwrap();
+                }
+                let config = modules::Config::load(&scratch.0, &scratch.0, module).unwrap();
                 let host = config.origin.host_str().unwrap().to_owned();
                 let origin = config.origin.origin().ascii_serialization();
-                let rcgen::CertifiedKey { cert, key_pair } = rcgen::generate_simple_self_signed(vec![host.clone()]).unwrap();
-                private::Directory::open(config.certificate.parent().unwrap(), true).unwrap();
-                std::fs::write(&config.certificate, cert.pem()).unwrap();
-                private::write_secret_bytes_atomic(&config.key, key_pair.serialize_pem().as_bytes()).unwrap();
-                let site = config.data.join("odoo").join(cid).join("odoo.cfg");
-                let backend = modules::backend(&config, &databases).unwrap();
-                backend.verify().unwrap();
-                backend.sign_in(cid, "分机验收管理者", &random()).await.unwrap();
-                if matches!(application, Application::Food) {
-                    // 用原版 POS 配置准备一个可访问的员工营业点。
-                    use std::io::Write;
-                    use std::process::{Command, Stdio};
-                    let bundle = resources.join("odoo");
-                    let python_paths = std::env::join_paths([
-                        bundle.join("python/site-packages"), bundle.join("odoo"),
-                    ]).unwrap();
-                    let mut shell = Command::new(bundle.join("python/bin/python3"))
-                        .arg(bundle.join("odoo/odoo-bin")).args(["shell", "--no-http", "-c"]).arg(site)
-                        .env_remove("PGDATABASE").env("PYTHONPATH", python_paths)
-                        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
-                    shell.stdin.take().unwrap().write_all(
-                        b"if not env['pos.config'].search_count([]):\n    env['pos.config'].load_onboarding_restaurant_scenario(with_demo_data=False)\n    env.cr.commit()\n",
-                    ).unwrap();
-                    assert!(shell.wait().unwrap().success());
-                }
+                let backend = Arc::new(Example);
                 let staff = web::App::new(config, crate::session::Auth {
                     store: databases.clone(),
                     genesis: [7; 32],
                     module_id: module.into(),
-                    origin: origin.as_str().into(),
+                    origin: origin.into(),
                 }, backend.clone());
                 let app = web::router(staff.clone());
                 let paired = store(&staff, cid).unwrap();
                 let token = format!("{}{}", random(), random());
                 let key = session_key(cid, &token);
-                let person = format!("分机隔离验收-{}", random());
                 let grant = random();
                 let device = Uuid::new_v4().to_string();
                 let id = Uuid::new_v4().to_string();
@@ -1800,17 +1618,13 @@ macro_rules! tuyuwork_host_tests {
                 let invite = digest(random().as_bytes());
                 let now = now();
                 paired.invite(&TuyuWorkDevice {
-                    grant_id: grant.clone(), user_name: "employee".into(), person_cid: person.clone(),
+                    grant_id: grant.clone(), user_name: "employee".into(), person_cid: "fixture".into(),
                     can_charge: true, paired: false,
                 }, &invite, now + 90).unwrap();
                 paired.challenge(&grant, &device, Some(&invite), &wallet, &id, now, now + 90).unwrap();
-                // 从既有钱包验签成功后的真实授权路径开始。
                 assert!(paired.consume(&grant, &device, &id, now).unwrap().is_some());
                 assert!(paired.activate(&grant, &device, &wallet, &key, now, now + 120).unwrap());
-                let Json(receipt) = match issue_web(&staff, &paired, cid.into(), token, now + 120).await {
-                    Ok(receipt) => receipt,
-                    Err((status, body)) => panic!("{module} 员工 Odoo 会话失败 {status} {}", body.0),
-                };
+                let Json(receipt) = issue_web(&staff, &paired, cid.into(), token, now + 120).await.unwrap();
                 let ticket = receipt["ticket"].as_str().unwrap();
                 let redeem = || Request::post("/api/onapp/tuyuwork/web")
                     .header(header::HOST, &host)
@@ -1818,78 +1632,30 @@ macro_rules! tuyuwork_host_tests {
                     .body(Body::from(format!("ticket={ticket}"))).unwrap();
                 let issued = app.clone().oneshot(redeem()).await.unwrap();
                 assert_eq!(issued.status(), StatusCode::SEE_OTHER);
-                let entry = issued.headers()[header::LOCATION].to_str().unwrap();
-                if module == "tuyufood" {
-                    assert!(entry.starts_with("/pos/ui/"), "{entry}");
-                } else {
-                    assert_eq!(entry, "/odoo");
-                }
+                assert_eq!(issued.headers()[header::LOCATION], "/employee");
                 let cookie = issued.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap();
                 assert!(cookie.starts_with(&format!("{WEB_COOKIE}=")));
                 assert_eq!(app.clone().oneshot(redeem()).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+
                 let request = |path: &str, cookie: &str| Request::get(path).header(header::HOST, &host)
                     .header(header::COOKIE, cookie).body(Body::empty()).unwrap();
-                let info = app.clone().oneshot(Request::post("/web/session/get_session_info")
-                    .header(header::HOST, &host).header(header::ORIGIN, &origin)
-                    .header(header::COOKIE, cookie).header(header::CONTENT_TYPE, "application/json")
-                    .body(Body::from(r#"{"jsonrpc":"2.0","method":"call","id":1,"params":{}}"#)).unwrap()
-                ).await.unwrap();
-                let info: Value = serde_json::from_slice(&to_bytes(info.into_body(), 2 * 1024 * 1024).await.unwrap()).unwrap();
-                assert_eq!(info["result"]["name"], person);
-                assert_eq!(app.clone().oneshot(request("/api/onapp/tuyuwork/devices", cookie)).await.unwrap().status(),
-                    StatusCode::UNAUTHORIZED);
-                let page = app.clone().oneshot(request(entry, cookie)).await.unwrap();
-                assert_eq!(page.status(), StatusCode::OK, "{module} 原版页面 {entry}");
-                let denied = app.clone().oneshot(request(entry, &cookie.replace(cid, other)))
-                    .await.unwrap();
+                let denied = app.clone().oneshot(request("/not-an-employee-page", cookie)).await.unwrap();
+                assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+                let denied = app.clone().oneshot(request("/api/onapp/tuyuwork/devices", cookie)).await.unwrap();
+                assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+                let denied = app.clone().oneshot(request("/employee/logout", cookie)).await.unwrap();
+                assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+                let forged_cookie = cookie.replace(cid, other);
+                let denied = app.clone().oneshot(request("/employee", &forged_cookie)).await.unwrap();
                 assert!(matches!(denied.status(), StatusCode::UNAUTHORIZED | StatusCode::SEE_OTHER));
-                assert_eq!(app.clone().oneshot(request(entry, cookie)).await.unwrap().status(), StatusCode::OK,
-                    "{module} 的其他机构 Cookie 不得结束原会话");
-                if module == "tuyuhotel" {
-                    let listen = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-                    let address = listen.local_addr().unwrap();
-                    listen.set_nonblocking(true).unwrap();
-                    let tls = axum_server::tls_rustls::RustlsConfig::from_pem(
-                        cert.pem().into_bytes(), key_pair.serialize_pem().into_bytes(),
-                    ).await.unwrap();
-                    let handle = axum_server::Handle::new();
-                    let serving = tokio::spawn(axum_server::from_tcp_rustls(listen, tls).unwrap()
-                        .handle(handle.clone()).serve(app.clone().into_make_service()));
-                    handle.listening().await.unwrap();
-                    let client = reqwest::Client::builder().no_proxy().http1_only()
-                        .tls_certs_only([reqwest::Certificate::from_pem(cert.pem().as_bytes()).unwrap()])
-                        .resolve(&host,address).build().unwrap();
-                    use base64::{Engine as _, engine::general_purpose::STANDARD};
-                    let version = info["result"]["websocket_worker_version"].as_str().unwrap();
-                    let response = client.get(format!("https://{host}:{}/websocket?version={version}", address.port()))
-                        .header(header::HOST, &host).header(header::ORIGIN, &origin).header(header::COOKIE, cookie)
-                        .header(header::CONNECTION, "Upgrade").header(header::UPGRADE, "websocket")
-                        .header(header::SEC_WEBSOCKET_VERSION, "13")
-                        .header(header::SEC_WEBSOCKET_KEY, STANDARD.encode(Uuid::new_v4().as_bytes()))
-                        .send().await.unwrap();
-                    assert_eq!(response.status(), StatusCode::SWITCHING_PROTOCOLS);
-                    let mut socket = response.upgrade().await.unwrap();
-                    // 标准 WebSocket 空 Ping，客户端帧包含掩码。
-                    socket.write_all(&[0x89, 0x80, 1, 2, 3, 4]).await.unwrap();
-                    let mut pong = [0; 2];
-                    tokio::time::timeout(Duration::from_secs(4), socket.read_exact(&mut pong))
-                        .await.unwrap().unwrap();
-                    assert_eq!(pong, [0x8a, 0x00]);
-                    paired.revoke(&grant, now + 1).unwrap();
-                    let closed = tokio::time::timeout(Duration::from_secs(5), socket.read(&mut pong))
-                        .await.unwrap();
-                    assert!(closed.is_err() || closed.unwrap() == 0);
-                    handle.graceful_shutdown(Some(Duration::from_secs(2)));
-                    serving.await.unwrap().unwrap();
-                }
-                paired.revoke(&grant, now + 1).unwrap();
-                assert_eq!(app.oneshot(request(entry, cookie)).await.unwrap().headers()[header::LOCATION], "/login");
+                let page = app.clone().oneshot(request("/employee", cookie)).await.unwrap();
+                assert_eq!(page.status(), StatusCode::NO_CONTENT);
 
-                if module == "tuyufood" {
-                    let denied = backend.staff_web(cid, &person, &key, false).await.unwrap_err();
-                    assert_eq!(denied.0, StatusCode::FORBIDDEN);
-                }
-                println!("{module} 原版员工页面、单次兑换和撤销隔离通过");
+                paired.revoke(&grant, now + 1).unwrap();
+                let ended = app.oneshot(request("/employee", cookie)).await.unwrap();
+                assert_eq!(ended.headers()[header::LOCATION], "/login");
+                let denied = backend.staff_web(cid, "fixture", &key, false).await.unwrap_err();
+                assert_eq!(denied.0, StatusCode::FORBIDDEN);
             }
         }
     };
@@ -1977,7 +1743,7 @@ macro_rules! application_module_tests {
                 let config = super::Config {
                     module: super::Module { id: id.into(), name: id.into(), icon: String::new(), url: origin.to_string() },
                     origin,
-                    assets: Default::default(), odoo: Default::default(),
+                    assets: Default::default(),
                     data: Default::default(), certificate: Default::default(), key: Default::default(), listen: address,
                 };
                 let auth = crate::session::Auth {
@@ -2011,6 +1777,10 @@ macro_rules! application_module_tests {
                 for (path, expected) in [
                     (super::CITIZENPAY_MANIFEST, StatusCode::OK),
                     ("/api/onapp/host/unknown", StatusCode::NOT_FOUND),
+                    ("/tuyuwork", StatusCode::NOT_FOUND),
+                    ("/tuyuwork/", StatusCode::NOT_FOUND),
+                    ("/api/onapp/tuyuwork", StatusCode::NOT_FOUND),
+                    ("/api/onapp/tuyuwork/devices", StatusCode::NOT_FOUND),
                 ] {
                     let req = Request::get(path).header(header::HOST, &host)
                         .header(header::AUTHORIZATION, token).body(Body::empty()).unwrap();
@@ -2021,6 +1791,14 @@ macro_rules! application_module_tests {
                         let manifest: serde_json::Value = serde_json::from_slice(&payload).unwrap();
                         assert_eq!(manifest["data"]["modules"], serde_json::json!([{"id":"citizenpay","version":"1.0.1"}]));
                     }
+                }
+                for path in ["/api/onapp/tuyuwork/challenge", "/api/onapp/tuyuwork/web"] {
+                    let req = Request::post(path).header(header::HOST, &host)
+                        .header(header::ORIGIN, audience.origin())
+                        .header(header::CONTENT_TYPE, "application/json")
+                        .body(Body::from("{}")).unwrap();
+                    let response = app.clone().oneshot(req).await.unwrap();
+                    assert_eq!(response.status(), StatusCode::NOT_FOUND, "{id} {path}");
                 }
             }
 
@@ -2069,7 +1847,7 @@ macro_rules! application_module_tests {
                 let store=onpsql::Store::open(&cluster.maintenance_url()).unwrap();
                 let origin=onapp_offbank::ORIGIN;
                 let config=Config{module:Module{id:"offbank".into(),name:"清算行".into(),icon:"bank.svg".into(),url:origin.into()},
-                    origin:origin.parse().unwrap(),data:dir.clone(),assets:dir.clone(),odoo:dir.clone(),
+                    origin:origin.parse().unwrap(),data:dir.clone(),assets:dir.clone(),
                     certificate:dir.join("cert.pem"),key:dir.join("key.pem"),listen:"127.0.0.1:0".parse().unwrap()};
                 std::fs::write(dir.join("index.html"),"<title>清算行经营工作台</title>").unwrap();
                 let auth=crate::session::Auth{store:store.clone(),genesis:[1;32],module_id:"offbank".into(),origin:origin.into()};

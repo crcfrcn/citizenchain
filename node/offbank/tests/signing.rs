@@ -8,6 +8,7 @@ use codec::{DecodeAll, Encode};
 
 fn registration() -> super::VerifiedRegistration {
     super::VerifiedRegistration {
+        registration_id: None,
         amount: offbank::solvency::MIN_CAPITAL,
         expected: [7; 32],
         expires_at: 600,
@@ -61,7 +62,7 @@ fn offbank_port_boundaries_apply_to_registration_and_updates() {
             cid, "ROLE_A", "12D3KooWaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
             "offbank.example", port, &registration(),
         );
-        let updated = build_update_endpoint_call_data(cid, "ROLE_A", "offbank.example", port);
+        let updated = build_update_endpoint_call_data(cid, "ROLE_A", "offbank.example", port, &registration());
         assert_eq!(registered.is_ok(), allowed, "register {port}");
         assert_eq!(updated.is_ok(), allowed, "update {port}");
     }
@@ -112,11 +113,13 @@ fn all_offbank_calls_decode_as_actual_runtime_calls_with_the_selected_role() {
         assert!(
             matches!(runtime::RuntimeCall::decode_all(&mut register.as_slice()).unwrap(),runtime::RuntimeCall::Offbank(offbank::pallet::Call::register_offbank{actor_role_code,..}) if actor_role_code.as_slice()==role.as_bytes())
         );
-        let update = build_update_endpoint_call_data(cid, role, "new.example.com", 9443).unwrap();
+        let update = build_update_endpoint_call_data(cid, role, "new.example.com", 9443, &registration()).unwrap();
         assert_eq!(&update[..2], &[19, 8]);
         assert!(
-            matches!(runtime::RuntimeCall::decode_all(&mut update.as_slice()).unwrap(),runtime::RuntimeCall::Offbank(offbank::pallet::Call::update_offbank{actor_cid_number,actor_role_code,new_domain,new_port}) if actor_cid_number.as_slice()==cid.as_bytes()&&actor_role_code.as_slice()==role.as_bytes()&&new_domain.as_slice()==b"new.example.com"&&new_port==9443)
+            matches!(runtime::RuntimeCall::decode_all(&mut update.as_slice()).unwrap(),runtime::RuntimeCall::Offbank(offbank::pallet::Call::update_offbank{actor_cid_number,actor_role_code,new_domain,new_port,expected,expires_at,approvals}) if actor_cid_number.as_slice()==cid.as_bytes()&&actor_role_code.as_slice()==role.as_bytes()&&new_domain.as_slice()==b"new.example.com"&&new_port==9443&&expected==[7;32]&&expires_at==600&&approvals.is_empty())
         );
+        let old_update = ([19u8,8], cid.as_bytes(), role.as_bytes(), b"new.example.com".as_slice(), 9443u16).encode();
+        assert!(runtime::RuntimeCall::decode_all(&mut old_update.as_slice()).is_err());
         let unregister = build_unregister_call_data(cid, role, &registration()).unwrap();
         assert_eq!(&unregister[..2], &[19, 9]);
         // 两参数旧注销缺少资金与联署，不能被当前 Runtime 受理。
@@ -143,7 +146,7 @@ fn offbank_calls_reject_missing_noncanonical_and_overlong_role_instead_of_defaul
                 .contains("actor_role_code")
         );
         assert!(
-            build_update_endpoint_call_data(cid, &role, "rpc.example.com", 9944)
+            build_update_endpoint_call_data(cid, &role, "rpc.example.com", 9944, &registration())
                 .unwrap_err()
                 .contains("actor_role_code")
         );
@@ -261,7 +264,7 @@ fn offbank_registration_uses_local_chain_index_and_current_seats() {
         put(&mut storage,reverse,entitybase::RegisteredInstitution{cid_number:cid.clone(),account_name:name});
     }
     let query = |data: &BTreeMap<String,String>, current_roster: &offbank::ConfigurationState| {
-        registration_candidates(&wallet,&|key|Ok(data.get(key).cloned()),
+        registration_candidates(&wallet,None,&|key|Ok(data.get(key).cloned()),
             &|prefix,start|{
                 assert_eq!(prefix,person_prefix);
                 Ok(data.keys().filter(|k|k.starts_with(prefix)&&start.is_none_or(|old|k.as_str()>old)).cloned().collect())
@@ -291,6 +294,7 @@ fn offbank_registration_uses_local_chain_index_and_current_seats() {
     assert!(resolve(&with_backups, b"unrelated", &backup).is_err());
     let from_backup = registration_candidates(
         &backup,
+        None,
         &|storage_key| Ok(with_backups.get(storage_key).cloned()),
         &|prefix, start| Ok(with_backups.keys()
             .filter(|k| k.starts_with(prefix) && start.is_none_or(|old| k.as_str() > old)).cloned().collect()),
@@ -339,12 +343,17 @@ fn offbank_registration_uses_local_chain_index_and_current_seats() {
     let mut data=storage.clone();
     data.insert(nodeclient::query::map_key("Offbank","OffbankNodes",&cid.encode()),"0x00".into());
     assert!(query(&data,&roster).unwrap().is_empty());
+    let update = |account: &AccountId32| registration_candidates(account,Some(&cid),
+        &|key| Ok(data.get(key).cloned()), &|_,_| panic!("指定清算行无需查目录"),
+        &|candidate| { assert_eq!(candidate,cid_text); Ok(Some(roster.clone())) });
+    assert_eq!(update(&wallet).unwrap()[0]["walletKey"], key(wallet.encode()));
+    assert!(update(&backup).unwrap().is_empty());
     let vacant=offbank::ConfigurationState{hash:roster.hash,signers:vec![]};
     assert!(query(&storage,&vacant).unwrap().is_empty());
     let mut data=storage.clone();
     put(&mut data,&ready_key,false);
     assert_eq!(query(&data,&roster).unwrap_err(),"链上人员任职索引尚未就绪");
-    assert!(registration_candidates(&wallet,&|_|Err("节点读取失败".into()),
+    assert!(registration_candidates(&wallet,None,&|_|Err("节点读取失败".into()),
         &|_,_|panic!("读取失败不得继续"),&|_|panic!("读取失败不得继续")).is_err());
 }
 
@@ -408,4 +417,26 @@ fn offbank_registration_failure_names_fee_and_peer_conflicts() {
         super::offbank_dispatch_message(DispatchError::Token(TokenError::FundsUnavailable)),
         "发起人余额不足，无法完成注册注资并保留账户",
     );
+}
+
+
+#[test]
+fn endpoint_recovery_requires_the_exact_finalized_event() {
+    let cid = "AH001-SCB0V-123456789-2026";
+    let update = super::FinalEvent {
+        phase:frame_system::Phase::ApplyExtrinsic(2),
+        event:runtime::RuntimeEvent::Offbank(offbank::Event::OffbankEndpointUpdated {
+            cid_number:cid.as_bytes().to_vec().try_into().unwrap(),
+            new_domain:b"funds.example".to_vec().try_into().unwrap(),new_port:9443,
+            updated_by:sp_runtime::AccountId32::new([1;32]),
+        }),
+        topics:vec![],
+    };
+    let records = [update];
+    let matches = |index,cid,domain,port| super::matches_endpoint_event(&records,index,cid,domain,port);
+    assert!(matches(2,cid,"funds.example",9443));
+    assert!(!matches(1,cid,"funds.example",9443));
+    assert!(!matches(2,"other","funds.example",9443));
+    assert!(!matches(2,cid,"other.example",9443));
+    assert!(!matches(2,cid,"funds.example",443));
 }

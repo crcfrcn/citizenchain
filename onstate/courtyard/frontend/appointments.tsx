@@ -156,7 +156,7 @@ export function Appointments({ auth, overview = false, workbenchActions }: { aut
         {actorRole(auth,'presidential') && <Button type="primary" onClick={() => setForm('presidential')}>总统任免职</Button>}
         {actorRole(auth,'system') && <Button onClick={() => setForm('system')}>系统设置</Button>}
       </Space>}>
-      {error && <Alert type="error" message={error} action={<Button onClick={() => void refresh()}>刷新</Button>}/>}
+      {error && <Alert type="error" message={error}/>}
       <Table rowKey={row => row.decision.id} pagination={false} dataSource={records.slice((currentPage - 1) * pageSize,currentPage * pageSize)} columns={[
         { title:'机构', render: (_, row) => row.decision.cidNumber },
         { title:'岗位', render: (_, row) => positionLabel(row.decision.change) },

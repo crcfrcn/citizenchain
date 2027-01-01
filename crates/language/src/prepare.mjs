@@ -32,57 +32,6 @@ function bundleFor(catalog,tag){
  return parent?{...bundleFor(catalog,parent),...own}:own;
 }
 
-// 从统一译文生成 Odoo 简体中文导入内容，模块索引只保留原版词条引用。
-export function renderOdooPo({ module, source = sourceRoot } = {}) {
- const { index, bundles } = readCatalog({ source });
- if (typeof module !== 'string' || !/^[a-z][a-z0-9_]*$/u.test(module)
-     || !Object.hasOwn(index.odoo ?? {}, module)) {
-  throw Error('未登记的 Odoo 翻译模块');
- }
-
- const entries = new Map();
- const used = new Set();
- const modelReference = new RegExp(`^(?:model|model_terms):[a-z][a-z0-9_.]*,[a-z][a-z0-9_]*:${module}\\.[A-Za-z0-9_]+$`, 'u');
- const pythonReference = new RegExp(`^code:addons/${module}/(?:[a-z0-9_]+/)*[a-z0-9_]+\\.py:[0-9]+$`, 'u');
- for (const [key, references] of Object.entries(index.odoo[module])) {
-  const original = bundles.en[key];
-  const translation = bundles.zh?.[key];
-  if (typeof original !== 'string' || !original.trim() || typeof translation !== 'string' || !translation.trim()) {
-   throw Error(`Odoo 译文缺失：${module} ${key}`);
-  }
-  if (!Array.isArray(references) || !references.length
-      || references.some(value => typeof value !== 'string' || (!modelReference.test(value) && !pythonReference.test(value)))) {
-   throw Error(`Odoo 词条引用无效：${module} ${key}`);
-  }
-
-  const entry = entries.get(original) ?? { translation, references: [] };
-  if (entry.translation !== translation) throw Error(`Odoo 同一原文译文冲突：${module} ${key}`);
-  for (const value of references) {
-   // 同一个视图可以翻译多个原文，字段标签则只有一份译文。
-   const identity = value.startsWith('model:') ? value : JSON.stringify([value, original]);
-   if (used.has(identity)) throw Error(`Odoo 词条引用重复：${module} ${key}`);
-   used.add(identity);
-   entry.references.push(value);
-  }
-  entries.set(original, entry);
- }
- if (!entries.size) throw Error(`Odoo 翻译模块无词条：${module}`);
-
- const output = [
-  'msgid ""', 'msgstr ""',
-  '"Language: zh_CN\\n"', '"Content-Type: text/plain; charset=UTF-8\\n"',
-  '"Content-Transfer-Encoding: 8bit\\n"', '"Plural-Forms: nplurals=1; plural=0;\\n"',
-  '',
- ];
- for (const [original, entry] of entries) {
-  output.push(`#. module: ${module}`);
-  if (entry.references.some(value => pythonReference.test(value))) output.push('#. odoo-python');
-  output.push(...entry.references.map(value => `#: ${value}`),
-   `msgid ${JSON.stringify(original)}`, `msgstr ${JSON.stringify(entry.translation)}`, '');
- }
- return output.join('\n');
-}
-
 /** @returns {{resources:Record<string,{translation:Record<string,string>}>,parameters:Record<string,string[]>,menu:string[]}} */
 export function readNodeCatalog(options={}){
  const catalog=readCatalog(options),{index,bundles}=catalog,resources={},parameters={};
@@ -175,9 +124,7 @@ export async function prepareLanguage({output,source=sourceRoot,flutterRoot,envi
  if(target===origin||target.startsWith(origin+sep))throw Error('语言生成禁止写正式源码');
  const catalog=readCatalog({source:origin});
  const base=catalog.bundles.en;
- // 上游 gettext 原文包含原版模板语法，只由其所属生成器处理。
- const odooKeys = new Set(Object.values(catalog.index.odoo ?? {}).flatMap(Object.keys));
- const allKeys=Object.keys(base).filter(key=>!key.startsWith('@') && !(key.startsWith('upstream') && odooKeys.has(key)));
+ const allKeys=Object.keys(base).filter(key=>!key.startsWith('@'));
  const names=new Map(allKeys.filter(key=>/^[a-z][A-Za-z0-9_]*$/u.test(key)).map(key=>[key,key]));
  const dynamicKeys=allKeys.filter(key=>!names.has(key));
  for(const [i,key]of dynamicKeys.entries()){

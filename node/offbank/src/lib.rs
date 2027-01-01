@@ -241,6 +241,15 @@ impl Endpoint {
         Ok(())
     }
 
+    pub(crate) fn commit_probe(&self, profile: Arc<tls::Profile>,
+        save: impl FnOnce() -> Result<(),String>) -> Result<(),String> {
+        let mut live = self.tls.0.write().map_err(|_|"清算网络身份不可用")?;
+        if !live.matches_probe(&profile) { return Err("实际监听与待接管端点不符".into()); }
+        save()?;
+        *live = profile;
+        Ok(())
+    }
+
     // 暂停时等在执行的结算完成，再清空会话。恢复后必须重新核验最终块和账本。
     pub fn pause(&self) -> Result<(), String> {
         let mut running = self.running.write().map_err(|_| "清算任务锁异常")?;
@@ -328,6 +337,7 @@ pub struct Control {
 
 impl Control {
     pub fn genesis(&self) -> [u8;32] { self.genesis }
+    pub fn peer_id(&self) -> &str { &self.peer }
 
     /// 仅构造身份探测环境，不分配任何资金能力。
     pub fn probe(base: &Path, genesis: [u8;32], peer: String) -> Result<Self,String> {

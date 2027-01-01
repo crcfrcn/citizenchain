@@ -8,7 +8,7 @@ import { sanitizeError } from '../client/tauri';
 import { AddressScanModal } from '../desktop/scanner';
 import { CitizenSignatureModal } from '../desktop/signing';
 import { ScanIcon } from '../onchain/transfer';
-import { offbankApi, OffbankFailure, registrationError, waitOffbank } from './api';
+import { offbankApi, OffbankFailure, registrationError, waitEndpointUpdate, waitOffbank } from './api';
 import type { HttpsStatus, Registration, RegistrationCandidate, RegistrationSeat, SignedRegistration } from './api';
 import { validOffbankPort } from './node';
 import type { VoteSignRequestResult } from '../client/signing';
@@ -16,6 +16,7 @@ import type { VoteSignRequestResult } from '../client/signing';
 type Props = {
   onClose: () => void;
   onRegistered: (cid: string) => void;
+  current?: {cidNumber:string;rpcDomain:string;rpcPort:number};
 };
 type Challenge = { requestJson:string; requestId:string } & (
   { seat: RegistrationSeat; wallet: string; draft: Registration } |
@@ -58,9 +59,12 @@ export function clearPendingRegistration(hash:string) {
   if(pendingRegistration()?.hash===hash)sessionStorage.removeItem(pendingKey);
 }
 
-export function OffbankAddPage({ onClose, onRegistered }: Props) {
+export function OffbankAddPage({ onClose, onRegistered, current }: Props) {
+  const update=!!current;
+  const currentCid=current?.cidNumber;
   const dialog = useRef<HTMLDialogElement>(null);
   const operation = useRef(false);
+  const preview = useRef(false);
   const certificateInput = useRef<HTMLInputElement>(null);
   const privateKeyInput = useRef<HTMLInputElement>(null);
   const [wallet,setWallet] = useState('');
@@ -69,9 +73,9 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
   const [lookup,setLookup] = useState<'idle'|'loading'|'done'|'error'>('idle');
   const [scanner,setScanner] = useState(false);
   const [peer,setPeer] = useState('');
-  const [domain,setDomain] = useState('offbanks.crcfrcn.com');
-  const [port,setPort] = useState('443');
-  const [capital,setCapital] = useState('1000000');
+  const [domain,setDomain] = useState(current?.rpcDomain??'offbanks.crcfrcn.com');
+  const [port,setPort] = useState(String(current?.rpcPort??443));
+  const [capital,setCapital] = useState(update?'':'1000000');
   const [fee,setFee] = useState('');
   const [feeError,setFeeError] = useState('');
   const [allAdmins,setAllAdmins] = useState(false);
@@ -82,6 +86,7 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
   const [challenge,setChallenge] = useState<Challenge|null>(null);
   const [seconds,setSeconds] = useState(0);
   const [waiting,setWaiting] = useState(false);
+  const [applying,setApplying]=useState(false);
   const [certificate,setCertificate] = useState<File>();
   const [privateKey,setPrivateKey] = useState<File>();
   const [https,setHttps] = useState<{cid:string; status:HttpsStatus}>();
@@ -95,9 +100,9 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
   const candidate = candidates.find(item=>item.cidNumber===cid);
   const seats = candidate ? registrationSeats(candidate,allAdmins) : [];
   const actor = seats.find(seat=>seat.mine && seat.representative) ?? seats.find(seat=>seat.mine);
-  const amount = /^[0-9]{1,36}(\.[0-9]{1,2})?$/.test(capital)
+  const amount = update?'0':/^[0-9]{1,36}(\.[0-9]{1,2})?$/.test(capital)
     ? (BigInt(capital.split('.')[0])*100n+BigInt((capital.split('.')[1]??'').padEnd(2,'0'))).toString() : '';
-  const valid = amount!=='' && BigInt(amount)>=100000000n;
+  const valid = update || (amount!=='' && BigInt(amount)>=100000000n);
   const target: [string,string, string, string,string,number] | null =
     candidate && actor ? [candidate.walletKey,cid,actor.role,peer,domain.trim(),Number(port)] : null;
   const signatureExpired = !!draft && draft.expiresAt<=Math.floor(Date.now()/1000);
@@ -115,25 +120,25 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
       if(!active||revision!==probeRevision.current)return;
       setHttps({cid,status});
       // 已配置本机端点可回填，异步回执不能覆盖用户正在修改的地址。
-      if(cid&&status.domain&&!endpointEdited.current){
+      if(!update&&cid&&status.domain&&!endpointEdited.current){
         setDomain(status.domain);
         setPort(String(status.port));
       }
     }).catch(e=>{if(active&&revision===probeRevision.current)setError(sanitizeError(e));});
     return ()=>{active=false;};
-  },[cid]);
+  },[cid,update]);
   useEffect(()=>{
     if(!wallet.trim())return;
     let active=true;
     const timer=setTimeout(async()=>{
       try {
-        const list=await offbankApi.findRegistrationCandidates(cc58AccountId(wallet));
+        const list=await offbankApi.findRegistrationCandidates(cc58AccountId(wallet),currentCid);
         if (!active)return;
         setCandidates(list);setCid(list.length===1?list[0].cidNumber:'');setLookup('done');
       } catch(e){if(active){setLookup('error');setError(sanitizeError(e));}}
     },250);
     return ()=>{active=false;clearTimeout(timer)};
-  },[wallet]);
+  },[wallet,currentCid]);
   useEffect(()=>{
     if(!amount)return;
     let active=true;
@@ -173,6 +178,16 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
     catch(e){setError(registrationError(e));}
     finally{operation.current=false;setBusy(false);}
   }
+  async function finishPreview() {
+    if(!preview.current||!currentCid)return;
+    await offbankApi.configureHttps({action:'restore',cid:currentCid,domain:domain.trim(),
+      port:Number(port),listen:'127.0.0.1:8443',enabled:true});
+    preview.current=false;
+  }
+  function close() {
+    if(!preview.current){onClose();return;}
+    void run(async()=>{await finishPreview();onClose();});
+  }
   async function probe() {
     if(operation.current)return;
     setConnectivity('untested');invalidate();
@@ -182,10 +197,11 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
         // 文件仅在自测时读入本机 IPC。原生端验证整对身份后才切换监听。
         probeRevision.current++;
         const status=await offbankApi.configureHttps({
-          action:'register',cid,domain:domain.trim(),port:Number(port),listen:'127.0.0.1:8443',enabled:true,
+          action:update?'preview':'register',cid,domain:domain.trim(),port:Number(port),listen:'127.0.0.1:8443',enabled:true,
           certificate:certificate ? await certificate.text() : undefined,
           privateKey:privateKey ? await privateKey.text() : undefined,
         });
+        preview.current=update;
         if(!status.running)throw Error('HTTPS 未启动');
         setHttps({cid,status});setCertificate(undefined);setPrivateKey(undefined);
         const report=await offbankApi.testOffbankEndpointConnectivity(domain.trim(),Number(port),peer,cid);
@@ -193,6 +209,7 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
         setConnectivity('passed');
       } catch (error) {
         setConnectivity('failed');
+        await finishPreview();
         throw error;
       }
     });
@@ -216,7 +233,7 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
       // 用户出示账户码；节点按人员 CID 核验该账户后才签发定向挑战。
       setScanVersion(value=>value+1);
       const wallet=cc58AccountId(parseAddressQr(raw).cc58Address);
-      const approval=await offbankApi.offbankApproval(...target,amount,draft,seat.role,seat.person,false,wallet);
+      const approval=await offbankApi.offbankApproval(...target,amount,draft,seat.role,seat.person,false,wallet,update);
       if(!approval.qr)throw Error('未取得签名挑战');
       setChallenge({...approval.qr,seat,wallet,draft:approval.draft});
       setScanSeat(null);
@@ -224,7 +241,7 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
   }
   async function confirm() {
     if(!target||!draft||!quorum||!passed||!valid||signatureExpired)return;
-    if(pendingRegistration()){setError('上一笔登记尚未取得最终结果');return;}
+    if(!update&&pendingRegistration()){setError('上一笔交易尚未取得最终结果');return;}
     await run(async()=>{
       const transaction=await offbankApi.buildRegisterOffbankRequest(...target,draft);
       setChallenge({...transaction,transaction,draft});
@@ -237,7 +254,7 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
       if('seat' in challenge){
         const receipt={role:challenge.seat.role,person:challenge.seat.person,requestId:challenge.requestId,wallet:challenge.wallet,response:responseJson};
         const next={...challenge.draft,receipts:[...challenge.draft.receipts,receipt]};
-        const checked=await offbankApi.offbankApproval(...target,amount,next,null,null);
+        const checked=await offbankApi.offbankApproval(...target,amount,next,null,null,false,undefined,update);
         setDraft(checked.draft);
         setQuorum(checked.ready&&matchesRegistrationMode(seats,allAdmins,checked.draft));setChallenge(null);
       } else {
@@ -247,34 +264,43 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
           actorCidNumber,actorRoleCode,peerId,rpcDomain,rpcPort,registration:challenge.draft,
           signNonce:tx.signNonce,signBlockNumber:tx.signBlockNumber,responseJson};
         const hash=await offbankApi.verifyRegistrationSignature(signed);
-        const {cursor}=await offbankApi.result(null,0);
+        const cursor=update?0:(await offbankApi.result(null,0)).cursor;
         setChallenge(null);
-        // 原哈希先交给待确认状态，再广播，防止不确定的应答导致重复登记。
-        savePendingRegistration({hash,cursor,cid:actorCidNumber,peer:peerId});
+        // 添加继续记录原交易。修改由原生端在广播前保存待接管记录。
+        if(!update)savePendingRegistration({hash,cursor,cid:actorCidNumber,peer:peerId});
         try {
           const sent=await offbankApi.submitRegisterOffbank(signed.requestId,signed.expectedPublicKey,signed.expectedPayloadHash,
             signed.actorCidNumber,signed.actorRoleCode,signed.peerId,signed.rpcDomain,signed.rpcPort,signed.registration,
             signed.signNonce,signed.signBlockNumber,signed.responseJson);
-          if(sent.txHash!==hash)throw Error('登记提交结果待核对');
+          if(sent.txHash!==hash)throw Error('提交结果待核对');
         } catch(e) {
           const reason=sanitizeError(e instanceof Error ? e.message : e);
-          if(reason.startsWith('登记已拒绝：')||reason.includes('Inability to pay some fees')) {
-            clearPendingRegistration(hash);
+          if(reason.startsWith('登记已拒绝：')||(!update&&reason.includes('Inability to pay some fees'))) {
+            if(update){await finishPreview();setConnectivity('untested');invalidate();}
+            else clearPendingRegistration(hash);
             if(reason.includes('序号')||reason.includes('outdated')||reason.includes('已过期'))invalidate();
             throw Error(registrationError(e));
           }
-          // 应答未明时继续查看原哈希，不自动补发。
+          // 应答未明时继续核对原交易，不重新发起。
         }
+        if(update)preview.current=false;
         setWaiting(true);
         try {
-          await waitOffbank(hash,cursor,['registered']);
-          clearPendingRegistration(hash);
+          if(update)await waitEndpointUpdate(actorCidNumber,hash,setApplying);
+          else {
+            await waitOffbank(hash,cursor,['registered']);
+            clearPendingRegistration(hash);
+          }
           onRegistered(actorCidNumber);
         } catch(e) {
-          if(e instanceof OffbankFailure){clearPendingRegistration(hash);invalidate();}
+          if(e instanceof OffbankFailure){
+            if(!update)clearPendingRegistration(hash);
+            invalidate();setConnectivity('untested');
+          }
           throw e;
         } finally {
           setWaiting(false);
+          setApplying(false);
         }
       }
     });
@@ -288,11 +314,11 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
         // 文件选择器的取消事件会冒泡，只处理弹窗自身的关闭请求。
         if(event.target!==event.currentTarget)return;
         event.preventDefault();
-        if(!locked&&!scanner&&!signatureOpen)onClose();
+        if(!locked&&!scanner&&!signatureOpen)close();
       }}>
     <header className="wallet-manager-header offbank-registration-header">
-      <button type="button" className="offbank-registration-cancel" disabled={locked||signatureOpen||scanner} onClick={onClose}>取消</button>
-      <h3 id="offbank-registration-title">添加清算行</h3>
+      <button type="button" className="offbank-registration-cancel" disabled={locked||signatureOpen||scanner} onClick={close}>取消</button>
+      <h3 id="offbank-registration-title">{update?'修改清算行':'添加清算行'}</h3>
       <button type="button" className="primary-button" disabled={!canConfirm} onClick={confirm}>确认</button>
     </header>
     <div className="wallet-manager-body offbank-registration-body">
@@ -306,7 +332,7 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
             <button type="button" className="scan-icon-btn" aria-label="扫码填入" onClick={()=>setScanner(true)}><ScanIcon/></button>
           </div>
           {lookup==='loading'&&<p role="status">正在查询机构…</p>}
-          {lookup==='done'&&!candidates.length&&<p role="status">没有可添加的机构</p>}
+          {lookup==='done'&&!candidates.length&&<p role="status">{update?'该钱包无本行发起资格':'没有可添加的机构'}</p>}
           {candidates.map(item=><label className="offbank-registration-candidate" key={item.cidNumber}>
             <input type="radio" name="offbank-institution" checked={cid===item.cidNumber}
               onChange={()=>{invalidate();setConnectivity('untested');setCid(item.cidNumber)}}/>
@@ -340,18 +366,18 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
         </section>
         <section className="offbank-registration-capital offbank-registration-card">
           <div className="offbank-registration-grid">
-            <label><span>注册资本（元）</span><input inputMode="decimal" value={formatAmount(capital) ?? ""} onChange={e=>{const next=e.target.value.replace(/,/g,'');if(next!==capital){invalidate();setFee('');setFeeError('');setCapital(next);}}}/></label>
+            <label><span>注册资本（元）</span><input inputMode="decimal" value={formatAmount(capital) ?? ""} readOnly={update} placeholder={update?'本次无需注资':undefined} onChange={e=>{const next=e.target.value.replace(/,/g,'');if(next!==capital){invalidate();setFee('');setFeeError('');setCapital(next);}}}/></label>
             <label><span>签名模式</span><select value={allAdmins?'admins':'representative'}
               onChange={e=>{invalidate();setAllAdmins(e.target.value==='admins');}}>
               <option value="representative">法定代表人参与</option><option value="admins">全体系统管理员</option>
             </select></label>
           </div>
-          <div className="offbank-registration-capital-note">最低注册资本 100 万元 · 注册资本和链上交易费由发起人承担</div>
+          <div className="offbank-registration-capital-note">{update?'链上交易费由发起人承担':'最低注册资本 100 万元 · 注册资本和链上交易费由发起人承担'}</div>
           <div className="offbank-registration-fee" aria-live="polite">链上交易费 <strong>{fee||'—'}</strong></div>
           {feeError&&<div role="alert">{feeError}</div>}
         </section>
         {candidate&&<section className="offbank-registration-card" aria-label="签名">
-          {!actor&&<p role="status">当前钱包无法以此模式发起登记</p>}
+          {!actor&&<p role="status">当前钱包无法以此模式发起交易</p>}
           <div className="offbank-registration-seats">
             {seats.map(seat=>{
               const signed=signedSeats.has(seatKey(seat));
@@ -368,7 +394,7 @@ export function OffbankAddPage({ onClose, onRegistered }: Props) {
           </div>
         </section>}
       </fieldset>
-      {waiting&&<p role="status">等待链上最终性</p>}
+      {waiting&&<p role="status">{applying?'待接管':'等待链上最终性'}</p>}
       {error&&<p role="alert">{error}</p>}
       </main>
     </div>

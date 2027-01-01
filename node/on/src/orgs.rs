@@ -2419,7 +2419,8 @@ mod governance {
                     } else {
                         let role = target_role.filter(|role| role.active && !role.catalog_only).ok_or_else(denied)?;
                         let code = role_code.as_bytes();
-                        if matches!(code, ADMIN | ACCOUNTS) {
+                        if matches!(code, LR | ADMIN | ACCOUNTS) {
+                            if code == LR && role.seats != 1 { return Err(denied()); }
                             let mut permitted = false;
                             if own {
                                 for actor in ctx.roles.iter().map(|role| role.code.as_bytes()).filter(|code| matches!(*code, LR | ADMIN)) {
@@ -2433,10 +2434,11 @@ mod governance {
                                     if permitted { break; }
                                 }
                             } else {
-                                let change = if code == ADMIN {
-                                    InstitutionAppointment::Administrator { previous: None, person: None }
-                                } else {
-                                    InstitutionAppointment::AccountAdministrators(Vec::new())
+                                // 只用任免类型查询当前授权，不构造或提交交易。
+                                let change = match code {
+                                    LR => InstitutionAppointment::Representative(entitybase::InstitutionLegalRepresentativeChange::Clear),
+                                    ADMIN => InstitutionAppointment::Administrator { previous: None, person: None },
+                                    _ => InstitutionAppointment::AccountAdministrators(Vec::new()),
                                 };
                                 for actor in &ctx.roles {
                                     if appointment_review_at(&view, &ctx, cid.as_bytes(), actor.code.as_bytes(), &change)

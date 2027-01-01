@@ -534,6 +534,25 @@ fn registration_approval_golden() {
 }
 
 #[test]
+fn endpoint_approval_matches_wallet_golden() {
+    let who = AccountId32::new([1; 32]);
+    let node = crate::OffbankNodeInfo {
+        peer_id: b"12D3KooW12345678901234567890123456789012345678".to_vec().try_into().unwrap(),
+        rpc_domain: b"offbank.example".to_vec().try_into().unwrap(),
+        rpc_port: 9944,
+        registered_at: 1u64,
+        registrar_account_id: who.clone(),
+    };
+    let payload = crate::batch_item::endpoint_payload(
+        [17u8; 32], b"AH001-SCB0N-202605010-2026", b"LR", &who, &node, [3; 32],
+        b"new.example", 9443, [7; 32], 1_900_000_000, 1u32,
+    );
+    let seat = crate::ConfigurationSigner {role: b"LR".to_vec(), person: b"CN220-CTZN2-198805200-2026".to_vec()};
+    assert_eq!(crate::batch_item::management_digest(&crate::batch_item::approval_message(&payload, &seat)),
+        [34, 169, 207, 180, 107, 99, 65, 158, 237, 72, 174, 41, 236, 236, 175, 23, 13, 165, 106, 51, 255, 27, 192, 88, 233, 113, 138, 61, 208, 10, 188, 101]);
+}
+
+#[test]
 fn offbank_https_ports() {
     new_test_ext().execute_with(|| {
         let domain = || b"offbank.example".to_vec().try_into().unwrap();
@@ -543,7 +562,7 @@ fn offbank_https_ports() {
             domain(), port, MIN_CAPITAL, [1; 32], 600, proofs_for_port(MIN_CAPITAL, port),
         );
         let update = |port| OffbankTx::update_offbank(
-            admin(), offbank_cid(), offbank_role_code(), domain(), port,
+            admin(), offbank_cid(), offbank_role_code(), domain(), port, [1; 32], 600, endpoint_proofs(port),
         );
         for port in [0, 80, 442, 444, 1023] {
             assert_noop!(register(port), Error::<Test>::InvalidRpcPort);
@@ -616,6 +635,16 @@ fn registration_capital_and_binding() {
     });
 }
 
+fn endpoint_proofs(port: u16) -> Vec<crate::RoleApproval<AccountId32>> {
+    let cid = offbank_cid();
+    let info = OffbankNodes::<Test>::get(&cid).unwrap();
+    registration_proofs(&crate::batch_item::endpoint_payload(
+        System::block_hash(0), &cid, &offbank_role_code(), &offbank_admin(), &info,
+        RegistrationId::<Test>::get(&cid).unwrap(), b"offbank.example", port, [1; 32],
+        600, System::account_nonce(offbank_admin()),
+    ))
+}
+
 fn exit_proofs(amount: u128) -> Vec<crate::RoleApproval<AccountId32>> {
     let info = OffbankNodes::<Test>::get(offbank_cid()).unwrap();
     registration_proofs(&crate::batch_item::exit_payload(
@@ -653,13 +682,21 @@ fn management_and_exit_require_clear_accounts() {
             600,
             proofs(MIN_CAPITAL)
         ));
-        assert_ok!(OffbankTx::update_offbank(
-            admin(),
-            offbank_cid(),
-            offbank_role_code(),
-            domain(),
-            9945
-        ));
+        let update = |proofs| OffbankTx::update_offbank(admin(), offbank_cid(),
+            offbank_role_code(), domain(), 9945, [1; 32], 600, proofs);
+        let info = OffbankNodes::<Test>::get(offbank_cid()).unwrap();
+        let registration = RegistrationId::<Test>::get(offbank_cid());
+        let capital = Balances::free_balance(offbank_reserve());
+        let endpoint_approvals = endpoint_proofs(9945);
+        assert_noop!(update(vec![endpoint_approvals[0].clone()]), Error::<Test>::InvalidApproval);
+        assert_noop!(update(vec![endpoint_approvals[0].clone(); 2]), Error::<Test>::InvalidApproval);
+        assert_noop!(update(endpoint_proofs(9946)), Error::<Test>::InvalidApproval);
+        assert_noop!(update(proofs(MIN_CAPITAL)), Error::<Test>::InvalidApproval);
+        assert_eq!(OffbankNodes::<Test>::get(offbank_cid()).unwrap().rpc_port, info.rpc_port);
+        assert_ok!(update(endpoint_approvals.clone()));
+        assert_noop!(update(endpoint_approvals), Error::<Test>::InvalidApproval);
+        assert_eq!(RegistrationId::<Test>::get(offbank_cid()), registration);
+        assert_eq!(Balances::free_balance(offbank_reserve()), capital);
         assert!(OffbankTx::max_fee(signed(), 10).is_err());
         assert_ok!(OffbankTx::max_fee(RuntimeOrigin::root(), 10));
         assert_ok!(OffbankTx::fee_rate(
@@ -885,6 +922,9 @@ fn measure_ten_offbank_calls() {
                 actor_role_code: role(),
                 new_domain: domain(),
                 new_port: 9945,
+                expected: [1; 32],
+                expires_at: 600,
+                approvals: endpoint_proofs(9945),
             },
             admin(),
         );
