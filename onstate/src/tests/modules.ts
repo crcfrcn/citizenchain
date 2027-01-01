@@ -339,7 +339,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   const dom = { window, document };
   vi.stubGlobal('OnStateModules', sharedModules);
   vi.stubGlobal('window', { location: { href: 'https://onstate.crcfrcn.com/', origin: 'https://onstate.crcfrcn.com' } });
-  vi.stubGlobal('document', {
+  const resourceDocument = {
     createElement: (tag: string) => ({ tag, remove() {}, onload: null, onerror: null }),
     head: { append: (...elements: { tag: string; src?: string; onload?: ((event: Event) => void) | null }[]) => {
       for (const element of elements) {
@@ -353,7 +353,8 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
         element.onload?.(new Event('load'));
       }
     } },
-  });
+  };
+  vi.stubGlobal('document', resourceDocument);
   const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => {
     expect(path).toBe('/api/onstate/host/health');
     return new Response(JSON.stringify({ code: 0, data: { modules: assets } }));
@@ -662,6 +663,10 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
 
           // 独立产物可用时核对实际公民付界面；缺失或装载失败时核对降级。
           const installedPay = sharedModules.citizenpay;
+          const payAsset = assets.find(asset => asset.id === 'citizenpay');
+          const head = dom.document.head;
+          const append = head.append.bind(head);
+          let failedLoads = 0;
           if (installedPay) {
             await click('公民付');
             expect(container.textContent).toContain(encodeCc58(citizenPayAccount));
@@ -669,20 +674,48 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             await click('工作台');
             delete sharedModules.citizenpay;
           }
+          const failPayLoad = vi.spyOn(head, 'append').mockImplementation((...elements) => {
+            const script = elements.find((element): element is HTMLScriptElement =>
+              typeof element !== 'string' && element.nodeName === 'SCRIPT'
+              && new URL((element as HTMLScriptElement).src).pathname === '/modules/citizenpay/module.js');
+            if (script) {
+              failedLoads++;
+              script.dispatchEvent(new dom.window.Event('error'));
+            } else {
+              append(...elements);
+            }
+          });
           try {
             for (const [state, label] of [
               ['account', '本机构备用地址'], ['empty', '本机构无公民付账户'], ['error', '读取本机构公民付账户失败'],
             ] as const) {
               payFallback = state;
               await click('公民付');
-              expect(container.textContent).toContain('公民付模块暂不可用');
-              expect(container.textContent).toContain(label);
+              await vi.waitFor(() => {
+                expect(container.textContent).toContain('公民付模块暂不可用');
+                expect(container.textContent).toContain(label);
+              });
               expect(container.textContent).not.toContain('其他机构账户');
               await click('工作台');
             }
+            if (payAsset) expect(failedLoads).toBeGreaterThan(0);
           } finally {
-            if (installedPay) sharedModules.citizenpay = installedPay;
+            failPayLoad.mockRestore();
             payFallback = 'account';
+            if (installedPay) {
+              const originalFetch = fetcher.getMockImplementation()!;
+              vi.stubGlobal('document', resourceDocument);
+              fetcher.mockImplementation(async input => {
+                expect(input).toBe('/api/onstate/host/health');
+                return new Response(JSON.stringify({ code: 0, data: { modules: assets } }));
+              });
+              try {
+                await loader.loadOnstateView('citizenpay', 'CitizenPayPanel', true);
+              } finally {
+                fetcher.mockImplementation(originalFetch);
+                vi.stubGlobal('document', dom.document);
+              }
+            }
           }
 
           // 模拟页面重新挂载后仍能按原 ID 查询，终态只清理该笔记录。
