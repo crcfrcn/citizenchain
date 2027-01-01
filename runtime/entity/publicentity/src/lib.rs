@@ -168,6 +168,9 @@ pub mod pallet {
         #[pallet::constant]
         type MaxRoleEntries: Get<u32>;
 
+        /// 链上已登记公民按居住辖区的派生统计。
+        type SeatPopulation: entitybase::seats::Population;
+
         #[pallet::constant]
         type MaxCidNumberLength: Get<u32>;
 
@@ -291,7 +294,11 @@ pub mod pallet {
     pub type InstitutionGovernanceThresholds<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberOf<T>, u32, OptionQuery>;
 
-    /// 机构岗位目录：同一个 `role_code` 只在本机构 CID 内唯一。 / Institutional job directory: The same `role_code` is only unique in the CID of this institution.
+    /// 有界校正旧账户管理员岗位容量。 / Bounded backfill of account administrator capacity.
+    #[pallet::storage]
+    pub type AccountSeatBackfill<T: Config> = StorageValue<_, (bool, Option<CidNumberOf<T>>), ValueQuery>;
+
+    /// 机构岗位目录：同一个 `role_code` 只在本机构 CID 内唯一。
     #[pallet::storage]
     #[pallet::getter(fn institution_role_of)]
     pub type InstitutionRoles<T: Config> = StorageDoubleMap<
@@ -697,9 +704,9 @@ pub mod pallet {
         fn on_idle(_: BlockNumberFor<T>, remaining_weight: Weight) -> Weight {
             let names = <Self as entitybase::institution_name::NameIndex>::backfill_names(remaining_weight);
             let registration = Self::backfill_public_registration(remaining_weight.saturating_sub(names));
-            names.saturating_add(registration).saturating_add(
-                Self::backfill_assignment_index(remaining_weight.saturating_sub(names).saturating_sub(registration)),
-            )
+            let indexes = Self::backfill_assignment_index(remaining_weight.saturating_sub(names).saturating_sub(registration));
+            let used = names.saturating_add(registration).saturating_add(indexes);
+            used.saturating_add(Self::backfill_account_seats(remaining_weight.saturating_sub(used)))
         }
     }
 

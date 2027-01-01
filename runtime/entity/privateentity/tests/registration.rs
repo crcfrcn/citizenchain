@@ -125,7 +125,7 @@ fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_repr
         let fixed = PrivateEntity::system_administrator(&cid).unwrap();
         assert_eq!(
             fixed.seats,
-            <<Test as crate::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get()
+            entitybase::seats::SYSTEM_LIMIT
         );
         assert_eq!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code).len(), 2);
         assert_eq!(VoteEngine::next_proposal_id(), proposal_before);

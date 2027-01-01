@@ -65,7 +65,7 @@ sp_api::decl_runtime_apis! {
             role: offbank::ActorRoleCode, signer: AccountId) -> Option<AccountId>;
     }
 
-    #[api_version(7)]
+    #[api_version(8)]
     pub trait InstitutionApi {
         /// 按当前区块查询已登记机构的固定系统管理员岗位。 / Query the fixed system administrator role for a registered institution at this block.
         fn system_administrator(cid: Vec<u8>) -> Option<entitybase::InstitutionRole<Vec<u8>, Vec<u8>, Vec<u8>>>;
@@ -86,6 +86,8 @@ sp_api::decl_runtime_apis! {
         fn system_management_state(cid: Vec<u8>) -> Option<entitybase::configuration::ConfigurationState>;
         /// 已登记机构的固定岗位，以及岗位当前最少和最多任职人数。
         fn fixed_role_catalog(cid: Vec<u8>) -> Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>;
+        /// 按辖区查询登记公民人口和未映射的登记数，回填期间返回空值。
+        fn registered_seat_population(area: identity::ResidentArea) -> Option<u64>;
         fn government_office_status(cid: Vec<u8>) -> Vec<entitybase::institution_governance::GovernmentOfficeStatus>;
         /// 按目标职务及程序阶段核对人员查询的任免机关。
         fn government_office_can_lookup(
@@ -217,6 +219,10 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
             crate::PublicEntity::government_office_can_lookup(&who, &cid, &actor, &actor_role, &role, action)
         }
 
+        fn registered_seat_population(area: identity::ResidentArea) -> Option<u64> {
+            crate::Identity::registered_seat_population(area)
+        }
+
         fn fixed_role_catalog(cid: Vec<u8>) -> Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>> {
             let cid = publicentity::CidNumberOf::<Runtime>::try_from(cid).ok()?;
             let capacity = match (
@@ -227,12 +233,21 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
                 (false, true) => <<Runtime as privateentity::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get(),
                 _ => return None,
             };
-            Some(entitybase::roles::for_institution(&cid).map(|role| (
-                role.role_code.as_bytes().to_vec(),
-                role.role_name.as_bytes().to_vec(),
-                if role.seats.allow_vacancy { 0 } else { role.seats.min },
-                entitybase::roles::capacity(role, capacity),
-            )).collect())
+            use entitybase::seats::{limit, SeatLimit};
+            Some(entitybase::roles::for_institution(&cid).filter_map(|role| {
+                let maximum = match limit::<crate::configs::RuntimeSeatPopulation>(&cid,role.role_code.as_bytes()) {
+                    SeatLimit::Other => entitybase::roles::capacity(role, capacity),
+                    SeatLimit::Known(seats) => seats,
+                    // 未完成统计的席位不发布数值。
+                    SeatLimit::Unknown => return None,
+                };
+                Some((
+                    role.role_code.as_bytes().to_vec(),
+                    role.role_name.as_bytes().to_vec(),
+                    if role.seats.allow_vacancy { 0 } else { role.seats.min },
+                    maximum,
+                ))
+            }).collect())
         }
 
         fn system_administrator(cid: Vec<u8>) -> Option<entitybase::InstitutionRole<Vec<u8>, Vec<u8>, Vec<u8>>> {

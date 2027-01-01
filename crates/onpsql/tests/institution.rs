@@ -108,6 +108,9 @@ fn postgres_isolates_subjects_and_modules() {
         let secret = "a".repeat(64);
         let db = store.application_database(app, &first, &secret).unwrap();
         assert_eq!(db.name, format!("{first}_{suffix}"));
+        if matches!(app, Application::Hotel) {
+            assert_eq!(db.schema, "module_tuyuhotel");
+        }
         let other = store.application_database(app, &second, &secret).unwrap();
         let mut access = Config::new();
         access.host(&db.host).port(db.port).user(&db.role).password(&secret);

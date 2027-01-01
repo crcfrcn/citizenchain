@@ -137,6 +137,16 @@ pub enum CidRecordStatus {
     Revoked = 1,
 }
 
+/// 登记公民的居住辖区索引。未映射的辖区单独计数，禁止折算为某市、镇人口。
+#[derive(Clone, Copy, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen)]
+pub enum ResidentArea {
+    Unmapped,
+    Province([u8; 2]),
+    City([u8; 2], [u8; 3]),
+    CityWithoutTown([u8; 2], [u8; 3]),
+    Town([u8; 2], [u8; 3], [u8; 3]),
+}
+
 /// CID 占号登记记录:链上写入时原子查重的唯一仲裁真源。 / CID number registration record: the only arbitration source for atomic weighting when written on the chain.
 ///
 /// 只含号码归属与承诺哈希,不含姓名生日等隐私;居住地码用于吊销时的 / It only contains the number attribution and commitment hash, excluding privacy such as name, birthday, etc.; the residence code is used for cancellation.
@@ -736,6 +746,31 @@ pub mod pallet {
     pub type CidRegistry<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberBound, CidRecord<BlockNumberFor<T>>, OptionQuery>;
 
+    /// 已纳入席位人口统计的公民 CID 与辖区。
+    #[pallet::storage]
+    pub type SeatResidents<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberBound, ResidentArea, OptionQuery>;
+
+    /// 旧竞选身份补录缺少可核实居住地的公民，按 CID 单独列明。
+    #[pallet::storage]
+    pub type SeatResidenceReview<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberBound, (), OptionQuery>;
+
+    /// 市、镇人口及缺少辖区的登记人数。市人口包含只有市级居住信息的人。
+    #[pallet::storage]
+    pub type SeatPopulation<T: Config> =
+        StorageMap<_, Blake2_128Concat, ResidentArea, u64, ValueQuery>;
+
+    #[pallet::storage]
+    pub type SeatResidenceChanges<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberBound, (), OptionQuery>;
+
+    #[pallet::storage]
+    pub type SeatResidenceCursor<T: Config> = StorageValue<_, CidNumberBound, OptionQuery>;
+
+    #[pallet::storage]
+    pub type SeatResidenceIndexed<T: Config> = StorageValue<_, bool, ValueQuery>;
+
     /// 实名认证成功保存档案承诺。以独立键保存，兼容旧 CID 记录编码。
     #[pallet::storage]
     pub type RealNameIdentityByCid<T: Config> =
@@ -981,14 +1016,16 @@ pub mod pallet {
             remaining_weight: frame_support::weights::Weight,
         ) -> frame_support::weights::Weight {
             let retired = Self::clear_retired_binding_keys(remaining_weight);
-            retired.saturating_add(Self::prune_consumed_rebind_proofs(remaining_weight.saturating_sub(retired)))
+            let pruned = Self::prune_consumed_rebind_proofs(remaining_weight.saturating_sub(retired));
+            let used = retired.saturating_add(pruned);
+            used.saturating_add(Self::maintain_seat_population(remaining_weight.saturating_sub(used)))
         }
     }
 
     #[pallet::call]
     impl<T: Config> Pallet<T> {
         #[pallet::call_index(0)]
-        #[pallet::weight(T::WeightInfo::register_voting_identity().saturating_add(T::DbWeight::get().reads(4)))]
+        #[pallet::weight(T::WeightInfo::register_voting_identity().saturating_add(T::DbWeight::get().reads(4)).saturating_add(T::DbWeight::get().writes(1)))]
         pub fn register_voting_identity(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1055,7 +1092,7 @@ pub mod pallet {
         }
 
         #[pallet::call_index(1)]
-        #[pallet::weight(<T as Config>::WeightInfo::upgrade_to_candidate_identity().saturating_add(T::DbWeight::get().reads(3)))]
+        #[pallet::weight(<T as Config>::WeightInfo::upgrade_to_candidate_identity().saturating_add(T::DbWeight::get().reads(3)).saturating_add(T::DbWeight::get().writes(1)))]
         pub fn upgrade_to_candidate_identity(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1136,7 +1173,7 @@ pub mod pallet {
         }
 
         #[pallet::call_index(2)]
-        #[pallet::weight(<T as Config>::WeightInfo::update_voting_identity())]
+        #[pallet::weight(<T as Config>::WeightInfo::update_voting_identity().saturating_add(T::DbWeight::get().writes(2)))]
         pub fn update_voting_identity(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1178,6 +1215,7 @@ pub mod pallet {
             ensure!(VotingIdentityByCid::<T>::contains_key(&payload.cid_number), Error::<T>::VotingIdentityNotFound);
             let identity = Self::identity_from_payload(&payload);
             Self::replace_voting_identity(payload.cid_number.clone(), identity)?;
+            SeatResidenceReview::<T>::remove(&payload.cid_number);
             Self::deposit_event(Event::<T>::VotingIdentityUpdated {
                 account_id: payload.account_id,
                 cid_number: payload.cid_number,
@@ -1186,7 +1224,7 @@ pub mod pallet {
         }
 
         #[pallet::call_index(3)]
-        #[pallet::weight(<T as Config>::WeightInfo::update_candidate_identity())]
+        #[pallet::weight(<T as Config>::WeightInfo::update_candidate_identity().saturating_add(T::DbWeight::get().writes(2)))]
         pub fn update_candidate_identity(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1233,6 +1271,7 @@ pub mod pallet {
             ensure!(VotingIdentityByCid::<T>::contains_key(&payload.voting.cid_number), Error::<T>::VotingIdentityNotFound);
             let identity = Self::identity_from_payload(&payload.voting);
             Self::replace_voting_identity(payload.voting.cid_number.clone(), identity)?;
+            SeatResidenceReview::<T>::remove(&payload.voting.cid_number);
             CandidateIdentityByCid::<T>::insert(
                 &payload.voting.cid_number,
                 CandidateIdentity {
@@ -1254,7 +1293,7 @@ pub mod pallet {
         }
 
         #[pallet::call_index(4)]
-        #[pallet::weight(<T as Config>::WeightInfo::revoke_identity())]
+        #[pallet::weight(<T as Config>::WeightInfo::revoke_identity().saturating_add(T::DbWeight::get().writes(2)))]
         pub fn revoke_identity(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1487,7 +1526,7 @@ pub mod pallet {
 
         /// 首次实名认证，同时接收本人自助占号形成的无归属 CID。
         #[pallet::call_index(12)]
-        #[pallet::weight(T::WeightInfo::register_voting_identity().saturating_add(T::DbWeight::get().reads_writes(7, 2)))]
+        #[pallet::weight(T::WeightInfo::register_voting_identity().saturating_add(T::DbWeight::get().reads_writes(7, 2)).saturating_add(T::DbWeight::get().writes(1)))]
         pub fn register_real_name_identity(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1541,6 +1580,7 @@ pub mod pallet {
             record.residence_city_code = payload.residence_city_code;
             CidRegistry::<T>::insert(&payload.cid_number, record);
             RealNameIdentityByCid::<T>::insert(&payload.cid_number, payload.archive_commitment);
+            Self::queue_seat_residence(&payload.cid_number);
             Self::deposit_event(Event::<T>::RealNameIdentityRegistered {
                 cid_number: payload.cid_number,
                 registrar_cid_number: actor_cid_number,
@@ -1551,7 +1591,7 @@ pub mod pallet {
 
         /// 吊销由归属注册局办理，并按已登记的投票或实名居住地核验辖区。
         #[pallet::call_index(8)]
-        #[pallet::weight(<T as Config>::WeightInfo::revoke_cid().saturating_add(T::DbWeight::get().reads(1)))]
+        #[pallet::weight(<T as Config>::WeightInfo::revoke_cid().saturating_add(T::DbWeight::get().reads(1)).saturating_add(T::DbWeight::get().writes(3)))]
         pub fn revoke_cid(
             origin: OriginFor<T>,
             actor_cid_number: CidNumberBound,
@@ -1603,6 +1643,8 @@ pub mod pallet {
             CandidateIdentityByCid::<T>::remove(cid);
             RealNameIdentityByCid::<T>::remove(cid);
             VotingEligibilityVersionCount::<T>::remove(cid);
+            SeatResidenceReview::<T>::remove(cid);
+            Self::queue_seat_residence(cid);
             Self::deposit_event(Event::CidDeregistered { cid_number: cid.clone() });
             Ok(true)
         }
@@ -1657,7 +1699,8 @@ pub mod pallet {
                     CidCount::<T>::mutate(|count| *count = count.saturating_sub(1));
                 }
             });
-
+            SeatResidenceReview::<T>::remove(cid_number);
+            Self::queue_seat_residence(cid_number);
         }
 
         fn ensure_registrar_maintenance(
@@ -2389,8 +2432,169 @@ pub mod pallet {
             VotingEligibilityVersionCount::<T>::insert(&cid_number, next_version_count);
             NextEligibilityRevision::<T>::put(revision);
             VotingIdentityByCid::<T>::insert(&cid_number, &next);
+            Self::queue_seat_residence(&cid_number);
             T::OnIdentityChanged::changed(&cid_number);
             Ok(())
+        }
+
+        fn queue_seat_residence(cid: &CidNumberBound) {
+            SeatResidenceChanges::<T>::insert(cid, ());
+        }
+
+        /// 仅供 Runtime 对已成功执行的旧迁移批次复核。首个版本由旧迁移写入，
+        /// 正常身份的后续版本由登记入口验签写入。来源或版本链缺失时列为待核对。
+        pub fn review_migrated_seat_residence(cid: &CidNumberBound) {
+            if !CidRegistry::<T>::get(cid).is_some_and(|record| record.status == CidRecordStatus::Active) {
+                return;
+            }
+            let Some(current) = VotingIdentityByCid::<T>::get(cid) else {
+                if CandidateIdentityByCid::<T>::contains_key(cid) {
+                    SeatResidenceReview::<T>::insert(cid, ());
+                    Self::queue_seat_residence(cid);
+                }
+                return;
+            };
+            if current.citizen_status != CitizenStatus::Normal {
+                return;
+            }
+            let version_count = VotingEligibilityVersionCount::<T>::get(cid);
+            let updated = version_count > 1
+                && VotingEligibilityVersions::<T>::get(cid, 0).is_some_and(|first| {
+                    VotingEligibilityVersions::<T>::get(cid, version_count - 1).is_some_and(|latest| {
+                        first.valid_until_revision.is_some_and(|end| end > first.valid_from_revision
+                            && end <= latest.valid_from_revision)
+                            && latest.valid_until_revision.is_none()
+                            && latest.identity == current
+                            && current.updated_at >= first.identity.updated_at
+                    })
+                });
+            if !updated {
+                SeatResidenceReview::<T>::insert(cid, ());
+            }
+            // 已回填的旧统计也要重算。按 CID 去重，避免与首次全量回填重复入账。
+            Self::queue_seat_residence(cid);
+        }
+
+        /// 限权重回填已有 CID，平时只消费实名、居住地更新及注销队列。
+        fn maintain_seat_population(remaining: Weight) -> Weight {
+            let db = T::DbWeight::get();
+            let block = T::BlockWeights::get().max_block;
+            let budget = Weight::from_parts(block.ref_time() / 16, block.proof_size() / 16);
+            let mut meter = frame_support::weights::WeightMeter::with_limit(remaining.min(budget));
+            let step = db.reads_writes(13, 7)
+                .saturating_add(Weight::from_parts(350_000_000, 32_768));
+            for _ in 0..256 {
+                if meter.try_consume(step).is_err() { break; }
+                let result = frame_support::storage::with_storage_layer(|| {
+                    if let Some(cid) = SeatResidenceChanges::<T>::iter_keys().next() {
+                        Self::refresh_seat_residence(&cid)?;
+                        SeatResidenceChanges::<T>::remove(cid);
+                        return Ok::<_, DispatchError>(true);
+                    }
+                    if SeatResidenceIndexed::<T>::get() { return Ok(false); }
+                    let next = match SeatResidenceCursor::<T>::get() {
+                        Some(cursor) => CidRegistry::<T>::iter_keys_from_key(cursor).next(),
+                        None => CidRegistry::<T>::iter_keys().next(),
+                    };
+                    if let Some(cid) = next {
+                        Self::refresh_seat_residence(&cid)?;
+                        SeatResidenceCursor::<T>::put(cid);
+                    } else {
+                        SeatResidenceIndexed::<T>::put(true);
+                        SeatResidenceCursor::<T>::kill();
+                    }
+                    Ok(true)
+                });
+                if !matches!(result, Ok(true)) { break; }
+            }
+            meter.consumed()
+        }
+
+        fn refresh_seat_residence(cid: &CidNumberBound) -> DispatchResult {
+            let original = SeatResidents::<T>::get(cid);
+            let current = Self::seat_residence(cid);
+            if current == original { return Ok(()); }
+            for (area, add) in original.map(|area| (area, false)).into_iter()
+                .chain(current.map(|area| (area, true))) {
+                let companion = match area {
+                    ResidentArea::Town(p, c, _) => Some(ResidentArea::City(p, c)),
+                    ResidentArea::City(p, c) => Some(ResidentArea::CityWithoutTown(p, c)),
+                    _ => None,
+                };
+                for key in core::iter::once(area).chain(companion) {
+                    SeatPopulation::<T>::try_mutate_exists(key, |count| -> DispatchResult {
+                        let before = count.unwrap_or(0);
+                        let after = if add { before.checked_add(1) } else { before.checked_sub(1) }
+                            .ok_or(DispatchError::Other("登记公民人数不一致"))?;
+                        *count = (after > 0).then_some(after);
+                        Ok(())
+                    })?;
+                }
+            }
+            if let Some(area) = current { SeatResidents::<T>::insert(cid, area); }
+            else { SeatResidents::<T>::remove(cid); }
+            Ok(())
+        }
+
+        fn seat_residence(cid: &CidNumberBound) -> Option<ResidentArea> {
+            if genesis::cid::number::parse_cid_number_parts_bytes(cid).ok()?.institution != *b"CTZN" {
+                return None;
+            }
+            let cid_record = CidRegistry::<T>::get(cid)?;
+            if cid_record.status != CidRecordStatus::Active { return None; }
+            if SeatResidenceReview::<T>::contains_key(cid) {
+                return Some(ResidentArea::Unmapped);
+            }
+            if let Some(identity) = VotingIdentityByCid::<T>::get(cid) {
+                if identity.citizen_status != CitizenStatus::Normal { return None; }
+                return Some(Self::map_seat_residence(&identity.residence_province_code,
+                    &identity.residence_city_code, &identity.residence_town_code));
+            }
+            RealNameIdentityByCid::<T>::contains_key(cid).then(|| Self::map_seat_residence(
+                &cid_record.residence_province_code, &cid_record.residence_city_code, &[]))
+        }
+
+        fn map_seat_residence(province: &[u8], city: &[u8], town: &[u8]) -> ResidentArea {
+            use genesis::cid::country::area::{city_area, for_province_cities, town_belongs_to_city};
+            let Ok(province): Result<[u8; 2], _> = province.try_into() else {
+                return ResidentArea::Unmapped;
+            };
+            if !for_province_cities(&province, |_| {}) { return ResidentArea::Unmapped; }
+            let Ok(city): Result<[u8; 3], _> = city.try_into() else {
+                return ResidentArea::Province(province);
+            };
+            let r5 = [province[0], province[1], city[0], city[1], city[2]];
+            if city_area(&r5).is_none() { return ResidentArea::Province(province); }
+            let Ok(town): Result<[u8; 3], _> = town.try_into() else {
+                return ResidentArea::City(province, city);
+            };
+            if !town_belongs_to_city(&r5, &town) { return ResidentArea::City(province, city); }
+            ResidentArea::Town(province, city, town)
+        }
+
+        /// 统计就绪后返回指定辖区人数。缺少辖区字段的人单独保留在对应的上一级统计。
+        pub fn registered_seat_population(area: ResidentArea) -> Option<u64> {
+            if !SeatResidenceIndexed::<T>::get() || SeatResidenceChanges::<T>::iter_keys().next().is_some() {
+                return None;
+            }
+            Some(SeatPopulation::<T>::get(area))
+        }
+
+        /// 市人口包含已有市级地址的实名公民。无法定位到市的公民不能折算入任何市。
+        pub fn seat_city_population(province: [u8; 2], city: [u8; 3]) -> Option<u64> {
+            if Self::registered_seat_population(ResidentArea::Unmapped)? != 0
+                || SeatPopulation::<T>::get(ResidentArea::Province(province)) != 0
+            {
+                return None;
+            }
+            Some(SeatPopulation::<T>::get(ResidentArea::City(province, city)))
+        }
+
+        /// 镇人口缺少市内居住镇记录时保持未就绪，避免把缺失记录当作零人口。
+        pub fn seat_town_population(province: [u8; 2], city: [u8; 3], town: [u8; 3]) -> Option<u64> {
+            Self::seat_city_population(province, city)?;
+            (SeatPopulation::<T>::get(ResidentArea::CityWithoutTown(province, city)) == 0)
+                .then(|| SeatPopulation::<T>::get(ResidentArea::Town(province, city, town)))
         }
 
         /// 按存储顺序枚举已有投票身份，供投票模块初始化派生统计。

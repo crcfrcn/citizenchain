@@ -1,6 +1,10 @@
-//! 酒店员工配对表单的标签。
+//! 酒店主机使用锁定的 Kamra 业务入口。
 
 use serde_json::{Value, json};
+
+pub const ID: &str = "tuyuhotel";
+pub const ORIGIN: &str = "https://hotel.tuyulove.com";
+pub const ENTRY: &str = "/kamra";
 
 pub fn labels() -> Value {
     json!({

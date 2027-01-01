@@ -209,6 +209,50 @@ async fn public_host_routes_and_scope_match_golden() {
     assert_eq!(result.status(), StatusCode::FORBIDDEN);
 }
 
+#[cfg(feature = "tuyufood")]
+#[tokio::test]
+async fn merchant_restaurant_entry_requires_a_host_session() {
+    merchant_entry_requires_a_host_session(tuyufood::host::ID, tuyufood::host::ORIGIN, tuyufood::host::ENTRY).await;
+}
+
+#[cfg(feature = "tuyuhotel")]
+#[tokio::test]
+async fn merchant_hotel_entry_requires_a_host_session() {
+    merchant_entry_requires_a_host_session(tuyuhotel::host::ID, tuyuhotel::host::ORIGIN, tuyuhotel::host::ENTRY).await;
+}
+
+#[cfg(any(feature = "tuyufood", feature = "tuyuhotel"))]
+async fn merchant_entry_requires_a_host_session(id: &str, origin: &str, native_entry: &str) {
+    let scratch = Scratch::new();
+    let mut config = fixture(&scratch.0);
+    config.module.id = id.into();
+    config.module.url = origin.into();
+    config.origin = origin.parse().unwrap();
+    let host = config.origin.host_str().unwrap().to_owned();
+    let auth = Auth {
+        store: Store::empty(),
+        genesis: [7; 32],
+        module_id: Arc::from(config.module.id.as_str()),
+        origin: Arc::from(config.origin.origin().ascii_serialization()),
+    };
+    let backend = modules::backend(&config, &auth.store).unwrap();
+    assert_eq!(backend.business_entry(), Some(native_entry));
+    let app = web::router(web::App::new(config, auth, backend));
+    let request = |path| Request::get(path)
+        .header(header::HOST, host.as_str())
+        .body(Body::empty()).unwrap();
+    let page = app.clone().oneshot(request("/login")).await.unwrap();
+    let flow = page.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap();
+    let boot = app.clone().oneshot(Request::get("/api/onapp/host/boot")
+        .header(header::HOST, host.as_str()).header(header::COOKIE, flow)
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(boot.status(), StatusCode::OK);
+    let body = axum::body::to_bytes(boot.into_body(), 8192).await.unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap()["workbench"], "/onapp");
+    let entry = app.oneshot(request("/onapp")).await.unwrap();
+    assert_eq!(entry.headers()[header::LOCATION], "/login");
+}
+
 #[tokio::test]
 async fn merchant_mounts_only_the_node_login_contract() {
     let scratch = Scratch::new();
@@ -303,9 +347,14 @@ async fn merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
         let config = Config::load(&scratch.0, &scratch.0, id).unwrap();
         let host = config.origin.host_str().unwrap().to_owned();
         let origin = config.origin.origin().ascii_serialization();
-        assert!(!modules::supports(id));
-        assert!(modules::backend(&config, &store).is_err());
-        let backend = Arc::new(Example);
+        let restaurant = id == "tuyufood" && cfg!(feature = "tuyufood");
+        assert_eq!(modules::supports(id), restaurant);
+        let backend: Arc<dyn Backend> = if restaurant {
+            modules::backend(&config, &store).unwrap()
+        } else {
+            assert!(modules::backend(&config, &store).is_err());
+            Arc::new(Example)
+        };
         let workbench = backend.workbench();
         let auth = Auth {
             store: store.clone(),
@@ -382,6 +431,18 @@ async fn merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
             let body: Value = serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
             assert_eq!(body["signed"], *owner == *id, "{owner} → {id}");
             assert_eq!(body["workbench"], *workbench, "{id}");
+            if *workbench == "/onapp" {
+                let entry = app.clone().oneshot(Request::get("/onapp")
+                    .header(header::HOST, host).header(header::COOKIE, cookie(presented_token))
+                    .body(Body::empty()).unwrap()).await.unwrap();
+                if *owner == *id {
+                    assert_eq!(entry.status(), StatusCode::OK);
+                    let html = axum::body::to_bytes(entry.into_body(), 65536).await.unwrap();
+                    assert!(std::str::from_utf8(&html).unwrap().contains("src=\"/ury/dashboard\""));
+                } else {
+                    assert_eq!(entry.headers()[header::LOCATION], "/login");
+                }
+            }
         }
         let response = app.clone().oneshot(Request::post("/api/onapp/host/logout")
             .header(header::HOST, host).header(header::ORIGIN, origin)
@@ -638,6 +699,8 @@ macro_rules! registration_tests {
             failure: Option<Broadcast>,
             broadcasts: usize,
             heading_codes: Option<Vec<entitybase::institution_name::TradeArea>>,
+            approval_requests: usize,
+            transaction_requests: usize,
         }
 
         impl Ports for Fixture {
@@ -700,6 +763,7 @@ macro_rules! registration_tests {
                 Ok(self.store.lock().unwrap().people.get(cid).cloned())
             }
             fn approval_request(&self, _: &Scope, _: Account, _: &[u8], index: u32, _: u64) -> Answer<String> {
+                self.store.lock().unwrap().approval_requests += 1;
                 Ok(format!("isolated-approval-{index}"))
             }
             fn verify_approval(&self, _: &Scope, _: Account, _: &[u8], index: u32, _: u64, response: &str) -> Answer<Vec<u8>> {
@@ -714,6 +778,7 @@ macro_rules! registration_tests {
                 call: &[u8],
             ) -> Answer<Prepared> {
                 assert_eq!(call[..2], ACTION);
+                self.store.lock().unwrap().transaction_requests += 1;
                 Ok(Prepared {
                     request_id: "request".into(),
                     sign_request: "isolated-sign-request".into(),
@@ -1104,6 +1169,45 @@ macro_rules! registration_tests {
         }
 
         #[test]
+        fn autonomous_registration_checks_seat_limits_before_both_signing_requests() {
+            let (ports, mut draft) = fixture();
+            let scope = scope();
+            let service = SelfRegistration { ports: &ports, scope: &scope };
+            let area = city_area(format!("{}{}", draft.province, draft.city).as_bytes()).unwrap();
+            {
+                let mut store = ports.store.lock().unwrap();
+                for number in 3..21 {
+                    let cid = cid("NATP", &format!("seat-fixture-{number}"), &area);
+                    store.people.insert(cid.clone(), Person {
+                        active: true, wallets: vec![SIGNER], candidate_name: None,
+                    });
+                    draft.administrators.push(Admin { cid, wallet: "primary".into() });
+                }
+            }
+            let approve = |draft: Draft| execute(service.approval(ApprovalRequest {
+                draft, index: 0, expires_at: Some(200), response: None,
+            }));
+            assert_eq!(draft.administrators.len(), 21);
+            assert_eq!(approve(draft.clone()).err().unwrap(), "系统管理员最多20名");
+            assert_eq!(execute(service.prepare(request(draft.clone()))).err().unwrap(), "系统管理员最多20名");
+            {
+                let store = ports.store.lock().unwrap();
+                assert_eq!(store.approval_requests, 0);
+                assert_eq!(store.transaction_requests, 0);
+                assert!(store.sessions.is_empty());
+            }
+            draft.administrators.pop();
+            assert!(matches!(approve(draft.clone()), Ok(Approval::Ready { .. })));
+            assert!(execute(service.prepare(request(draft.clone()))).is_ok());
+            draft.administrators.truncate(1);
+            assert_eq!(approve(draft.clone()).err().unwrap(), "请填写至少2名系统管理员");
+            assert_eq!(execute(service.prepare(request(draft))).err().unwrap(), "请填写至少2名系统管理员");
+            let store = ports.store.lock().unwrap();
+            assert_eq!(store.approval_requests, 1);
+            assert_eq!(store.transaction_requests, 1);
+        }
+
+        #[test]
         fn nameless_admins_can_sign_and_extra_admin_requires_its_own_approval() {
             let (ports, mut draft) = fixture();
             let scope = scope();
@@ -1484,6 +1588,7 @@ macro_rules! merchant_tests {
                 module: Arc::from("tuyuticket"),
                 origin: Arc::from("https://ticket.example.invalid"),
                 backend: Arc::new(crate::host_tests::Example),
+                pending: Arc::default(),
             };
             let mut headers = HeaderMap::new();
             headers.insert(

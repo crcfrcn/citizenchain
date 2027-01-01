@@ -131,7 +131,7 @@ fn existing_institution_has_fixed_system_administrator_without_storage_writes() 
         assert_eq!(fixed.role_name.as_slice(), "系统管理员".as_bytes());
         assert_eq!(
             fixed.seats,
-            <<Test as crate::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get()
+            entitybase::seats::SYSTEM_LIMIT
         );
         assert!(!pallet::InstitutionRoles::<Test>::contains_key(
             &cid,

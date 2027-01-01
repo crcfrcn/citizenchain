@@ -166,6 +166,7 @@ fn external_appointment_keeps_vacant_fixed_administrator_without_expanding_roles
         role_name: row["name"].as_str().unwrap().into(),
         term_required: false,
         seats: 4,
+        seat_pending: false,
         active: row["active"].as_bool().unwrap(),
         fixed: true,
         assignment_locked: true,

@@ -160,6 +160,23 @@ macro_rules! registry_orgs_tests {
         use onpsql::postgres_error_text;
 
         #[test]
+        fn first_registration_checks_both_seat_limits() {
+            let people = |count| (100000001..100000001 + count).map(|number| {
+                let code = genesis::cid::number::checksum_char_m1(&format!("CN220CTZN{number}2026"), true);
+                format!("CN220-CTZN{code}-{number}-2026")
+            }).collect();
+            let build = |system, accounts| initial_institution_roles(people(system), people(accounts), vec![]);
+            let roles = build(20, 99).unwrap();
+            assert_eq!(roles.system_administrators.len(), 20);
+            assert_eq!(roles.account_administrators.len(), 99);
+            assert!(build(2, 3).is_ok());
+            assert!(build(1, 3).is_err());
+            assert!(build(2, 2).is_err());
+            assert_eq!(build(21, 99).err().unwrap(), "首任系统管理员最多20名");
+            assert_eq!(build(20, 100).err().unwrap(), "首任账户管理员最多99名");
+        }
+
+        #[test]
         fn registration_deduplicates_each_administrator_role() {
             let person = |number: u32| {
                 let code = genesis::cid::number::checksum_char_m1(&format!("CN220CTZN{number}2026"), true);

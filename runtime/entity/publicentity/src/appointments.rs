@@ -902,10 +902,12 @@ impl<T: Config> Pallet<T> {
         let spec = entitybase::roles::for_institution(cid)
             .find(|spec| spec.role_code.as_bytes() == role.as_slice())
             .ok_or(Error::<T>::AssignmentRoleNotFound)?;
-        ensure!(
-            count <= entitybase::roles::capacity(&spec, T::MaxRoleEntries::get()) as usize,
-            Error::<T>::FixedRoleSeatsMismatch
-        );
+        let capacity = match entitybase::seats::limit::<T::SeatPopulation>(cid,&role) {
+            entitybase::seats::SeatLimit::Other => entitybase::roles::capacity(&spec,T::MaxRoleEntries::get()),
+            entitybase::seats::SeatLimit::Known(seats) => seats,
+            entitybase::seats::SeatLimit::Unknown => return Err(Error::<T>::FixedRoleSeatsMismatch.into()),
+        };
+        ensure!(count <= capacity as usize, Error::<T>::FixedRoleSeatsMismatch);
         if let Procedure::Legislature { body, .. } = rule {
             let (age, birth_province, residence_province, years) = match role.as_slice() {
                 ROLE_CODE_GOVERNOR | ROLE_CODE_LIEUTENANT_GOVERNOR => {

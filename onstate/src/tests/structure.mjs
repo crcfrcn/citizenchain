@@ -9,7 +9,7 @@ import {execFileSync,spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {validateModuleArtifact} from '../../../scripts/build.mjs';
-import {buildApplications,checkFoodDependencies,deliversModule,frontendLocks,requireDesktopApplications,requireModuleDelivery} from '../../../scripts/onapp.mjs';
+import {buildApplications,checkFoodDependencies,deliversModule,frontendLocks,requireDesktopApplications,requireModuleDelivery,validateResources} from '../../../scripts/onapp.mjs';
 import {moduleBuildVersion,describeAction,moduleIds,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
  moduleVersionTransition,publishWasmRelease,runtimeUpgrade,verifyModuleReleaseReceipt,wasmReleaseDecision,wasmReplacementIdentity} from '../../../scripts/config.mjs';
 
@@ -328,14 +328,17 @@ test('整包只交付有业务配方的链上应用', ()=>{
    assert.throws(()=>requireDesktopApplications(platform,[...catalog,{id}]),/整包包含未交付模块/u);
   }
  }
- for(const id of pending){
+ for(const id of ['tuyufood','tuyuhotel']){
+  assert.doesNotThrow(()=>requireModuleDelivery(id));
+ }
+ for(const id of ['tuyuticket','tuyutour','tuyufactory']){
   assert.equal(moduleRelease(id).id,id);
   const fail={message:'模块缺少可交付的后端或构建配方：'+id};
   assert.throws(()=>requireModuleDelivery(id),fail);
   assert.throws(()=>validateModuleArtifact('/unused',id,'macos','1.0.1'),fail);
  }
 });
-test('只有构建配方或仅声明可选后端的应用不能交付',()=>{
+test('独立模块需要业务特性和配方，整包还须明确启用',()=>{
  const staging=mkdtempSync(join(tmpdir(),'citizenchain-app-delivery-'));
  try{
   const host=join(staging,'onapp/src');
@@ -348,15 +351,17 @@ test('只有构建配方或仅声明可选后端的应用不能交付',()=>{
   writeFileSync(manifest,'[features]\nall = ["platform"]\ntuyufood = []\n');
   writeFileSync(recipe,'export const enabled = () => true;');
   assert.equal(deliversModule('tuyufood',root),false);
+  assert.doesNotThrow(()=>requireModuleDelivery('tuyufood',root));
   writeFileSync(manifest,'[features]\nall = ["platform", "tuyufood"]\ntuyufood = []\n');
   assert.equal(deliversModule('tuyufood',root),true);
   rmSync(recipe);
   assert.equal(deliversModule('tuyufood',root),false);
+  assert.throws(()=>requireModuleDelivery('tuyufood',root));
   mkdirSync(recipe);
   assert.equal(deliversModule('tuyufood',root),false);
  }finally{rmSync(staging,{recursive:true,force:true});}
 });
-test('途遇餐饮离线核对按合并后的锁报告缺件，保持暂停交付',()=>{
+test('途遇餐饮离线核对按合并后的锁报告缺件',()=>{
  const root=mkdtempSync(join(tmpdir(),'citizenchain-food-input-'));
  try{
   const tools=join(root,'tools'), input=join(root,'input');
@@ -368,6 +373,11 @@ test('途遇餐饮离线核对按合并后的锁报告缺件，保持暂停交�
   assert.equal(existsSync(tools),false);
   assert.equal(existsSync(input),false);
   assert.equal(deliversModule('tuyufood'),false);
+  const resources=join(root,'resources');
+  mkdirSync(join(resources,'frontend'),{recursive:true});
+  writeFileSync(join(resources,'modules.json'),JSON.stringify([{id:'tuyufood'}]));
+  writeFileSync(join(resources,'frontend/index.html'),'<div id="root"></div>');
+  assert.throws(()=>validateResources(resources,{id:'tuyufood'},'macos',2),/餐饮运行件缺少包内资源/u);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 test('链上应用整包、独立模块和公共宿主沿用各自的编译与装配路径',async()=>{

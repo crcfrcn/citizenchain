@@ -670,3 +670,86 @@ fn replaying_an_old_candidate_payload_is_rejected_by_identity_version() {
         );
     });
 }
+
+
+#[test]
+fn seat_population_counts_registered_cid_independently_of_voting_and_refreshes_residence() {
+    use frame_support::traits::Hooks;
+    new_test_ext().execute_with(|| {
+        occupy_tag_as("seats-resident", 1);
+        let number = citizen_cid_number("seats-resident");
+        let person = cid(&number);
+        CidRegistry::<Test>::mutate(&person, |row| {
+            let row = row.as_mut().unwrap();
+            row.residence_province_code = code(b"GD");
+            row.residence_city_code = code(b"001");
+        });
+        RealNameIdentityByCid::<Test>::insert(&person, [2u8; 32]);
+        let flush = || <Identity as Hooks<u64>>::on_idle(1, frame_support::weights::Weight::MAX);
+        assert_eq!(Identity::seat_city_population(*b"GD",*b"001"),None);
+        flush();
+        assert_eq!(Identity::seat_city_population(*b"GD",*b"001"),Some(1));
+        assert_eq!(Identity::registered_seat_population(ResidentArea::CityWithoutTown(*b"GD",*b"001")),Some(1));
+        assert_eq!(Identity::seat_town_population(*b"GD",*b"001",*b"001"),None);
+
+        let mut towns = alloc::vec::Vec::new();
+        genesis::cid::country::area::for_city_towns(b"GD001", |town| towns.push(town));
+        assert!(towns.len() >= 2);
+        let [first, second] = [towns[0], towns[1]];
+        VotingIdentityByCid::<Test>::insert(&person,VotingIdentity {
+            passport_valid_from:20200101,passport_valid_until:20210101,
+            citizen_status:CitizenStatus::Normal,residence_province_code:code(b"GD"),
+            residence_city_code:code(b"001"),residence_town_code:code(&first),updated_at:1,
+        });
+        SeatResidenceChanges::<Test>::insert(&person,());
+        flush();
+        assert_eq!(Identity::seat_city_population(*b"GD",*b"001"),Some(1));
+        assert_eq!(Identity::seat_town_population(*b"GD",*b"001",first),Some(1));
+        VotingIdentityByCid::<Test>::mutate(&person, |row| {
+            row.as_mut().unwrap().residence_town_code = code(&second);
+        });
+        SeatResidenceChanges::<Test>::insert(&person,());
+        flush();
+        assert_eq!(Identity::seat_town_population(*b"GD",*b"001",first),Some(0));
+        assert_eq!(Identity::seat_town_population(*b"GD",*b"001",second),Some(1));
+        CidRegistry::<Test>::mutate(&person,|row|row.as_mut().unwrap().status=CidRecordStatus::Revoked);
+        SeatResidenceChanges::<Test>::insert(&person,());
+        flush();
+        assert_eq!(Identity::seat_city_population(*b"GD",*b"001"),Some(0));
+        assert_eq!(Identity::seat_town_population(*b"GD",*b"001",second),Some(0));
+    });
+}
+
+#[test]
+fn seat_review_is_removed_by_registrar_revocation() {
+    use frame_support::{traits::Hooks, weights::Weight};
+    new_test_ext().execute_with(|| {
+        let tag = "seat-review-revocation";
+        occupy_tag_as(tag, 1);
+        let number = citizen_cid_number(tag);
+        let person = cid(&number);
+        assert_ok!(Identity::register_voting_identity(
+            RuntimeOrigin::signed(100),
+            registrar_cid_number(),
+            registrar_role_code(),
+            voting_payload(1, &number),
+            identity_version(&number),
+            identity_expires_at(),
+            valid_signature(),
+        ));
+        Identity::review_migrated_seat_residence(&person);
+        let flush = || <Identity as Hooks<u64>>::on_idle(1, Weight::MAX);
+        flush();
+        assert!(SeatResidenceReview::<Test>::contains_key(&person));
+        assert_eq!(Identity::registered_seat_population(ResidentArea::Unmapped), Some(1));
+
+        assert_ok!(Identity::revoke_identity(
+            RuntimeOrigin::signed(100), registrar_cid_number(), registrar_role_code(), person.clone(),
+        ));
+        assert_eq!(Identity::registered_seat_population(ResidentArea::Unmapped), None);
+        flush();
+        assert!(!SeatResidenceReview::<Test>::contains_key(&person));
+        assert!(!SeatResidents::<Test>::contains_key(&person));
+        assert_eq!(Identity::registered_seat_population(ResidentArea::Unmapped), Some(0));
+    });
+}

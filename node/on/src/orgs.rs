@@ -1157,7 +1157,7 @@ mod governance {
         for c in changes {
             let payment_admin = c.role_code.as_bytes() == entitybase::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR;
             if payment_admin && (!configuration || !entitybase::roles::valid_assignment_count(entitybase::roles::ACCOUNT_ADMINISTRATOR.seats, c.assignments.len())) {
-                return Err("账户管理员须由本机构共签任免，在任名单至少三人".into());
+                return Err("账户管理员须由本机构共签任免，在任名单须为3至99人".into());
             }
             let specialized_role = specialized.map_or(Ok(None), |policy| {
                 (policy.missing_assignment_role)(snapshot, c.role_code.as_bytes(), configuration)
@@ -1169,7 +1169,7 @@ mod governance {
                     role_code: entitybase::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR.to_vec(),
                     role_name: entitybase::roles::ACCOUNT_ADMINISTRATOR.role_name.as_bytes().to_vec(),
                     term_required: false, role_status: entitybase::InstitutionRoleStatus::Active,
-                    seats: snapshot.max_seats,
+                    seats: entitybase::seats::ACCOUNT_LIMIT,
                 },
                 None => specialized_role.ok_or("任职岗位不存在")?,
             };
@@ -3346,6 +3346,8 @@ mod roles {
         pub role_name: String,
         pub term_required: bool,
         pub seats: u32,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        pub seat_pending: bool,
         pub active: bool,
         pub fixed: bool,
         pub assignment_locked: bool,
@@ -3441,6 +3443,7 @@ mod roles {
                     role_name: String::from_utf8_lossy(&role.role_name).into_owned(),
                     term_required: role.term_required,
                     seats: role.seats,
+                    seat_pending: false,
                     active: role.role_status == entitybase::InstitutionRoleStatus::Active,
                     fixed: entitybase::roles::is_fixed_role(&self.cid_number, key),
                     assignment_locked: legal || specialized_locked || system_administrator,
@@ -3561,6 +3564,8 @@ mod roles {
         role_name: String,
         term_required: bool,
         seats: u32,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        seat_pending: bool,
         active: bool,
         assignments: Vec<GovernanceAssignment>,
     }
@@ -3601,11 +3606,13 @@ mod roles {
                 short_name_en: String::from_utf8_lossy(&institution.short_name_en).into_owned(),
             },
             representative: governance.representative,
-            roles: governance.roles.into_iter().filter(|role| !role.catalog_only).map(|role| ChainInstitutionRole {
+            roles: governance.roles.into_iter().filter(|role| !role.catalog_only ||
+                entitybase::seats::district_spec(cid.as_bytes()).is_some_and(|spec| spec.role_code==role.role_code)).map(|role| ChainInstitutionRole {
                 role_code: role.role_code,
                 role_name: role.role_name,
                 term_required: role.term_required,
                 seats: role.seats,
+                seat_pending: role.seat_pending,
                 active: role.active,
                 assignments: role.assignments,
             }).collect(),
@@ -3642,12 +3649,19 @@ mod roles {
         ).await.map_err(|error| error.to_string())?;
         let catalog = Option::<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>::decode_all(&mut raw.as_slice())
             .map_err(|error| error.to_string())?.ok_or("missing institution fixed role catalog")?;
+        let pending = entitybase::seats::district_spec(cid.as_bytes()).filter(|spec|
+            !catalog.iter().any(|row|row.0==spec.role_code.as_bytes()));
         for (role_code, role_name, min_assignments, max_assignments) in catalog {
             let role_code = String::from_utf8(role_code).map_err(|error| error.to_string())?;
             let role_name = String::from_utf8(role_name).map_err(|error| error.to_string())?;
             if let Some(role) = state.roles.iter_mut().find(|role| role.role_code == role_code) {
                 role.role_name = role_name;
                 role.fixed = true;
+                if role_code.as_bytes()==entitybase::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR
+                    || entitybase::seats::district_spec(cid.as_bytes()).is_some_and(|spec|spec.role_code==role_code)
+                {
+                    role.seats = max_assignments;
+                }
                 role.min_assignments = min_assignments;
                 role.max_assignments = max_assignments;
                 continue;
@@ -3655,10 +3669,25 @@ mod roles {
             // 目录中的空岗不加入已写入链上的治理状态摘要。 / Vacant catalog roles do not alter the stored governance state hash.
             let account_administrator = role_code == "ACCOUNT_ADMINISTRATOR";
             state.roles.push(GovernanceRole {
-                role_code, role_name, term_required: false, seats: max_assignments, active: true,
+                role_code, role_name, term_required: false, seats: max_assignments, seat_pending:false, active: true,
                 fixed: true, assignment_locked: !account_administrator, catalog_only: !account_administrator, min_assignments, max_assignments,
                 permissions: Vec::new(), assignments: Vec::new(),
             });
+        }
+        if let Some(spec) = pending {
+            if let Some(role) = state.roles.iter_mut().find(|role| role.role_code == spec.role_code) {
+                role.seat_pending = true;
+                role.seats = 0;
+                role.max_assignments = 0;
+                role.assignment_locked = true;
+            } else {
+                state.roles.push(GovernanceRole {
+                    role_code:spec.role_code.into(),role_name:spec.role_name.into(),term_required:false,
+                    seats:0,seat_pending:true,active:true,fixed:true,assignment_locked:true,
+                    catalog_only:true,min_assignments:0,max_assignments:0,
+                    permissions:Vec::new(),assignments:Vec::new(),
+                });
+            }
         }
         Ok(())
     }

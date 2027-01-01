@@ -15,6 +15,41 @@
     "ury": {
       "repository": "https://github.com/tuyutata/ury.git",
       "commit": "4d2c559d3219cc61687cae6586af8560993ea70c"
+    },
+    "kamra": {
+      "repository": "https://github.com/tuyutata/kamra-pms.git",
+      "commit": "3d3c1eb96b1331769c1c110b15476801ecb2adce"
+    },
+    "hi-events": {
+      "repository": "https://github.com/tuyutata/Hi.Events.git",
+      "commit": "048243e2a99a65c8e77fc6f3cb44de158169855e"
+    },
+    "voyant": {
+      "repository": "https://github.com/tuyutata/voyant.git",
+      "commit": "ea7f1b1f858650ebcf3e66ae215d82d1ff09424f"
+    }
+  },
+  "modules": {
+    "tuyufood": {
+      "apps": ["frappe", "erpnext", "hrms", "ury"]
+    },
+    "tuyuhotel": {
+      "apps": ["frappe", "kamra"],
+      "pythonWheels": {
+        "packaging": "26.4"
+      }
+    },
+    "tuyuticket": {
+      "apps": ["hi-events"],
+      "php": "8.4.24",
+      "postgresExtensions": ["pg_trgm"]
+    },
+    "tuyutour": {
+      "apps": ["voyant"],
+      "pnpm": "10.18.0"
+    },
+    "tuyufactory": {
+      "apps": ["frappe", "erpnext"]
     }
   },
   "frappeUi": {

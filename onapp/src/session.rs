@@ -693,7 +693,8 @@ pub(crate) mod merchant {
     use nodeon::{ApiResponse, api_error, chain_runtime::{ActiveMembership, EntityPallet}};
     use serde_json::json;
     use sha2::{Digest, Sha256};
-    use std::sync::Arc;
+    use std::{collections::BTreeMap, sync::Arc, time::{Duration, Instant}};
+    use tokio::sync::{Mutex, oneshot};
     use uuid::Uuid;
 
     const MERCHANT_LOGIN_SECONDS: i64 = 120;
@@ -703,6 +704,15 @@ pub(crate) mod merchant {
     /// 经营模块原有主机会话 Cookie。
     pub const SESSION_COOKIE: &str = "__Host-onapp-session";
 
+    type Outcome = Result<Response, Response>;
+
+    struct Pending {
+        cid: String,
+        flow: String,
+        deadline: Instant,
+        result: oneshot::Receiver<Outcome>,
+    }
+
     /// 工作台地址、已登记域名和机构库范围由经营模块宿主交付。
     #[derive(Clone)]
     pub struct MerchantLogin {
@@ -711,9 +721,17 @@ pub(crate) mod merchant {
         pub module: Arc<str>,
         pub origin: Arc<str>,
         pub backend: Arc<dyn crate::modules::Backend>,
+        pending: Arc<Mutex<BTreeMap<String, Pending>>>,
     }
 
     impl MerchantLogin {
+        pub(crate) fn new(auth: &super::Auth, backend: Arc<dyn crate::modules::Backend>) -> Self {
+            Self {
+                store: auth.store.clone(), genesis: auth.genesis, module: auth.module_id.clone(),
+                origin: auth.origin.clone(), backend, pending: Arc::default(),
+            }
+        }
+
         /// 挂载节点登录路由，其他请求由宿主自己的路由处理。
         pub fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
             login_routes(
@@ -805,6 +823,7 @@ pub(crate) mod merchant {
             &self,
             cid: &str,
             person: &str,
+            wallet: &str,
             challenge: &str,
             flow: &str,
         ) -> Result<Response, Response> {
@@ -814,13 +833,28 @@ pub(crate) mod merchant {
             let store = self.persistence(cid, false)?;
             store.redeem_challenge(challenge, flow, &digest, now, now + MERCHANT_SESSION_SECONDS)
                 .map_err(merchant_error)?;
+            let started = Instant::now();
             if let Err((status, body)) = self.backend.sign_in(cid, person, &digest).await {
                 store.remove_session(&digest).map_err(merchant_error)?;
                 let message = body.0["message"].as_str().unwrap_or("管理页登录失败");
                 return Err(api_error(status, 1001, message));
             }
+            if self.backend.business_entry().is_some() {
+                if self.require_manager(cid, wallet).await.as_deref().ok() != Some(person) {
+                    self.backend.logout(&digest).await;
+                    store.remove_session(&digest).map_err(merchant_error)?;
+                    return Err(manager_required());
+                }
+                eprintln!("途遇站点与会话就绪耗时 {}ms", started.elapsed().as_millis());
+            }
+            let max_age = now + MERCHANT_SESSION_SECONDS - Utc::now().timestamp();
+            if max_age <= 0 {
+                self.backend.logout(&digest).await;
+                store.remove_session(&digest).map_err(merchant_error)?;
+                return Err(merchant_error("登录准备已超时，请重新扫码"));
+            }
             let cookie = format!(
-                "{SESSION_COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={MERCHANT_SESSION_SECONDS}"
+                "{SESSION_COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={max_age}"
             );
             Ok((
                 [(header::SET_COOKIE, cookie)],
@@ -977,7 +1011,30 @@ pub(crate) mod merchant {
             ));
         }
         let person = auth.require_manager(&cid, &wallet).await?;
-        auth.open_session(&cid, &person, &input.challenge_id, &flow).await
+        if auth.backend.business_entry().is_none() {
+            return auth.open_session(&cid, &person, &wallet, &input.challenge_id, &flow).await;
+        }
+        let challenge = input.challenge_id;
+        let (send, result) = oneshot::channel();
+        {
+            let mut pending = auth.pending.lock().await;
+            let now = Instant::now();
+            pending.retain(|_, entry| entry.deadline > now);
+            if pending.contains_key(&challenge) {
+                return Err(merchant_error("登录请求正在处理"));
+            }
+            if pending.len() >= 128 {
+                return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, 1001, "站点启动队列已满，请稍后重试"));
+            }
+            pending.insert(challenge.clone(), Pending {
+                cid: cid.clone(), flow: flow.clone(), deadline: now + Duration::from_secs(540), result,
+            });
+        }
+        tokio::spawn(async move {
+            let result = auth.open_session(&cid, &person, &wallet, &challenge, &flow).await;
+            let _ = send.send(result);
+        });
+        Ok(login_status("PENDING"))
     }
 
     async fn merchant_result(
@@ -987,6 +1044,29 @@ pub(crate) mod merchant {
     ) -> Result<Response, Response> {
         let flow = auth.flow(&headers, &query.session_id, Method::GET)?;
         Uuid::parse_str(&query.challenge_id).map_err(merchant_error)?;
+        {
+            let mut pending = auth.pending.lock().await;
+            if let Some(entry) = pending.get_mut(&query.challenge_id) {
+                if query.candidate_cid.as_deref() != Some(entry.cid.as_str()) || entry.flow != flow {
+                    return Err(merchant_error("登录请求不存在"));
+                }
+                if entry.deadline <= Instant::now() {
+                    pending.remove(&query.challenge_id);
+                    return Ok(login_status("EXPIRED"));
+                }
+                match entry.result.try_recv() {
+                    Ok(result) => {
+                        pending.remove(&query.challenge_id);
+                        return result;
+                    }
+                    Err(oneshot::error::TryRecvError::Empty) => return Ok(login_status("PENDING")),
+                    Err(oneshot::error::TryRecvError::Closed) => {
+                        pending.remove(&query.challenge_id);
+                        return Err(merchant_error("站点登录任务已结束"));
+                    }
+                }
+            }
+        }
         let (_, _, expires) = auth
             .persistence(
                 query
@@ -1002,12 +1082,16 @@ pub(crate) mod merchant {
         } else {
             "PENDING"
         };
-        Ok(Json(ApiResponse {
+        Ok(login_status(status))
+    }
+
+    fn login_status(status: &str) -> Response {
+        Json(ApiResponse {
             code: 0,
             message: "ok".into(),
             data: json!({"status":status}),
         })
-        .into_response())
+        .into_response()
     }
 
     #[cfg(test)]

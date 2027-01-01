@@ -2732,7 +2732,7 @@ class PayloadDecoder {
     final details = <String>[];
     for (final label in ['系统管理员', '账户管理员']) {
       final (count, size) = _decodeCompactU32(bytes, offset);
-      if (size == 0 || count > 1989 || (label == '账户管理员' && count < 3)) return null;
+      if (size == 0 || count > (label == '账户管理员' ? 99 : 20) || (label == '账户管理员' && count < 3)) return null;
       offset += size;
       final people = <String>{};
       for (var i = 0; i < count; i++) {
@@ -2841,7 +2841,7 @@ class PayloadDecoder {
     final (fields, start) = registration;
     final expiry = _readU64Le(bytes, start + 32);
     final (count, size) = _decodeCompactU32(bytes, start + 40);
-    if (size == 0 || count < _minimumRegistrationAdministrators || count > 1989) return null;
+    if (size == 0 || count < _minimumRegistrationAdministrators || count > 20) return null;
     var offset = start + 40 + size;
     final people = <String, String>{};
     for (var i = 0; i < count; i++) {
@@ -2874,7 +2874,7 @@ class PayloadDecoder {
     if (registration == null || registration.$2 + 8 > bytes.length) return null;
     final (fields, start) = registration;
     final (count, size) = _decodeCompactU32(bytes, start + 8);
-    if (size == 0 || count < _minimumRegistrationAdministrators || count > 1989) return null;
+    if (size == 0 || count < _minimumRegistrationAdministrators || count > 20) return null;
     var offset = start + 8 + size;
     final people = <String>{};
     for (var i = 0; i < count; i++) {
@@ -3805,7 +3805,7 @@ class PayloadDecoder {
       final city = RegExp(r'-CREG[A-Z0-9]-').hasMatch(cid.$1);
       if (kind == 3 && !federal && !city) return null;
       final (count, size) = _decodeCompactU32(bytes, offset);
-      if (size == 0 || count > 1989 || (kind == 2 && count < 3)) return null;
+      if (size == 0 || count > (kind == 2 ? 99 : 1989) || (kind == 2 && count < 3)) return null;
       offset += size;
       details.add(kind == 2 ? '账户管理员完整名册' : '本局注册专员完整名册');
       final people = <String>{};

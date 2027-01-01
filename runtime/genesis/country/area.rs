@@ -192,6 +192,36 @@ fn city_offsets(r5: &[u8]) -> Option<(usize, usize)> {
         AREA_DATA[province..province + 2] == r5[..2] && AREA_DATA[city..city + 3] == r5[2..])
 }
 
+/// 只遍历指定省的市级代码。 / Visit the city codes of one province.
+pub fn for_province_cities(province: &[u8; 2], mut visit: impl FnMut([u8; 3])) -> bool {
+    let mut found = false;
+    for &(p, city) in &CITY_INDEX {
+        if AREA_DATA[p..p + 2] != province[..] {
+            if found { break; }
+            continue;
+        }
+        found = true;
+        visit([AREA_DATA[city], AREA_DATA[city + 1], AREA_DATA[city + 2]]);
+    }
+    found
+}
+
+/// 只遍历指定市的镇级代码。空辖区和不存在的市分别返回 true 和 false。
+pub fn for_city_towns(r5: &[u8], mut visit: impl FnMut([u8; 3])) -> bool {
+    let Some((_, city)) = city_offsets(r5) else { return false; };
+    let mut cursor = Cursor { data: AREA_DATA, pos: city };
+    cursor.skip(3);
+    cursor.skip_name();
+    cursor.skip_name();
+    let count = cursor.u16();
+    for _ in 0..count {
+        let code = cursor.fixed(3).as_bytes();
+        visit([code[0], code[1], code[2]]);
+        cursor.skip_name();
+    }
+    true
+}
+
 pub fn town_belongs_to_city(r5: &[u8], town_code: &[u8]) -> bool {
     if town_code.len() != 3 { return false; }
     let Some((_, city)) = city_offsets(r5) else { return false; };

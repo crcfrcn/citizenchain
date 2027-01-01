@@ -582,9 +582,9 @@ interface FormValues {
 type RegistrationRole = '法定代表人' | '系统管理员' | '账户管理员';
 type RegistrationCard = { id: number; role: RegistrationRole; wallet: string; person?: RegistrationPerson; manualName?: string };
 const registrationRoles = [
-  { role: '法定代表人', minimum: 1 },
-  { role: '系统管理员', minimum: 2 },
-  { role: '账户管理员', minimum: 3 },
+  { role: '法定代表人', minimum: 1, maximum: 1 },
+  { role: '系统管理员', minimum: 2, maximum: 20 },
+  { role: '账户管理员', minimum: 3, maximum: 99 },
 ] as const;
 
 function initialRegistrationCards(): RegistrationCard[] {
@@ -1688,10 +1688,10 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
           注册费 {(registrationQuote.principal / 100).toFixed(2)} 元，手续费 {(registrationQuote.fee / 100).toFixed(2)} 元，
           法定代表人钱包合计支付 {((registrationQuote.principal + registrationQuote.fee) / 100).toFixed(2)} 元
         </Typography.Paragraph>}
-        {registrationRoles.map(({ role, minimum }) => {
+        {registrationRoles.map(({ role, minimum, maximum }) => {
           const cards = registrationCards.filter(card => card.role === role);
           return <section key={role} aria-label={role} style={{ marginTop: 16 }}>
-            {minimum > 1 && <Typography.Title level={5}>{role}（至少 {minimum} 名）</Typography.Title>}
+            {minimum > 1 && <Typography.Title level={5}>{role}（{minimum}–{maximum} 名）</Typography.Title>}
             {cards.map(card => <RegistrationWalletCard key={card.id} card={card}
               privateRegistration={usesTradeName}
               lookupKey={lookupKey} disabled={submitting} read={readRegistrationWallet}
@@ -1705,7 +1705,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
                   setRegistrationCards(rows => rows.filter(row => row.id !== card.id));
                 }}>删除</Button>}
               </>}/>)}
-            {minimum > 1 && <Button disabled={submitting} onClick={() => {
+            {minimum > 1 && <Button disabled={submitting || cards.length >= maximum} onClick={() => {
               invalidateApprovals();
               setRegistrationCards(rows => [...rows, { id: nextRegistrationCard.current++, role, wallet: '' }]);
             }}>添加{role}</Button>}
@@ -2701,7 +2701,7 @@ function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
             locale={{ emptyText: '链上暂无岗位' }} pagination={{ itemRender: renderPage }} columns={[
               { title: '岗位名称', align: 'center', dataIndex: 'roleName' },
               { title: '岗位代码', align: 'center', dataIndex: 'roleCode' },
-              { title: '席位', align: 'center', dataIndex: 'seats' },
+              { title: '席位', align: 'center', dataIndex: 'seats', render: (value, row) => 'seatPending' in row && row.seatPending ? '待核对人口' : value },
               { title: '状态', align: 'center', render: (_, role) => role.active ? '启用' : '停用' },
             ]} />
         </Card> },

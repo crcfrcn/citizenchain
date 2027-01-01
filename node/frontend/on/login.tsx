@@ -222,7 +222,7 @@ export function LoginView<Admin = never, Personal = never>({
     setScanSubmitting(true);
     try {
       const payload = parseSignedLoginPayload(raw, pendingQrLogin.challengeId);
-      const completion = await api.complete({
+      let completion = await api.complete({
         ...(requestedModule ? {module: requestedModule} : {}),
         challengeId: payload.challengeId,
         sessionId: pendingQrLogin.sessionId,
@@ -231,6 +231,16 @@ export function LoginView<Admin = never, Personal = never>({
         signature: payload.signature,
         ...(merchant ? { response: raw.trim() } : {}),
       });
+      if (merchant && onMerchantLogin && completion.status === 'PENDING') {
+        const deadline = Date.now() + 540_000;
+        while (completion.status === 'PENDING' && Date.now() < deadline) {
+          await new Promise<void>(resolve => window.setTimeout(resolve, 1000));
+          completion = await api.result(payload.challengeId, pendingQrLogin.sessionId, selectedCandidateId);
+        }
+        if (completion.status !== 'SUCCESS' || !completion.path) {
+          throw new Error('登录准备已超时，请重新扫码');
+        }
+      }
       if (completion.status === 'SUCCESS' && completion.path && onMerchantLogin) {
         setPendingQrLogin(null);
         onMerchantLogin(completion.path);

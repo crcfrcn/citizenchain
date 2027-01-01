@@ -109,6 +109,15 @@ describe('节点统一扫码登录与二维码传输', () => {
         const { notice: report } = await import('../on/controls');
         let sessionId = '';
         c.fetcher.mockImplementation(async (path, init) => {
+            const url = new URL(String(path), origin);
+            if (url.pathname === '/api/node/auth/qr/result') {
+                expect(id).toBe('tuyufood');
+                expect(Object.fromEntries(url.searchParams)).toEqual({
+                    challengeId:'merchant-fixture', sessionId, candidateCid:cid,
+                });
+                expect(receipt).not.toHaveBeenCalled();
+                return new Response(JSON.stringify({code:0,data:{status:'SUCCESS',path:'/onapp'}}));
+            }
             const body = JSON.parse(String(init?.body));
             if (path === '/api/node/auth/qr/sign-request') {
                 expect(Object.keys(body).sort()).toEqual(['identityQr', 'origin', 'sessionId']);
@@ -124,7 +133,8 @@ describe('节点统一扫码登录与二维码传输', () => {
                 challengeId:'merchant-fixture', candidateCid:cid, sessionId, accountId:wallet,
                 signature:c.proof, response:expect.any(String),
             });
-            return new Response(JSON.stringify({code:0,data:{status:'SUCCESS',path:'/workbench'}}));
+            return new Response(JSON.stringify({code:0,data:id === 'tuyufood'
+                ? {status:'PENDING'} : {status:'SUCCESS',path:'/onapp'}}));
         });
         try {
             const { default: LoginPage } = await load();
@@ -148,7 +158,10 @@ describe('节点统一扫码登录与二维码传输', () => {
                 p:'QR_V1',k:2,i:'merchant-fixture',e:expiresAt,b:{u:encode(bytes(wallet)),s:encode(bytes(c.proof))},
             })); });
             await c.flush();
-            expect(receipt).toHaveBeenCalledExactlyOnceWith('/workbench');
+            if (id === 'tuyufood') {
+                await c.React.act(async () => vi.waitFor(() => expect(receipt).toHaveBeenCalled(), {timeout:3000}));
+            }
+            expect(receipt).toHaveBeenCalledExactlyOnceWith('/onapp');
         } finally { vi.doUnmock('../on/controls'); await c.disposePage(); }
     }, 15000);
 

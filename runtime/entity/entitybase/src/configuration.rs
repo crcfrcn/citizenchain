@@ -107,6 +107,42 @@ pub fn configuration_weight(
 macro_rules! impl_configuration_state {
     () => {
         impl<T: Config> Pallet<T> {
+            /// 分块纠正旧账户管理员岗位容量，保留任职记录和超额待处理名单。
+            pub(crate) fn backfill_account_seats(remaining: frame_support::weights::Weight)
+                -> frame_support::weights::Weight {
+                use frame_support::{traits::Get as _,weights::{Weight,WeightMeter}};
+                let db = T::DbWeight::get();
+                let mut meter=WeightMeter::with_limit(remaining);
+                if meter.try_consume(db.reads(1)).is_err() { return meter.consumed(); }
+                let (done,mut cursor)=crate::AccountSeatBackfill::<T>::get();
+                if done { return meter.consumed(); }
+                let role=RoleCodeOf::truncate_from(entitybase::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR.to_vec());
+                let limit=entitybase::seats::ACCOUNT_LIMIT;
+                for _ in 0..64 {
+                    if meter.try_consume(db.reads_writes(4,2)
+                        .saturating_add(Weight::from_parts(30_000_000,12_288))).is_err() { break; }
+                    let next=match cursor.as_ref() {
+                        Some(cid)=>Institutions::<T>::iter_keys_from_key(cid).next(),
+                        None=>Institutions::<T>::iter_keys().next(),
+                    };
+                    let Some(cid)=next else {
+                        crate::AccountSeatBackfill::<T>::put((true,None::<CidNumberOf<T>>));
+                        break;
+                    };
+                    if InstitutionRoleAssignments::<T>::decode_len(&cid,&role).unwrap_or(0)<=limit as usize {
+                        if let Some(mut stored)=InstitutionRoles::<T>::get(&cid,&role) {
+                            if stored.seats!=limit {
+                                stored.seats=limit;
+                                InstitutionRoles::<T>::insert(&cid,&role,stored);
+                            }
+                        }
+                    }
+                    cursor=Some(cid);
+                    crate::AccountSeatBackfill::<T>::put((false,cursor.clone()));
+                }
+                meter.consumed()
+            }
+
             pub fn policy_state_weight(
                 cid: &CidNumberOf<T>,
                 bytes: u32,

@@ -729,6 +729,19 @@ impl voteengine::InstitutionRoleProvider<AccountId> for RuntimeInstitutionRolePr
     }
 }
 
+/// 席位人口从公民注册身份读取，和选民资格快照独立。
+pub struct RuntimeSeatPopulation;
+
+impl entitybase::seats::Population for RuntimeSeatPopulation {
+    fn city(province: &[u8; 2], city: &[u8; 3]) -> Option<u64> {
+        crate::Identity::seat_city_population(*province, *city)
+    }
+
+    fn town(province: &[u8; 2], city: &[u8; 3], town: &[u8; 3]) -> Option<u64> {
+        crate::Identity::seat_town_population(*province, *city, *town)
+    }
+}
+
 pub struct RuntimeIdentityChange;
 
 impl identity::OnIdentityChanged for RuntimeIdentityChange {

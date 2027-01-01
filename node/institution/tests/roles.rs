@@ -35,6 +35,7 @@ fn fixture() -> InstitutionRolesState {
         role_name: "岗位一".into(),
         term_required: false,
         seats: 2,
+        seat_pending: false,
         minimum_assignments: None,
         active: true,
         permissions: vec![InstitutionRolePermissionInfo {

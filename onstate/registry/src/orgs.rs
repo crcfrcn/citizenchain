@@ -1194,9 +1194,18 @@ pub(crate) mod registration {
             {
                 return Err("首任系统管理员须至少两名不同人员".into());
             }
+            // 法定代表人、管理员确认和最终登记签名共用首任名册校验。
+            let system_limit = entitybase::seats::SYSTEM_LIMIT;
+            if system.len() > system_limit as usize {
+                return Err(format!("首任系统管理员最多{system_limit}名"));
+            }
             if accounts.len() < entitybase::roles::ACCOUNT_ADMINISTRATOR.seats.min as usize
                 || accounts.iter().collect::<std::collections::BTreeSet<_>>().len() != accounts.len() {
                 return Err("首任账户管理员须至少三名不同人员".into());
+            }
+            let account_limit = entitybase::seats::ACCOUNT_LIMIT;
+            if accounts.len() > account_limit as usize {
+                return Err(format!("首任账户管理员最多{account_limit}名"));
             }
             let roles = roles.into_iter().map(|role| {
                 if role.mutation != onpsql::db::sql::institutions::PARSE_GOVERNANCE_CHANGES_CREATE || role.role_code.is_some() || role.active.is_some() {

@@ -3,6 +3,109 @@
 use super::*;
 
 #[test]
+fn account_seat_backfill_updates_metadata_without_changing_the_roster() {
+    use frame_support::{traits::Hooks, weights::Weight};
+    use genesis::cid::country::country_zf::COUNTRY_ZF;
+    let info = COUNTRY_ZF.iter().find(|entry|entry.cid_number.contains("-MFA")).unwrap();
+    let public = test_cid_number(info.cid_number.as_bytes());
+    let private = test_cid_number(genesis::genesis::CITIZENCHAIN_FOUNDATION.cid_number.as_bytes());
+    let (public_info, private_info) = new_test_ext().execute_with(|| (
+        publicentity::Institutions::<Runtime>::get(&public).unwrap(),
+        privateentity::Institutions::<Runtime>::get(&private).unwrap(),
+    ));
+    sp_io::TestExternalities::default().execute_with(|| {
+        publicentity::Institutions::<Runtime>::insert(&public,public_info);
+        privateentity::Institutions::<Runtime>::insert(&private,private_info);
+        let code = publicentity::RoleCodeOf::truncate_from(b"ACCOUNT_ADMINISTRATOR".to_vec());
+        let record = |cid| entitybase::InstitutionRole {
+            cid_number:cid,role_code:code.clone(),
+            role_name:"账户管理员".as_bytes().to_vec().try_into().unwrap(),
+            term_required:false,role_status:entitybase::InstitutionRoleStatus::Active,seats:1989,
+        };
+        publicentity::InstitutionRoles::<Runtime>::insert(&public,&code,record(public.clone()));
+        privateentity::InstitutionRoles::<Runtime>::insert(&private,&code,record(private.clone()));
+        let assignments = |cid: &publicentity::CidNumberOf<Runtime>, count| {
+            (0..count).map(|index| entitybase::InstitutionAssignment {
+                cid_number: cid.clone(),
+                person_cid: test_cid_number(&real_cid_number(&format!("seat-roster-{index}"), "CTZN", "1")),
+                role_code: code.clone(),
+                term_start: 0,
+                term_end: 0,
+                assignment_source: entitybase::InstitutionAssignmentSource::Registry,
+                assignment_source_ref: b"seat-roster".to_vec().try_into().unwrap(),
+                assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+            }).collect::<Vec<_>>()
+        };
+        let public_roster: publicentity::roles::RoleAssignmentsOf<Runtime> =
+            assignments(&public, 3).try_into().unwrap();
+        let private_roster: privateentity::roles::RoleAssignmentsOf<Runtime> =
+            assignments(&private, 99).try_into().unwrap();
+        publicentity::InstitutionRoleAssignments::<Runtime>::insert(&public, &code, public_roster);
+        privateentity::InstitutionRoleAssignments::<Runtime>::insert(&private, &code, private_roster);
+        let legacy = test_cid_number(&real_cid_number("seat-roster-over-limit", "SFLP", "1"));
+        let over_limit: privateentity::roles::RoleAssignmentsOf<Runtime> =
+            assignments(&legacy, 100).try_into().unwrap();
+        privateentity::Institutions::<Runtime>::insert(&legacy, privateentity::Institutions::<Runtime>::get(&private).unwrap());
+        privateentity::InstitutionRoles::<Runtime>::insert(&legacy, &code, record(legacy.clone()));
+        privateentity::InstitutionRoleAssignments::<Runtime>::insert(&legacy, &code, &over_limit);
+
+        let before_public = publicentity::InstitutionRoleAssignments::<Runtime>::get(&public,&code);
+        let before_private = privateentity::InstitutionRoleAssignments::<Runtime>::get(&private,&code);
+        for _ in 0..32 {
+            <PublicEntity as Hooks<BlockNumber>>::on_idle(1,Weight::MAX);
+            <PrivateEntity as Hooks<BlockNumber>>::on_idle(1,Weight::MAX);
+            if publicentity::AccountSeatBackfill::<Runtime>::get().0 &&
+                privateentity::AccountSeatBackfill::<Runtime>::get().0 { break; }
+        }
+        assert_eq!(publicentity::InstitutionRoles::<Runtime>::get(&public,&code).unwrap().seats,99);
+        assert_eq!(privateentity::InstitutionRoles::<Runtime>::get(&private,&code).unwrap().seats,99);
+        assert_eq!(publicentity::InstitutionRoleAssignments::<Runtime>::get(&public,&code),before_public);
+        assert_eq!(privateentity::InstitutionRoleAssignments::<Runtime>::get(&private,&code),before_private);
+        assert_eq!(privateentity::InstitutionRoles::<Runtime>::get(&legacy, &code).unwrap().seats, 1989);
+        assert_eq!(privateentity::InstitutionRoleAssignments::<Runtime>::get(&legacy, &code), over_limit);
+    });
+}
+
+#[test]
+fn seat_catalog_follows_registered_residents_and_reports_missing_towns() {
+    use codec::{DecodeAll, Encode};
+    use genesis::cid::{
+        country::{area::for_city_towns, country_zf::COUNTRY_ZF},
+        generator::{generate_cid_number, GenerateCidNumberInput},
+    };
+    use identity::ResidentArea;
+    new_test_ext().execute_with(|| {
+        let cid = generate_cid_number(GenerateCidNumberInput {
+            public_key:"seat-catalog",p1:"0",province_code:"GD",province_name:"广东省",
+            city_code:"001",city_name:"荔湾市",year:2026,institution:"CLEG",
+        }).unwrap();
+        let cid = test_cid_number(cid.as_bytes());
+        let template = COUNTRY_ZF.iter().find(|entry|entry.cid_number.contains("-MFA")).unwrap();
+        let mut institution = publicentity::Institutions::<Runtime>::get(
+            test_cid_number(template.cid_number.as_bytes())).unwrap();
+        institution.institution_code = *b"CLEG";
+        publicentity::Institutions::<Runtime>::insert(&cid,institution);
+        let read = || {
+            let data = crate::apis::api::dispatch("InstitutionApi_fixed_role_catalog",&cid.encode()).unwrap();
+            Option::<Vec<(Vec<u8>,Vec<u8>,u32,u32)>>::decode_all(&mut data.as_slice()).unwrap().unwrap()
+                .into_iter().find(|role|role.0==b"COMMITTEE_MEMBER").map(|role|role.3)
+        };
+        let mut towns = Vec::new();
+        assert!(for_city_towns(b"GD001",|town|towns.push(town)));
+        assert!(!towns.is_empty());
+        let base = (towns.len() as u32)*3;
+        assert_eq!(read(),None);
+        identity::SeatResidenceIndexed::<Runtime>::put(true);
+        assert_eq!(read(),Some(base));
+        identity::SeatPopulation::<Runtime>::insert(ResidentArea::City(*b"GD",*b"001"),200_000);
+        identity::SeatPopulation::<Runtime>::insert(ResidentArea::Town(*b"GD",*b"001",towns[0]),200_000);
+        assert_eq!(read(),Some(base + 1));
+        identity::SeatPopulation::<Runtime>::insert(ResidentArea::CityWithoutTown(*b"GD",*b"001"),1);
+        assert_eq!(read(),None);
+    });
+}
+
+#[test]
 fn fixed_role_catalog_api_exposes_vacancies_without_registering_assignments() {
     use codec::{DecodeAll, Encode};
     use genesis::cid::country::country_zf::COUNTRY_ZF;
@@ -24,6 +127,12 @@ fn fixed_role_catalog_api_exposes_vacancies_without_registering_assignments() {
             Option::<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>::decode_all(&mut bytes.as_slice()).unwrap()
         };
         let roles = read(&cid).unwrap();
+        assert!(roles.contains(&(
+            b"SYSTEM_ADINISTRATOR".to_vec(),
+            "系统管理员".as_bytes().to_vec(),
+            2,
+            20,
+        )));
         assert!(roles.contains(&(b"SECRETARY".to_vec(), "部长".as_bytes().to_vec(), 1, 1)));
         assert!(roles.contains(&(
             b"DEPUTY_SECRETARY".to_vec(),

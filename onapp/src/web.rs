@@ -227,18 +227,74 @@ pub(crate) fn router(state: App) -> Router {
         router.route(crate::modules::WORKSPACE, get(page))
             .route(crate::modules::CITIZENPAY_MANIFEST, get(citizenpay_manifest))
     } else {
-        router.merge(MerchantLogin {
-            store: state.auth.store.clone(),
-            genesis: state.auth.genesis,
-            module: state.auth.module_id.clone(),
-            origin: state.auth.origin.clone(),
-            backend: state.module.clone(),
-        }.routes())
+        let router = router.merge(MerchantLogin::new(&state.auth, state.module.clone()).routes());
+        if state.module.business_entry().is_some() {
+            router.route(crate::modules::BUSINESS, get(business))
+        } else {
+            router
+        }
     };
     router.layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn(private_replies))
         .layer(middleware::from_fn_with_state(state.clone(), public_host))
         .with_state(state)
+}
+
+async fn business(State(app): State<App>, headers: HeaderMap) -> Http<Response> {
+    let Some(token) = cookie(&headers, TOKEN) else {
+        return Ok(Redirect::to("/login").into_response());
+    };
+    let Some(access) = app.auth.access(token).map_err(invalid)? else {
+        return Ok(Redirect::to("/login").into_response());
+    };
+    let binding = match app.module.business_session(&access.cid, &access.digest).await {
+        Err((StatusCode::UNAUTHORIZED, _)) => {
+            app.auth.logout(token).map_err(invalid)?;
+            return Ok(Redirect::to("/login").into_response());
+        }
+        result => result?,
+    };
+    let entry = app.module.business_entry().ok_or_else(|| fail(StatusCode::NOT_FOUND, "业务页面不存在"))?;
+    let nonce = Uuid::new_v4().simple();
+    // 原生页面有整页跳转和 SPA 导航两种退出方式，统一由外层结束宿主会话。
+    let script = r#"
+      const frame = document.querySelector('iframe');
+      const loginPaths = new Set(['/login', '/kamra/login', '/ury/login', '/pos/login']);
+      let leaving = false;
+      async function leave() {
+        try {
+          const response = await fetch('/api/onapp/host/logout', {
+            method: 'POST', redirect: 'error', headers: {'x-onapp-workbench': frame.dataset.workbench},
+          });
+          if ([204, 401, 409].includes(response.status)) {
+            location.replace('/login');
+            return;
+          }
+        } catch {}
+        setTimeout(leave, 2000);
+      }
+      function returnToLogin() {
+        if (leaving) return;
+        try {
+          if (frame.contentWindow.location.origin !== location.origin ||
+              !loginPaths.has(frame.contentWindow.location.pathname)) return;
+        } catch {
+          return;
+        }
+        leaving = true;
+        clearInterval(watchFrame);
+        leave();
+      }
+      const watchFrame = setInterval(returnToLogin, 500);
+      frame.addEventListener('load', returnToLogin);
+      returnToLogin();
+    "#;
+    let page = format!(r#"<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>工作台</title><style>html,body,iframe{{width:100%;height:100%;margin:0;border:0;display:block}}</style><iframe title="工作台" src="{entry}" data-workbench="{binding}"></iframe><script nonce="{nonce}">{script}</script></html>"#);
+    let policy = format!("default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{nonce}'; connect-src 'self'; frame-src 'self'; frame-ancestors 'self'");
+    Ok(([
+        (header::CACHE_CONTROL, header::HeaderValue::from_static("no-store")),
+        (header::CONTENT_SECURITY_POLICY, policy.parse().map_err(|_| invalid("工作台安全策略无效".into()))?),
+    ], Html(page)).into_response())
 }
 
 async fn citizenpay_manifest(State(app): State<App>, request: Request) -> Http<Response> {
@@ -387,6 +443,19 @@ async fn boot(State(app): State<App>, headers: HeaderMap) -> Http<Json<serde_jso
 
 async fn logout(State(app): State<App>, headers: HeaderMap) -> Http<Response> {
     same_origin(&app, &headers)?;
+    if app.module.business_entry().is_some() {
+        let binding = headers.get("x-onapp-workbench").and_then(|value| value.to_str().ok())
+            .and_then(|value| Uuid::parse_str(value).ok()).ok_or_else(|| invalid("工作台会话标记无效".into()))?;
+        let token = cookie(&headers, TOKEN).ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "业务会话已结束"))?;
+        let access = app.auth.access(token).map_err(|_| fail(StatusCode::SERVICE_UNAVAILABLE, "业务会话暂不可用"))?
+            .ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "业务会话已结束"))?;
+        if app.module.business_session(&access.cid, &access.digest).await? != binding {
+            return Err(fail(StatusCode::CONFLICT, "工作台会话已变化"));
+        }
+        app.auth.logout(token).map_err(|_| fail(StatusCode::SERVICE_UNAVAILABLE, "暂时无法结束业务会话"))?;
+        app.module.logout(&access.digest).await;
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
     end_session(&app, &headers).await
 }
 
@@ -609,11 +678,16 @@ async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
     if cookie(request.headers(), tuyuwork::WEB_COOKIE).is_some() {
         return tuyuwork::web_page(&app, request).await;
     }
+    let business = app.module.business_entry().is_some();
     if *request.method() == Method::POST && app.module.upstream_logout(request.uri().path()) {
+        if business {
+            // 原生前端收到 JSON 后自行切到登录路由，外层才携带工作台绑定结束会话。
+            return Ok(Json(json!({"message":"Logged Out"})).into_response());
+        }
         return logout(State(app), request.into_parts().0.headers).await;
     }
     if *request.method() == Method::GET
-        && app.module.upstream_path(path)
+        && (business || app.module.upstream_path(path))
         && app.module.upstream_logout(path)
     {
         let headers = request.headers();
@@ -625,6 +699,7 @@ async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
         if !same_site && !same_referrer {
             return Err(fail(StatusCode::FORBIDDEN, "请从应用管理页退出"));
         }
+        if business { return Ok(Redirect::to("/login").into_response()); }
         return end_session(&app, headers).await;
     }
     let Some(token) = cookie(request.headers(), TOKEN) else {
@@ -637,6 +712,7 @@ async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
         .then(|| token.to_owned());
     match app.module.admin(&access.cid, &access.digest, request).await {
         Err((StatusCode::UNAUTHORIZED, _)) if return_to_login.is_some() => {
+            if business { return Ok(Redirect::to("/login").into_response()); }
             app.module.logout(&access.digest).await;
             if let Some(token) = return_to_login {
                 app.auth.logout(&token).map_err(invalid)?;

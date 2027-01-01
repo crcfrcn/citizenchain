@@ -489,6 +489,7 @@ impl pallet::Config for Test {
     type RegistryAuthority = TestRegistryAuthority;
     type SiblingInstitutionQuery = ();
     type InstitutionCapabilityPolicy = TestInstitutionCapabilityPolicy;
+    type SeatPopulation = ();
     type MaxRoleEntries = ConstU32<10>;
     type MaxCidNumberLength = ConstU32<{ genesis::core_const::CID_NUMBER_MAX_BYTES }>;
     type MaxAccountNameLength = ConstU32<128>;

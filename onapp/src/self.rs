@@ -459,6 +459,11 @@ impl<P: Ports> SelfRegistration<'_, P> {
         if draft.administrators.len() < entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS {
             return Err(format!("请填写至少{}名系统管理员", entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS));
         }
+        // 所有登记签名请求共用草稿校验，超限草稿不能进入收签。
+        let maximum = entitybase::seats::SYSTEM_LIMIT;
+        if draft.administrators.len() > maximum as usize {
+            return Err(format!("系统管理员最多{maximum}名"));
+        }
         let kind = code::institution_code_from_str(&draft.institution)
             .filter(private_kind)
             .ok_or("请选择私权机构类型")?;

@@ -567,7 +567,7 @@ macro_rules! impl_account_operations {
                 let mut roster = Self::account_administrator_roster(&cid);
                 roster.sort_unstable_by(|a, b| a.0.cmp(&b.0));
                 let minimum = entitybase::roles::ACCOUNT_ADMINISTRATOR.seats.min as usize;
-                ensure!((minimum..=1989).contains(&roster.len()) && roster.windows(2).all(|pair| pair[0].0 != pair[1].0),
+                ensure!((minimum..=entitybase::seats::ACCOUNT_LIMIT as usize).contains(&roster.len()) && roster.windows(2).all(|pair| pair[0].0 != pair[1].0),
                     Error::<T>::InvalidAccountAdministratorRoster);
                 ensure!(roster.binary_search_by(|entry| entry.0.cmp(&person)).is_ok(), Error::<T>::PermissionDenied);
                 let roster_hash = sp_io::hashing::blake2_256(&roster.encode());

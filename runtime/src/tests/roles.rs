@@ -582,7 +582,7 @@ fn runtime_fixed_system_administrator_is_read_only_for_existing_registries() {
                 <Runtime as InstitutionApi<Block>>::system_administrator(cid.clone()).unwrap();
             assert_eq!(role.cid_number, cid);
             assert_eq!(role.role_code, b"SYSTEM_ADINISTRATOR");
-            assert_eq!(role.seats, crate::configs::MaxSnapshotVoters::get());
+            assert_eq!(role.seats, entitybase::seats::SYSTEM_LIMIT);
         }
         assert!(
             <Runtime as InstitutionApi<Block>>::system_administrator(b"unknown".to_vec()).is_none()

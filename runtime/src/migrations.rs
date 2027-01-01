@@ -2541,6 +2541,11 @@ impl StorageInstance for CandidateMigration {
 }
 pub(crate) type CandidatesInstalled = StorageValue<CandidateMigration, bool>;
 
+fn migrated_candidate_cids() -> impl Iterator<Item = &'static [u8]> {
+    WALLET_BINDINGS.iter().map(|item| item.cid)
+        .chain(core::iter::once(appointments::REMAINING[0]))
+}
+
 impl InstallCandidateIdentities {
     fn migrate() -> Result<(), sp_runtime::DispatchError> {
         use frame_support::ensure;
@@ -2732,11 +2737,7 @@ impl InstallCandidateIdentities {
         let local_code = area(b"001")?;
 
         with_storage_layer(|| {
-            let numbers = WALLET_BINDINGS
-                .iter()
-                .map(|item| item.cid)
-                .chain(core::iter::once(appointments::REMAINING[0]));
-            for (number, profile) in numbers.zip(PROFILES) {
+            for (number, profile) in migrated_candidate_cids().zip(PROFILES) {
                 let cid_number = identity::CidNumberBound::try_from(number.to_vec())
                     .map_err(|_| DispatchError::Other("竞选身份迁移 CID 无效"))?;
                 let account_id = crate::Identity::person_account(&cid_number)
@@ -2794,6 +2795,37 @@ impl OnRuntimeUpgrade for InstallCandidateIdentities {
             .reads_writes(24, 12)
             .saturating_add(Weight::from_parts(100_000_000, 64_000));
         db.reads_writes(5, 1)
+            .saturating_add(per_cid.saturating_mul((WALLET_BINDINGS.len() + 1) as u64))
+    }
+}
+
+/// 仅复核席位人口索引。旧身份和资格记录继续由原迁移及登记入口管理。
+pub struct ReviewMigratedSeatResidences;
+
+pub(crate) struct SeatResidenceMigration;
+impl StorageInstance for SeatResidenceMigration {
+    fn pallet_prefix() -> &'static str {
+        "RuntimeMigrations"
+    }
+    const STORAGE_PREFIX: &'static str = "SeatResidencesReviewed";
+}
+type SeatResidencesReviewed = StorageValue<SeatResidenceMigration, bool>;
+
+impl OnRuntimeUpgrade for ReviewMigratedSeatResidences {
+    fn on_runtime_upgrade() -> Weight {
+        let db = DbWeight::get();
+        if SeatResidencesReviewed::exists() || CandidatesInstalled::get() != Some(true) {
+            return db.reads(2);
+        }
+
+        for number in migrated_candidate_cids() {
+            let cid = identity::CidNumberBound::truncate_from(number.to_vec());
+            crate::Identity::review_migrated_seat_residence(&cid);
+        }
+        SeatResidencesReviewed::put(true);
+        let per_cid = db.reads_writes(5, 2)
+            .saturating_add(Weight::from_parts(30_000_000, 16_384));
+        db.reads_writes(2, 1)
             .saturating_add(per_cid.saturating_mul((WALLET_BINDINGS.len() + 1) as u64))
     }
 }

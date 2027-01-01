@@ -9,7 +9,7 @@ use sp_runtime::{
 use crate::{
     AccountPolicy, Config, Error, Event, NextOrgPayoutId, OrgPayoutActor, OrgPayoutByNumber,
     OrgPayoutCount, OrgPayoutOf, OrgPayoutReceipt, OrgPayoutReceipts, OrgPayoutRequest,
-    OrgPayoutRequests, Pallet, RecipientCid, RecipientSubject, MAX_ORG_PAYOUT_SIGNERS,
+    OrgPayoutRequests, Pallet, RecipientCid, RecipientSubject,
 };
 
 fn validate<T: Config>(cid: crate::RecipientCid, payout: &OrgPayoutOf<T>) -> DispatchResult {
@@ -46,7 +46,7 @@ impl<T: Config> Pallet<T> {
         let mut roster = T::AccountPolicy::account_administrator_roster(institution);
         let minimum = entitybase::roles::ACCOUNT_ADMINISTRATOR.seats.min as usize;
         ensure!(
-            (minimum..=MAX_ORG_PAYOUT_SIGNERS as usize).contains(&roster.len()),
+            (minimum..=entitybase::seats::ACCOUNT_LIMIT as usize).contains(&roster.len()),
             Error::<T>::InvalidAdministratorRoster
         );
         roster.sort_unstable_by(|a, b| a.0.cmp(&b.0));

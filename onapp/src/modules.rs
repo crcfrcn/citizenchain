@@ -4,6 +4,7 @@ use crate::web::{Http, fail};
 use axum::{extract::Request, http::StatusCode, response::Response};
 use reqwest::Url;
 use serde_json::Value;
+use uuid::Uuid;
 use std::{
     future::Future,
     io::Read,
@@ -147,6 +148,12 @@ pub(crate) trait Backend: Send + Sync {
         false
     }
     fn workbench(&self) -> &'static str;
+    fn business_entry(&self) -> Option<&'static str> {
+        None
+    }
+    fn business_session<'a>(&'a self, _cid: &'a str, _key: &'a str) -> Operation<'a, Uuid> {
+        Box::pin(async { Err(fail(StatusCode::UNAUTHORIZED, "业务会话已结束")) })
+    }
     fn application_api(&self, _request: Request) -> Operation<'_, Response> {
         Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "应用接口不存在")) })
     }
@@ -176,6 +183,7 @@ pub(crate) trait Backend: Send + Sync {
 }
 
 pub(crate) const WORKSPACE: &str = "/workbench";
+pub(crate) const BUSINESS: &str = "/onapp";
 
 
 pub(crate) fn supports(id: &str) -> bool {
@@ -203,6 +211,10 @@ fn backend_factory(id: &str) -> Option<BackendFactory> {
         onapp_private::ID => Some(|config, store| Workspace::new(config, store, nodeon::ApplicationAudience::Private)),
         #[cfg(feature = "personal")]
         crate::personal::ID => Some(|config, store| Workspace::new(config, store, nodeon::ApplicationAudience::Personal)),
+        #[cfg(feature = "tuyufood")]
+        tuyufood::host::ID => Some(frappe_site::food),
+        #[cfg(feature = "tuyuhotel")]
+        tuyuhotel::host::ID => Some(frappe_site::hotel),
         _ => None,
     }
 }
@@ -210,6 +222,571 @@ fn backend_factory(id: &str) -> Option<BackendFactory> {
 pub(crate) fn backend(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
     let create = backend_factory(&config.module.id).ok_or("该应用没有安装可启动的宿主")?;
     create(config, store)
+}
+
+#[cfg(any(feature = "tuyufood", feature = "tuyuhotel"))]
+mod frappe_site {
+    use super::*;
+    use axum::{body::{Body, to_bytes}, http::{HeaderMap, header}, response::IntoResponse};
+    use onpsql::institution::{Application, institution_cid};
+    use std::{collections::{BTreeMap, BTreeSet}, process::Stdio, time::{Duration, Instant}};
+    use tokio::{
+        io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
+        process::{Child, ChildStdout, Command},
+        sync::Mutex,
+    };
+
+    type Tenant = Arc<Mutex<Option<Site>>>;
+
+    struct Profile {
+        application: Application,
+        origin: &'static str,
+        entry: &'static str,
+        assets: &'static str,
+        bundle: &'static str,
+        pages: &'static [&'static str],
+        files: &'static [&'static str],
+        labels: fn() -> Value,
+    }
+
+    struct FrappeSite {
+        profile: Profile,
+        runtime: PathBuf,
+        data: PathBuf,
+        certificate: PathBuf,
+        key: PathBuf,
+        origin: Url,
+        store: onpsql::Store,
+        sites: Mutex<BTreeMap<String, Tenant>>,
+        sessions: Mutex<BTreeMap<String, Session>>,
+    }
+
+    #[derive(Clone)]
+    struct Session {
+        cid: String,
+        sid: String,
+        binding: Uuid,
+        until: Instant,
+    }
+
+    struct Site {
+        process: Child,
+        output: BufReader<ChildStdout>,
+        origin: Url,
+        client: reqwest::Client,
+    }
+
+    impl Site {
+        async fn session_request(&mut self, request: Value) -> Http<Value> {
+            let mut input = serde_json::to_vec(&request).map_err(|_| unavailable())?;
+            input.push(b'\n');
+            let mut line = String::new();
+            let exchange = tokio::time::timeout(Duration::from_secs(15), async {
+                self.process.stdin.as_mut().ok_or_else(unavailable)?
+                    .write_all(&input).await.map_err(|_| unavailable())?;
+                self.output.read_line(&mut line).await.map_err(|_| unavailable())?;
+                serde_json::from_str(&line).map_err(|_| unavailable())
+            }).await.unwrap_or_else(|_| Err(unavailable()));
+            if exchange.is_err() {
+                // 超时后的回执不能被下一个请求消费，关闭管道让站点收尾退出。
+                drop(self.process.stdin.take());
+            }
+            exchange
+        }
+
+    }
+
+    #[cfg(feature = "tuyufood")]
+    pub(super) fn food(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
+        use tuyufood::host;
+        open(config, store, Profile {
+            application: Application::Food,
+            origin: host::ORIGIN,
+            entry: host::ENTRY,
+            assets: "/assets/ury/",
+            bundle: "/assets/ury/ury/",
+            pages: &["ury", "pos", "desk", "app"],
+            files: &["bench/apps/ury/ury/www/ury.html", "bench/apps/ury/ury/www/pos.html"],
+            labels: host::labels,
+        })
+    }
+
+    #[cfg(feature = "tuyuhotel")]
+    pub(super) fn hotel(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
+        use tuyuhotel::host;
+        open(config, store, Profile {
+            application: Application::Hotel,
+            origin: host::ORIGIN,
+            entry: host::ENTRY,
+            assets: "/assets/kamra/frontend/",
+            bundle: "/assets/kamra/frontend/",
+            pages: &["kamra"],
+            files: &["bench/apps/kamra/kamra/www/kamra.py", "bench/sites/assets/kamra/frontend/index.html"],
+            labels: host::labels,
+        })
+    }
+
+    fn open(config: &Config, store: &onpsql::Store, profile: Profile) -> Result<Arc<dyn Backend>, String> {
+        if config.module.url != profile.origin || config.module.id != profile.application.module() {
+            return Err("模块域名与业务合同不符".into());
+        }
+        let resources = config.assets.parent().ok_or("业务资源路径无效")?;
+        Ok(Arc::new(FrappeSite {
+            profile,
+            runtime: resources.join("modules").join(&config.module.id).join("runtime"),
+            data: config.data.clone(),
+            certificate: config.certificate.clone(),
+            key: config.key.clone(),
+            origin: config.origin.clone(),
+            store: store.clone(),
+            sites: Mutex::default(),
+            sessions: Mutex::default(),
+        }))
+    }
+
+    fn unavailable() -> crate::web::HttpError {
+        fail(StatusCode::SERVICE_UNAVAILABLE, "业务站点暂未就绪")
+    }
+
+    fn secret(directory: &private::Directory, data: &Path, name: &str) -> Result<String, String> {
+        if let Some(mut file) = directory.open_file(name)? {
+            let mut value = String::new();
+            file.read_to_string(&mut value).map_err(|_| "读取站点凭据失败")?;
+            return if value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                Ok(value)
+            } else {
+                Err("站点凭据格式无效".into())
+            };
+        }
+        let value = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        private::write_secret_bytes_atomic(&data.join(name), value.as_bytes())?;
+        Ok(value)
+    }
+
+    fn runtime_command(runtime: &Path, mode: &str) -> Http<Command> {
+        let pg = std::env::var_os("ONAPP_PG_BIN").ok_or_else(unavailable)?;
+        let paths = std::env::join_paths([PathBuf::from(pg), PathBuf::from("/usr/bin"), PathBuf::from("/bin")])
+            .map_err(|_| unavailable())?;
+        let mut command = Command::new(runtime.join("python/bin/python3"));
+        command.arg("-IB").arg(runtime.join("runtime.py")).arg(mode)
+            .env("PATH", paths).env("PYTHONHOME", runtime.join("python"))
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        Ok(command)
+    }
+
+    async fn revoke_from_disk(runtime: &Path, data: &Path, module: &str, site: &str, session: &Session) -> Http<()> {
+        tokio::time::timeout(Duration::from_secs(15), async {
+            let mut process = runtime_command(runtime, "revoke")?.kill_on_drop(true)
+                .spawn().map_err(|_| unavailable())?;
+            let mut input = serde_json::to_vec(&serde_json::json!({
+                "module":module, "site":site, "data":data.join(&session.cid), "sid":session.sid,
+            })).map_err(|_| unavailable())?;
+            input.push(b'\n');
+            process.stdin.take().ok_or_else(unavailable)?.write_all(&input).await.map_err(|_| unavailable())?;
+            let result = process.wait_with_output().await.map_err(|_| unavailable())?;
+            if !result.status.success() { return Err(unavailable()); }
+            let reply: Value = serde_json::from_slice(&result.stdout).map_err(|_| unavailable())?;
+            if reply["closed"].as_bool() != Some(true) { return Err(unavailable()); }
+            Ok(())
+        }).await.map_err(|_| unavailable())?
+    }
+
+    impl FrappeSite {
+        async fn start(&self, cid: &str) -> Http<Site> {
+            let cid = institution_cid(cid).map_err(|_| unavailable())?;
+            let company = nodeon::chain_runtime::institution_lookup(&cid).await
+                .map_err(|_| unavailable())?.ok_or_else(unavailable)?;
+            let company = String::from_utf8(company.full_name_zh).map_err(|_| unavailable())?;
+            if company.trim().is_empty() {
+                return Err(fail(StatusCode::CONFLICT, "缺少已核实的机构名称"));
+            }
+            let data = self.data.join(&cid);
+            let directory = private::Directory::open(&data, true).map_err(|_| unavailable())?;
+            let password = secret(&directory, &data, "administrator").map_err(|_| unavailable())?;
+            let database_password = secret(&directory, &data, "database").map_err(|_| unavailable())?;
+            let store = self.store.clone();
+            let application = self.profile.application;
+            let role_password = database_password.clone();
+            let database = tokio::task::spawn_blocking(move || {
+                store.application_database(application, &cid, &role_password)
+            }).await.map_err(|_| unavailable())?.map_err(|_| unavailable())?;
+            let name = self.origin.host_str().ok_or_else(unavailable)?;
+            // 站点应用清单由锁定构建产物交付，数据库归属由机构库接口核对。
+            let config = serde_json::json!({
+                "module": application.module(), "site": name, "origin": self.origin.origin().ascii_serialization(),
+                "database": database.name, "db_user": database.role, "db_host": database.host,
+                "db_port": database.port, "schema": database.schema, "db_password": database_password,
+                "admin_password": password, "country": "China", "company": company, "company_abbr": "URY",
+                "certificate": self.certificate, "key": self.key, "data": data,
+            });
+            let mut process = runtime_command(&self.runtime, "serve")?.spawn().map_err(|_| unavailable())?;
+            let mut input = serde_json::to_vec(&config).map_err(|_| unavailable())?;
+            input.push(b'\n');
+            process.stdin.as_mut().ok_or_else(unavailable)?.write_all(&input).await.map_err(|_| unavailable())?;
+            let mut line = String::new();
+            let mut output = BufReader::new(process.stdout.take().ok_or_else(unavailable)?);
+            tokio::time::timeout(Duration::from_secs(480), output.read_line(&mut line)).await
+                .map_err(|_| unavailable())?.map_err(|_| unavailable())?;
+            let port = serde_json::from_str::<Value>(&line).ok().and_then(|ready| ready["port"].as_u64())
+                .and_then(|port| u16::try_from(port).ok()).filter(|port| *port >= 1024)
+                .ok_or_else(unavailable)?;
+            let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port));
+            let certificate = std::fs::read(&self.certificate).map_err(|_| unavailable())?;
+            let client = reqwest::Client::builder().no_proxy()
+                .redirect(reqwest::redirect::Policy::none())
+                .timeout(Duration::from_secs(30)).connect_timeout(Duration::from_secs(3))
+                .add_root_certificate(reqwest::Certificate::from_pem(&certificate).map_err(|_| unavailable())?)
+                .resolve(name, address).build().map_err(|_| unavailable())?;
+            let mut origin = self.origin.clone();
+            origin.set_port(Some(port)).map_err(|_| unavailable())?;
+            let probe = origin.join("/api/method/ping").map_err(|_| unavailable())?;
+            tokio::time::timeout(Duration::from_secs(25), async {
+                loop {
+                    if process.try_wait().map_err(|_| unavailable())?.is_some() {
+                        return Err(unavailable());
+                    }
+                    if client.get(probe.clone()).send().await.is_ok_and(|reply| reply.status().is_success()) {
+                        return Ok(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            }).await.map_err(|_| unavailable())??;
+            Ok(Site { process, output, origin, client })
+        }
+
+        async fn sign_in_site(&self, cid: &str, person: &str, key: &str) -> Http<()> {
+            let tenant = self.sites.lock().await.entry(cid.to_owned()).or_default().clone();
+            let mut site = tenant.lock().await;
+            if site.as_mut().is_none_or(|site| site.process.stdin.is_none() || !matches!(site.process.try_wait(), Ok(None))) {
+                *site = Some(self.start(cid).await?);
+            }
+            let site = site.as_mut().ok_or_else(unavailable)?;
+            let identity = site.session_request(serde_json::json!({"person":person})).await?;
+            let sid = identity.get("sid").and_then(Value::as_str)
+                .filter(|sid| (16..=128).contains(&sid.len()) && sid.bytes().all(|byte| byte.is_ascii_alphanumeric()))
+                .ok_or_else(unavailable)?;
+            let session = Session {cid: cid.to_owned(), sid: sid.to_owned(), binding: Uuid::new_v4(),
+                until: Instant::now() + Duration::from_secs(900)};
+            let user = identity.get("user").and_then(Value::as_str).unwrap_or_default();
+            let workbench = tokio::time::timeout(Duration::from_secs(15), self.verify_workbench(site, user, &format!("sid={sid}")))
+                .await.unwrap_or_else(|_| Err(unavailable()));
+            if let Err(error) = workbench {
+                self.retry_revocation(session);
+                return Err(error);
+            }
+            let mut sessions = self.sessions.lock().await;
+            sessions.retain(|_, session| session.until > Instant::now());
+            sessions.insert(key.to_owned(), session);
+            Ok(())
+        }
+
+        async fn business_data(&self, site: &Site, cookie: &str, method: &str,
+            csrf: Option<&str>, params: Value) -> Http<Value>
+        {
+            let mut url = site.origin.join(&format!("/api/method/{method}")).map_err(|_| unavailable())?;
+            let request = if let Some(csrf) = csrf {
+                site.client.post(url)
+                    .header(header::ORIGIN, self.origin.origin().ascii_serialization())
+                    .header("x-frappe-csrf-token", csrf)
+                    .json(&params)
+            } else {
+                if let Some(params) = params.as_object() {
+                    url.query_pairs_mut().extend_pairs(params.iter().filter_map(|(name, value)| {
+                        Some((name.as_str(), value.as_str()?))
+                    }));
+                }
+                site.client.get(url)
+            };
+            let response = request.header(header::COOKIE, cookie).send().await.map_err(|_| unavailable())?;
+            if !response.status().is_success() { return Err(unavailable()); }
+            let data: Value = response.json().await.map_err(|_| unavailable())?;
+            if data.get("exc").is_some() || data.get("exc_type").is_some() { return Err(unavailable()); }
+            data.get("message").cloned().ok_or_else(unavailable)
+        }
+
+        async fn first_screen(&self, site: &Site, user: &str, cookie: &str, csrf: &str, html: &str) -> Http<()> {
+            if user.is_empty() { return Err(unavailable()); }
+            if matches!(self.profile.application, Application::Hotel) {
+                let (identity, properties) = tokio::try_join!(
+                    self.business_data(site, cookie, "kamra.api.whoami", Some(csrf), serde_json::json!({})),
+                    self.business_data(site, cookie, "kamra.api.my_properties", Some(csrf), serde_json::json!({})),
+                )?;
+                if identity["user"].as_str() != Some(user)
+                    || !identity["roles"].as_array().is_some_and(|roles| roles.iter().any(|role| role == "Hotel Admin"))
+                {
+                    return Err(unavailable());
+                }
+                let property = properties.as_array().and_then(|items| items.first())
+                    .and_then(|item| item["name"].as_str()).filter(|name| !name.is_empty()).ok_or_else(unavailable)?;
+                let query = serde_json::json!({"property":property});
+                let (modules, snapshot, dashboard) = tokio::try_join!(
+                    self.business_data(site, cookie, "kamra.api.enabled_modules", Some(csrf), query.clone()),
+                    self.business_data(site, cookie, "kamra.api.front_desk_snapshot", Some(csrf), query.clone()),
+                    self.business_data(site, cookie, "kamra.dashboards.property_dashboard", Some(csrf), query),
+                )?;
+                if !modules.as_array().is_some_and(|modules| modules.iter().any(|module| module == "front-desk"))
+                    || !snapshot["rooms"].is_array() || dashboard["property"].as_str() != Some(property)
+                {
+                    return Err(unavailable());
+                }
+            } else {
+                // URY 的页面守卫读取原生启动角色和安装向导状态。
+                let (_, boot) = html.split_once("frappe.boot = JSON.parse(").ok_or_else(unavailable)?;
+                let boot = serde_json::Deserializer::from_str(boot).into_iter::<String>().next()
+                    .ok_or_else(unavailable)?.map_err(|_| unavailable())?;
+                let boot: Value = serde_json::from_str(&boot).map_err(|_| unavailable())?;
+                let roles = boot["user"]["roles"].as_array().or_else(|| boot["user_roles"].as_array());
+                if !roles.is_some_and(|roles| roles.iter().any(|role| role == "URY Manager")) {
+                    return Err(unavailable());
+                }
+                let (identity, branches, wizard) = tokio::try_join!(
+                    self.business_data(site, cookie, "frappe.auth.get_logged_user", None, Value::Null),
+                    self.business_data(site, cookie, "ury.ury.api.minimal.business_setup.get_branches", Some(csrf), serde_json::json!({})),
+                    self.business_data(site, cookie, "ury.ury.api.minimal.setup_organization.get_wizard_status", Some(csrf), serde_json::json!({})),
+                )?;
+                if identity.as_str() != Some(user) || wizard["step1_complete"].as_bool() != Some(true)
+                    || wizard["step2_complete"].as_bool() != Some(true)
+                {
+                    return Err(unavailable());
+                }
+                let branch = branches.as_array().and_then(|items| items.first())
+                    .and_then(|item| item["id"].as_str()).filter(|name| !name.is_empty()).ok_or_else(unavailable)?;
+                let query = serde_json::json!({"branch":branch});
+                let recent = serde_json::json!({"branch":branch,"limit":10});
+                let (summary, charts, transactions) = tokio::try_join!(
+                    self.business_data(site, cookie, "ury.ury.api.dashboard.get_dashboard_summary", None, query.clone()),
+                    self.business_data(site, cookie, "ury.ury.api.dashboard.get_dashboard_charts", Some(csrf), query),
+                    self.business_data(site, cookie, "ury.ury.api.dashboard.get_recent_transactions", Some(csrf), recent),
+                )?;
+                if !summary["today_orders"].is_number() || !charts["sales_trend"].is_array() || !transactions.is_array() {
+                    return Err(unavailable());
+                }
+            }
+            Ok(())
+        }
+
+        fn asset_path(&self, reference: &str, parent: Option<&str>) -> Option<String> {
+            let path = if reference.starts_with(self.profile.assets) {
+                reference.to_owned()
+            } else if let Some(relative) = reference.strip_prefix("./") {
+                format!("{}/{}", parent?.rsplit_once('/')?.0, relative)
+            } else if reference.starts_with("assets/") {
+                format!("{}{reference}", self.profile.bundle)
+            } else {
+                return None;
+            };
+            if !path.starts_with(self.profile.assets) || path[1..].split('/').any(|part| {
+                part.is_empty() || matches!(part, "." | "..")
+                    || !part.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".-_".contains(&byte))
+            }) {
+                return None;
+            }
+            let (_, extension) = path.rsplit_once('.')?;
+            matches!(extension, "js" | "css" | "woff" | "woff2" | "ttf" | "svg" | "png" | "ico" |
+                "jpg" | "jpeg" | "webp" | "gif" | "wasm").then_some(path)
+        }
+
+        async fn check_asset(site: &Site, cookie: &str, path: &str) -> Http<()> {
+            let url = site.origin.join(path).map_err(|_| unavailable())?;
+            let response = site.client.head(url).header(header::COOKIE, cookie).send().await.map_err(|_| unavailable())?;
+            let content = response.headers().get(header::CONTENT_TYPE).and_then(|value| value.to_str().ok()).unwrap_or_default();
+            if !response.status().is_success() || response.headers().get(header::CONTENT_LENGTH).is_none_or(|value| value == "0")
+                || (path.ends_with(".js") && !content.contains("javascript"))
+                || (path.ends_with(".css") && !content.starts_with("text/css"))
+            {
+                return Err(unavailable());
+            }
+            Ok(())
+        }
+
+        async fn first_screen_assets(&self, site: &Site, cookie: &str, html: &str) -> Http<()> {
+            let mut direct = BTreeSet::new();
+            for tag in html.split('<').filter_map(|part| part.split_once('>').map(|(tag, _)| tag)) {
+                let attr = if tag.starts_with("script ") { " src=" }
+                    else if tag.starts_with("link ") { " href=" } else { continue };
+                let Some((_, value)) = tag.split_once(attr) else { continue };
+                let Some(quote @ ('"' | '\'')) = value.chars().next() else { continue };
+                let Some((reference, _)) = value[1..].split_once(quote) else { continue };
+                if let Some(path) = self.asset_path(reference, None) {
+                    direct.insert(path);
+                }
+            }
+            if ![".js", ".css"].into_iter().all(|suffix| direct.iter().any(|path| path.ends_with(suffix))) {
+                return Err(unavailable());
+            }
+
+            // 站点的 /assets 指向随包文件。沿 Vite 的引用检查延迟加载模块和样式资源。
+            let mut pending: Vec<_> = direct.iter().cloned().collect();
+            let mut checked = BTreeSet::new();
+            let mut hotel_today = false;
+            while let Some(path) = pending.pop() {
+                if !checked.insert(path.clone()) { continue; }
+                let file = self.runtime.join("bench/sites").join(path.trim_start_matches('/'));
+                let metadata = tokio::fs::metadata(&file).await.map_err(|_| unavailable())?;
+                if !metadata.is_file() || metadata.len() == 0 { return Err(unavailable()); }
+                let today = path.rsplit('/').next().is_some_and(|name| name.starts_with("Today-") && name.ends_with(".js"));
+                if direct.contains(&path) || today { Self::check_asset(site, cookie, &path).await?; }
+                hotel_today |= today;
+                if path.ends_with(".js") || path.ends_with(".css") {
+                    let source = tokio::fs::read_to_string(file).await.map_err(|_| unavailable())?;
+                    pending.extend(source.split(|character: char| {
+                        character.is_ascii_whitespace() || ['"', '\'', '(', ')', '`'].contains(&character)
+                    }).filter_map(|reference| self.asset_path(reference, Some(&path))));
+                }
+            }
+            if matches!(self.profile.application, Application::Hotel) && !hotel_today { return Err(unavailable()); }
+            Ok(())
+        }
+
+        async fn verify_workbench(&self, site: &Site, user: &str, cookie: &str) -> Http<()> {
+            let url = site.origin.join(self.profile.entry).map_err(|_| unavailable())?;
+            let page = site.client.get(url).header(header::COOKIE, cookie).send().await.map_err(|_| unavailable())?;
+            if !page.status().is_success()
+                || !page.headers().get(header::CONTENT_TYPE).is_some_and(|value| value.as_bytes().starts_with(b"text/html"))
+                || page.headers().get("x-frame-options").is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"deny"))
+            {
+                return Err(unavailable());
+            }
+            let body = page.bytes().await.map_err(|_| unavailable())?;
+            let html = std::str::from_utf8(&body).map_err(|_| unavailable())?;
+            let csrf = html.split_once("window.csrf_token = \"").and_then(|(_, rest)| rest.split('"').next())
+                .filter(|value| !value.is_empty() && *value != "None"
+                    && value.bytes().all(|byte| byte.is_ascii_alphanumeric())).ok_or_else(unavailable)?;
+            tokio::try_join!(
+                self.first_screen(site, user, cookie, csrf, html),
+                self.first_screen_assets(site, cookie, html),
+            )?;
+            Ok(())
+        }
+
+        async fn session(&self, cid: &str, key: &str) -> Http<Session> {
+            self.sessions.lock().await.get(key)
+                .filter(|session| session.cid == cid && session.until > Instant::now())
+                .cloned().ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "业务会话已结束"))
+        }
+
+        fn retry_revocation(&self, session: Session) {
+            let runtime = self.runtime.clone();
+            let data = self.data.clone();
+            let module = self.profile.application.module();
+            let site = self.origin.host_str().unwrap_or_default().to_owned();
+            tokio::spawn(async move {
+                while Instant::now() < session.until {
+                    if revoke_from_disk(&runtime, &data, module, &site, &session).await.is_ok() { return; }
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+                eprintln!("原生业务注销在会话到期前未确认：{module}");
+            });
+        }
+
+        async fn forward(&self, cid: &str, key: &str, request: Request) -> Http<Response> {
+            if !self.upstream_path(request.uri().path()) {
+                return Err(fail(StatusCode::NOT_FOUND, "业务接口不存在"));
+            }
+            let sid = format!("sid={}", self.session(cid, key).await?.sid);
+            let tenant = self.sites.lock().await.get(cid).cloned().ok_or_else(unavailable)?;
+            let (client, mut url) = {
+                let site = tenant.lock().await;
+                let site = site.as_ref().ok_or_else(unavailable)?;
+                (site.client.clone(), site.origin.clone())
+            };
+            let (parts, body) = request.into_parts();
+            url.set_path(parts.uri.path());
+            if url.path() != parts.uri.path() {
+                return Err(fail(StatusCode::BAD_REQUEST, "业务请求路径无效"));
+            }
+            url.set_query(parts.uri.query());
+            let mut headers = HeaderMap::new();
+            for name in ["accept", "accept-language", "content-type", "x-frappe-csrf-token", "if-none-match", "if-modified-since"] {
+                if let Some(value) = parts.headers.get(name) {
+                    headers.insert(name, value.clone());
+                }
+            }
+            let body = to_bytes(body, 16 * 1024 * 1024).await
+                .map_err(|_| fail(StatusCode::PAYLOAD_TOO_LARGE, "业务请求过大"))?;
+            let upstream = client.request(parts.method, url.clone()).headers(headers)
+                .header(header::ORIGIN, self.origin.origin().ascii_serialization())
+                .header(header::COOKIE, sid).body(body).send().await.map_err(|_| unavailable())?;
+            let status = upstream.status();
+            let mut headers = HeaderMap::new();
+            for name in ["content-type", "content-disposition", "cache-control", "etag", "last-modified", "content-security-policy", "x-frame-options"] {
+                if let Some(value) = upstream.headers().get(name) {
+                    headers.insert(name, value.clone());
+                }
+            }
+            if let Some(location) = upstream.headers().get(header::LOCATION).and_then(|value| value.to_str().ok()) {
+                let target = url.join(location).map_err(|_| unavailable())?;
+                if target.origin() != url.origin() && target.origin() != self.origin.origin() {
+                    return Err(fail(StatusCode::BAD_GATEWAY, "业务跳转地址无效"));
+                }
+                if target.path() == "/login"
+                    || matches!(self.profile.application, Application::Hotel) && target.path() == "/kamra/login"
+                {
+                    return Err(fail(StatusCode::UNAUTHORIZED, "业务会话已结束"));
+                }
+                let mut relative = target.path().to_owned();
+                if let Some(query) = target.query() {
+                    relative.push('?');
+                    relative.push_str(query);
+                }
+                if let Some(fragment) = target.fragment() {
+                    relative.push('#');
+                    relative.push_str(fragment);
+                }
+                headers.insert(header::LOCATION, relative.parse().map_err(|_| unavailable())?);
+            }
+            let body = upstream.bytes().await.map_err(|_| unavailable())?;
+            Ok((status, headers, Body::from(body)).into_response())
+        }
+    }
+
+    impl Backend for FrappeSite {
+        fn verify(&self) -> Result<(), String> {
+            for path in ["python/bin/python3", "runtime.py", "bench/sites/apps.txt", "bench/sites/assets/assets.json"]
+                .into_iter().chain(self.profile.files.iter().copied())
+            {
+                if !self.runtime.join(path).is_file() {
+                    return Err(format!("业务安装资源缺失：{path}"));
+                }
+            }
+            Ok(())
+        }
+        fn workbench(&self) -> &'static str { BUSINESS }
+        fn business_entry(&self) -> Option<&'static str> { Some(self.profile.entry) }
+        fn business_session<'a>(&'a self, cid: &'a str, key: &'a str) -> Operation<'a, Uuid> {
+            Box::pin(async move { self.session(cid, key).await.map(|session| session.binding) })
+        }
+        fn upstream_path(&self, path: &str) -> bool {
+            if matches!(path, "/api/method/login" | "/api/v1/method/login" | "/api/v2/method/login")
+                || path.contains("kamra.tuyu_admin_bridge")
+            {
+                return false;
+            }
+            path.split('/').nth(1).is_some_and(|part|
+                self.profile.pages.contains(&part) || matches!(part, "assets" | "api" | "files" | "private"))
+        }
+        fn upstream_logout(&self, path: &str) -> bool {
+            matches!(path, "/api/method/logout" | "/logout")
+        }
+        fn tuyuwork_labels(&self) -> Value { (self.profile.labels)() }
+        fn valid_employee(&self, _name: &str) -> bool { false }
+        fn sign_in<'a>(&'a self, cid: &'a str, person: &'a str, key: &'a str) -> Operation<'a, ()> {
+            Box::pin(self.sign_in_site(cid, person, key))
+        }
+        fn admin<'a>(&'a self, cid: &'a str, key: &'a str, request: Request) -> Operation<'a, Response> {
+            Box::pin(self.forward(cid, key, request))
+        }
+        fn public(&self, _origin: Url, _request: Request) -> Operation<'_, Response> {
+            Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "业务域名不匹配")) })
+        }
+        fn logout<'a>(&'a self, key: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+            Box::pin(async move {
+                if let Some(session) = self.sessions.lock().await.remove(key) {
+                    self.retry_revocation(session);
+                }
+            })
+        }
+    }
 }
 
 #[cfg(any(feature = "private", feature = "personal"))]

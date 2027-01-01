@@ -168,6 +168,7 @@ pub struct ApplicationDatabase {
     pub port: u16,
     pub name: String,
     pub role: String,
+    pub schema: &'static str,
 }
 
 /// 按应用和创世链隔离登记与登录状态。机构业务库仍按已核实 CID 选择。
@@ -659,6 +660,11 @@ impl Store {
         }
         let name = application.database(cid)?;
         let role = application.role(cid)?;
+        let schema = match application {
+            Application::Food => "module_tuyufood",
+            Application::Hotel => "module_tuyuhotel",
+            _ => "public",
+        };
         let mut target = self.config.clone();
         target.dbname(&name);
         let host = match target.get_hosts() {
@@ -738,12 +744,25 @@ impl Store {
                 tx.batch_execute(&format!("ALTER ROLE {role} PASSWORD '{password}'"))
                     .map_err(|_| "应用凭据设置失败".to_owned())?;
             }
+            if schema != "public" {
+                tx.batch_execute(&format!(
+                    "CREATE SCHEMA IF NOT EXISTS {schema} AUTHORIZATION {role};
+                     REVOKE ALL ON SCHEMA {schema} FROM PUBLIC"
+                )).map_err(|_| "无法准备途遇业务结构".to_owned())?;
+                let owner: String = tx.query_one(
+                    "SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname=$1",
+                    &[&schema],
+                ).map_err(|_| "无法核对途遇业务结构".to_owned())?.get(0);
+                if owner != role {
+                    return Err("途遇业务结构归属不符".into());
+                }
+            }
             tx.batch_execute(&format!(r#"
                 REVOKE ALL ON DATABASE "{name}" FROM PUBLIC;
                 GRANT CONNECT, TEMPORARY ON DATABASE "{name}" TO {role};
                 REVOKE ALL ON SCHEMA public FROM PUBLIC;
-                GRANT USAGE, CREATE ON SCHEMA public TO {role};
-                ALTER ROLE {role} IN DATABASE "{name}" SET search_path TO public, pg_catalog"#))
+                GRANT USAGE, CREATE ON SCHEMA {schema} TO {role};
+                ALTER ROLE {role} IN DATABASE "{name}" SET search_path TO {schema}, pg_catalog"#))
                 .map_err(|_| "无法配置途遇数据库角色".to_owned())?;
             if secret.is_some() { TuyuWorkStore::initialize(&mut tx)?; }
             tx.commit().map_err(|_| "无法提交途遇数据库配置".to_owned())
@@ -753,6 +772,7 @@ impl Store {
             port,
             name,
             role,
+            schema,
         })
     }
 

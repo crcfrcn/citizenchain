@@ -21,6 +21,7 @@ pub mod institution_governance;
 pub mod institution_name;
 pub mod payment;
 pub mod roles;
+pub mod seats;
 pub use business_action::{
     fixed_institution_capability_allows, fixed_role_permission_specs, FixedRolePermissionSpec,
 };

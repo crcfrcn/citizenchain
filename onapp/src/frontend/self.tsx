@@ -523,7 +523,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
               </article>
             ))}
           </div>
-          <Button disabled={busy || pending || !!prepared} onClick={() => {
+          <Button disabled={busy || pending || !!prepared || admins.length >= 20} onClick={() => {
             invalidate();
             const id = nextAdmin.current++;
             setAdmins(previous => [...previous, { id, wallet: '' }]);

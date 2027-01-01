@@ -126,6 +126,10 @@ impl<T: Config> Pallet<T> {
             registration.administrators.len() >= entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS,
             Error::<T>::TooFewRegistrationAdministrators
         );
+        ensure!(
+            registration.administrators.len() <= entitybase::seats::SYSTEM_LIMIT as usize,
+            Error::<T>::FixedRoleSeatsMismatch
+        );
         let payload = approval_payload(&genesis, &cid, &who, &registration);
         let Registration {
             names,

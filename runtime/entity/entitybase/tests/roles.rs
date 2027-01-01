@@ -177,7 +177,7 @@ fn fixed_role_catalog_matches_existing_special_and_common_roles() {
         roles::ACCOUNT_ADMINISTRATOR.seats,
         SeatRange {
             min: 3,
-            max: None,
+            max: Some(99),
             allow_vacancy: false
         }
     );
@@ -189,7 +189,17 @@ fn fixed_role_catalog_matches_existing_special_and_common_roles() {
             allow_vacancy: false
         }
     );
-    assert_eq!(roles::capacity(&roles::SYSTEM_ADMINISTRATOR, 1989), 1989);
+    let system = roles::SYSTEM_ADMINISTRATOR.seats;
+    assert_eq!(system, SeatRange { min: 2, max: Some(20), allow_vacancy: false });
+    assert_eq!(system.min as usize, roles::MIN_CONFIGURATION_ADMINISTRATORS);
+    assert!(!roles::valid_assignment_count(system, 0));
+    assert!(!roles::valid_assignment_count(system, 1));
+    assert!(roles::valid_assignment_count(system, 2));
+    assert_eq!(roles::capacity(&roles::SYSTEM_ADMINISTRATOR, 1989), 20);
+    assert!(roles::valid_assignment_count(roles::SYSTEM_ADMINISTRATOR.seats,20));
+    assert!(!roles::valid_assignment_count(roles::SYSTEM_ADMINISTRATOR.seats,21));
+    assert!(roles::valid_assignment_count(roles::ACCOUNT_ADMINISTRATOR.seats,99));
+    assert!(!roles::valid_assignment_count(roles::ACCOUNT_ADMINISTRATOR.seats,100));
     assert_eq!(
         roles::PRESIDENT.seats,
         SeatRange {

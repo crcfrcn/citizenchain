@@ -321,6 +321,19 @@ pub fn fetch_roles_at(cid: &str, at: &str) -> Result<Option<InstitutionRolesStat
     )?;
     let apis = version["apis"].as_array().ok_or("链上 Runtime API 列表无效")?;
     let api = format!("0x{}", hex::encode(sp_crypto_hashing::blake2_64(b"InstitutionApi")));
+    let catalog_supported = apis.iter().any(|entry| entry[0].as_str()==Some(api.as_str())
+        && entry[1].as_u64().is_some_and(|version|version>=7));
+    let catalog = if catalog_supported {
+        let raw = nodeclient::signing::rpc_post("state_call",serde_json::json!([
+            "InstitutionApi_fixed_role_catalog",format!("0x{}",hex::encode(cid.as_bytes().encode())),at,
+        ]))?;
+        let rows: Option<Vec<(Vec<u8>,Vec<u8>,u32,u32)>> =
+            decode_exact(raw.as_str().ok_or("固定岗位目录格式无效")?,"固定岗位目录")?;
+        rows.ok_or("固定岗位目录缺失")?.into_iter()
+            .map(|(role,_,_,maximum)|(role,maximum)).collect::<BTreeMap<_,_>>()
+    } else {
+        BTreeMap::new()
+    };
     if apis.iter().any(|entry| entry[0].as_str() == Some(api.as_str())) {
         let fixed = nodeclient::signing::rpc_post("state_call", serde_json::json!([
             entitybase::roles::SYSTEM_ADMINISTRATOR_API,
@@ -394,11 +407,19 @@ pub fn fetch_roles_at(cid: &str, at: &str) -> Result<Option<InstitutionRolesStat
                 effective,
             });
         }
+        let district = entitybase::seats::district_spec(cid.as_bytes())
+            .is_some_and(|spec|spec.role_code.as_bytes()==role_key);
+        let seat_pending = catalog_supported && district && !catalog.contains_key(&role_key);
+        let seats = if seat_pending { 0 }
+            else if district || role_key==entitybase::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR {
+                catalog.get(&role_key).copied().unwrap_or(role.seats)
+            } else { role.seats };
         let item = InstitutionRoleInfo {
             role_code: utf8(role_key.clone())?,
             role_name: utf8(role.role_name)?,
             term_required: role.term_required,
-            seats: role.seats,
+            seats,
+            seat_pending,
             minimum_assignments: entitybase::roles::reserve_appointment_role(info.institution_code, cid.as_bytes())
                 .filter(|spec| spec.role_code.as_bytes() == role_key.as_slice())
                 .map(|spec| spec.seats.min),

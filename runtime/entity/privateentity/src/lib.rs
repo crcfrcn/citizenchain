@@ -240,6 +240,9 @@ pub mod pallet {
 
     /// 私权机构自己的动态岗位目录。 / The directory of dynamic positions of private power institutions.
     #[pallet::storage]
+    pub type AccountSeatBackfill<T: Config> = StorageValue<_, (bool, Option<CidNumberOf<T>>), ValueQuery>;
+
+    #[pallet::storage]
     #[pallet::getter(fn institution_role_of)]
     pub type InstitutionRoles<T: Config> = StorageDoubleMap<
         _,
@@ -635,7 +638,8 @@ pub mod pallet {
     impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
         fn on_idle(_: BlockNumberFor<T>, remaining_weight: Weight) -> Weight {
             let names = <Self as entitybase::institution_name::NameIndex>::backfill_names(remaining_weight);
-            names.saturating_add(Self::backfill_assignment_index(remaining_weight.saturating_sub(names)))
+            let used = names.saturating_add(Self::backfill_assignment_index(remaining_weight.saturating_sub(names)));
+            used.saturating_add(Self::backfill_account_seats(remaining_weight.saturating_sub(used)))
         }
     }
 

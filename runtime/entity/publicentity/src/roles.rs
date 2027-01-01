@@ -236,7 +236,11 @@ impl<T: Config> Pallet<T> {
         if code.as_slice() == entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR {
             return Self::system_administrator(cid);
         }
-        InstitutionRoles::<T>::get(cid, code)
+        let mut role = InstitutionRoles::<T>::get(cid, code)?;
+        if code.as_slice() == entitybase::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR {
+            role.seats = entitybase::seats::ACCOUNT_LIMIT;
+        }
+        Some(role)
     }
 
     /// 岗位随机构登记状态即时存在，人员任职另行读取。 / The role exists with the registered institution; appointments are read independently.
@@ -1312,7 +1316,11 @@ impl<T: Config> Pallet<T> {
             );
         } else {
             ensure!(
-                targets.len() <= role.seats as usize,
+                match entitybase::seats::limit::<T::SeatPopulation>(cid_number,role_code) {
+                    entitybase::seats::SeatLimit::Other => targets.len() <= role.seats as usize,
+                    entitybase::seats::SeatLimit::Unknown => false,
+                    entitybase::seats::SeatLimit::Known(seats) => targets.len() <= seats as usize,
+                },
                 Error::<T>::FixedRoleSeatsMismatch
             );
         }

@@ -1338,6 +1338,7 @@ pub mod access {
                             .into_owned(),
                         term_required: true,
                         seats: snapshot.max_seats,
+                        seat_pending: false,
                         active: true,
                         fixed: true,
                         assignment_locked: true,

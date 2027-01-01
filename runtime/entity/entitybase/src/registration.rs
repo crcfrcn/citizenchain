@@ -494,8 +494,8 @@ macro_rules! impl_institution_registration {
                 );
                 let limit = T::MaxRoleEntries::get() as usize;
                 ensure!(
-                    initial.system_administrators.len() <= limit
-                        && initial.account_administrators.len() <= limit
+                    initial.system_administrators.len() <= entitybase::seats::SYSTEM_LIMIT as usize
+                        && initial.account_administrators.len() <= entitybase::seats::ACCOUNT_LIMIT as usize
                         && initial.roles.len() <= limit,
                     Error::<T>::TooManyGovernanceChanges
                 );

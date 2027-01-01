@@ -31,6 +31,8 @@ pub struct InstitutionRoleInfo {
     pub role_name: String,
     pub term_required: bool,
     pub seats: u32,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seat_pending: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub minimum_assignments: Option<u32>,
     pub active: bool,

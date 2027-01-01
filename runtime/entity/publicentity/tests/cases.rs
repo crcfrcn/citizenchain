@@ -872,7 +872,7 @@ fn existing_institution_has_fixed_system_administrator_without_storage_writes() 
         let fixed = PublicEntity::system_administrator(&cid).unwrap();
         assert_eq!(fixed.role_code.as_slice(), b"SYSTEM_ADINISTRATOR");
         assert_eq!(fixed.role_name.as_slice(), "系统管理员".as_bytes());
-        assert_eq!(fixed.seats, <<Test as crate::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get());
+        assert_eq!(fixed.seats, entitybase::seats::SYSTEM_LIMIT);
         assert!(!pallet::InstitutionRoles::<Test>::contains_key(&cid, &fixed.role_code));
         assert!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code).is_empty());
         assert!(PublicEntity::system_administrator(b"unknown").is_none());
@@ -1019,7 +1019,7 @@ fn direct_registration_initializes_without_vote_and_preserves_registrar_ownershi
         assert_eq!(VoteEngine::next_proposal_id(), proposal_before);
         assert_eq!(pallet::InstitutionGovernanceThresholds::<Test>::get(&cid), None);
         let fixed = PublicEntity::system_administrator(&cid).unwrap();
-        assert_eq!(fixed.seats, <<Test as crate::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get());
+        assert_eq!(fixed.seats, entitybase::seats::SYSTEM_LIMIT);
         assert_eq!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code).len(), 2);
         assert!(pallet::Institutions::<Test>::get(&cid).unwrap().legal_representative.is_some());
         pallet::InstitutionRegistrarByCid::<Test>::insert(

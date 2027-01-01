@@ -65,6 +65,7 @@ use super::{ResolutionIssue, Upgrade};
 
 #[path = "entities.rs"]
 mod entities;
+pub use entities::RuntimeSeatPopulation;
 #[path = "funds.rs"]
 mod funds;
 #[path = "governance.rs"]
@@ -178,6 +179,7 @@ impl frame_system::Config for Runtime {
         crate::migrations::CrossChainFinality,
         crate::migrations::ReplaceCitizenWallets,
         crate::migrations::InstallCandidateIdentities,
+        crate::migrations::ReviewMigratedSeatResidences,
         crate::migrations::InstallAppointments,
         crate::migrations::TransferMinerFunds,
     );
@@ -343,6 +345,7 @@ impl publicentity::Config for Runtime {
     type OnchainFeeCharger =
         onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
     type RegistryAuthority = RuntimeRegistryAuthority;
+    type SeatPopulation = RuntimeSeatPopulation;
     type MaxRoleEntries = MaxSnapshotVoters;
     type MaxCidNumberLength = ConstU32<{ genesis::core_const::CID_NUMBER_MAX_BYTES }>;
     type MaxAccountNameLength = ConstU32<{ entitybase::registration::INSTITUTION_NAME_MAX_BYTES }>;

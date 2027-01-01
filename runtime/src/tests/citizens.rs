@@ -911,6 +911,166 @@ fn seed_appointment_people() -> Vec<identity::CidNumberBound> {
 }
 
 #[test]
+fn migrated_seat_residences_are_reviewed_without_rewriting_identity() {
+    use crate::migrations::{InstallCandidateIdentities, ReviewMigratedSeatResidences};
+    use frame_support::{traits::{Hooks, OnRuntimeUpgrade}, weights::Weight};
+    use identity::{AccountIdByCid, CidByAccountId, ResidentArea, SeatResidenceReview, SeatResidents,
+        VotingEligibilityVersions, VotingIdentityByCid};
+
+    new_test_ext().execute_with(|| {
+        let people = seed_appointment_people();
+        let (_, registrar, registry, role) = setup_frg_citizen_identity_admin();
+        InstallCandidateIdentities::on_runtime_upgrade();
+        let flush = || <Identity as Hooks<BlockNumber>>::on_idle(System::block_number(), Weight::MAX);
+        flush();
+        let migrated = &people[..18];
+        let reviewed = migrated.iter().find(|cid| matches!(
+            SeatResidents::<Runtime>::get(*cid), Some(ResidentArea::Town(..))
+        )).expect("迁移批次含可映射但未核实的默认城镇");
+        let previous_area = SeatResidents::<Runtime>::get(reviewed).unwrap();
+        let previous_count = Identity::registered_seat_population(previous_area).unwrap();
+        let default_identity = VotingIdentityByCid::<Runtime>::get(reviewed).unwrap();
+        assert_eq!(default_identity.residence_city_code.as_slice(), b"001");
+        assert_eq!(default_identity.residence_town_code.as_slice(), b"001");
+        assert!(previous_count > 0);
+
+        let corrected = migrated.iter().find(|cid| *cid != reviewed).unwrap();
+        // 仅在隔离夹具中绑定可签名的钱包，走实际身份更新入口。
+        let pair = sr25519::Pair::from_string("//seat-residence-migration", None).unwrap();
+        let account = AccountId::new(pair.public().0);
+        let old_account = AccountIdByCid::<Runtime>::get(corrected).unwrap();
+        CidByAccountId::<Runtime>::remove(old_account);
+        AccountIdByCid::<Runtime>::insert(corrected, &account);
+        CidByAccountId::<Runtime>::insert(&account, corrected);
+        System::set_block_number(System::block_number() + 1);
+        let payload = build_voting_identity_payload(account, corrected, b"GD", b"001", b"001");
+        let (version, expires, signature) = sign_citizen_identity_authorization(&pair, corrected, &payload);
+        assert_ok!(Identity::update_voting_identity(
+            RuntimeOrigin::signed(registrar), registry, role, payload, version, expires, signature,
+        ));
+        let missing_history = migrated.iter().find(|cid| *cid != reviewed && *cid != corrected).unwrap();
+        VotingEligibilityVersions::<Runtime>::remove(missing_history, 0);
+
+        ReviewMigratedSeatResidences::on_runtime_upgrade();
+        assert_eq!(Identity::registered_seat_population(previous_area), None);
+        flush();
+        assert!(SeatResidenceReview::<Runtime>::contains_key(reviewed));
+        assert!(SeatResidenceReview::<Runtime>::contains_key(missing_history));
+        assert_eq!(SeatResidenceReview::<Runtime>::iter_keys().count(), 17);
+        assert_eq!(SeatResidents::<Runtime>::get(reviewed), Some(ResidentArea::Unmapped));
+        assert_eq!(VotingIdentityByCid::<Runtime>::get(reviewed), Some(default_identity));
+        assert!(!SeatResidenceReview::<Runtime>::contains_key(corrected));
+        assert_eq!(SeatResidents::<Runtime>::get(corrected), Some(ResidentArea::Town(*b"GD", *b"001", *b"001")));
+        let expected = u64::from(previous_area == ResidentArea::Town(*b"GD", *b"001", *b"001"));
+        assert_eq!(Identity::registered_seat_population(previous_area), Some(expected));
+        assert_eq!(Identity::seat_city_population(*b"GD", *b"001"), None);
+        ReviewMigratedSeatResidences::on_runtime_upgrade();
+        flush();
+        assert_eq!(SeatResidenceReview::<Runtime>::iter_keys().count(), 17);
+        assert_eq!(Identity::registered_seat_population(previous_area), Some(expected));
+    });
+}
+
+#[test]
+fn seat_population_follows_signed_moves_and_batched_deregistration() {
+    use entitybase::institution::closing::{Job, Jobs};
+    use frame_support::{traits::Hooks, weights::Weight};
+    use genesis::cid::country::area::{for_city_towns, for_province_cities};
+    use identity::{ResidentArea, SeatResidenceReview, SeatResidents, VotingIdentityByCid};
+
+    new_test_ext().execute_with(|| {
+        let (_, registrar, registry, role) = setup_frg_citizen_identity_admin();
+        let pair = sr25519::Pair::from_string("//seat-residence-moves", None).unwrap();
+        let account = AccountId::new(pair.public().0);
+        let cid = test_cid_number(&real_cid_number("seat-residence-moves", "CTZN", "1"));
+        assert_ok!(self_occupy(account.clone(), cid.clone()));
+
+        let districts = |province: [u8; 2]| {
+            let mut results = Vec::new();
+            assert!(for_province_cities(&province, |city| {
+                let scope = [province[0], province[1], city[0], city[1], city[2]];
+                assert!(for_city_towns(&scope, |town| results.push((province, city, town))));
+            }));
+            results
+        };
+        let local = districts(*b"GD");
+        let first = local[0];
+        let second = *local.iter().find(|area| area.1 == first.1 && **area != first).unwrap();
+        let other_city = *local.iter().find(|area| area.1 != first.1).unwrap();
+        let other_province = districts(*b"GZ")[0];
+        // 权限夹具也有公民身份，给它单独的可核实辖区，避免影响被测人口。
+        let registry_person = Identity::person_cid(&registrar).unwrap();
+        let (province, city, town) = districts(*b"HB")[0];
+        VotingIdentityByCid::<Runtime>::mutate(&registry_person, |identity| {
+            let identity = identity.as_mut().unwrap();
+            identity.residence_province_code = test_area_code(&province);
+            identity.residence_city_code = test_area_code(&city);
+            identity.residence_town_code = test_area_code(&town);
+        });
+        let population = |(province, city, town)| Identity::seat_town_population(province, city, town);
+        let payload = |(province, city, town): ([u8; 2], [u8; 3], [u8; 3])| {
+            build_voting_identity_payload(account.clone(), &cid, &province, &city, &town)
+        };
+        let input = payload(first);
+        let (version, expires, signature) = sign_citizen_identity_authorization(&pair, &cid, &input);
+        assert_ok!(Identity::register_voting_identity(
+            RuntimeOrigin::signed(registrar.clone()), registry.clone(), role.clone(), input, version, expires, signature,
+        ));
+        let flush = || <Identity as Hooks<BlockNumber>>::on_idle(System::block_number(), Weight::MAX);
+        flush();
+        assert_eq!(population(first), Some(1));
+
+        Identity::review_migrated_seat_residence(&cid);
+        flush();
+        let input = payload(first);
+        let (version, expires, signature) = sign_citizen_identity_authorization(&pair, &cid, &input);
+        assert_noop!(Identity::update_voting_identity(
+            RuntimeOrigin::signed(registrar.clone()), registry.clone(), role.clone(),
+            payload(second), version, expires, signature.clone(),
+        ), identity::Error::<Runtime>::InvalidCitizenSignature);
+        assert!(SeatResidenceReview::<Runtime>::contains_key(&cid));
+        assert_eq!(SeatResidents::<Runtime>::get(&cid), Some(ResidentArea::Unmapped));
+        assert_ok!(Identity::update_voting_identity(
+            RuntimeOrigin::signed(registrar.clone()), registry.clone(), role.clone(), input, version, expires, signature,
+        ));
+        flush();
+        assert!(!SeatResidenceReview::<Runtime>::contains_key(&cid));
+        assert_eq!(population(first), Some(1));
+
+        for (from, to) in [(first, second), (second, other_city), (other_city, other_province)] {
+            let input = payload(to);
+            let (version, expires, signature) = sign_citizen_identity_authorization(&pair, &cid, &input);
+            assert_ok!(Identity::update_voting_identity(
+                RuntimeOrigin::signed(registrar.clone()), registry.clone(), role.clone(), input, version, expires, signature,
+            ));
+            assert_eq!(population(from), None);
+            flush();
+            assert_eq!(population(from), Some(0));
+            assert_eq!(population(to), Some(1));
+            assert_eq!(Identity::seat_city_population(to.0, to.1), Some(1));
+            if (from.0, from.1) != (to.0, to.1) {
+                assert_eq!(Identity::seat_city_population(from.0, from.1), Some(0));
+            }
+        }
+
+        Jobs::insert(&cid, Job { started: System::block_number() });
+        assert!(!Identity::deregister(&cid, 1).unwrap());
+        assert_eq!(population(other_province), Some(1));
+        let versions = identity::VotingEligibilityVersionCount::<Runtime>::get(&cid);
+        for _ in 1..versions {
+            assert!(!Identity::deregister(&cid, 1).unwrap());
+        }
+        assert!(Identity::deregister(&cid, 1).unwrap());
+        flush();
+        assert_eq!(population(other_province), Some(0));
+        assert!(!SeatResidents::<Runtime>::contains_key(&cid));
+        assert!(!SeatResidenceReview::<Runtime>::contains_key(&cid));
+        flush();
+        assert_eq!(population(other_province), Some(0));
+    });
+}
+
+#[test]
 fn appointment_migration_preserves_the_roster_if_candidate_migration_fails() {
     use crate::migrations::{AppointmentsInstalled, CandidatesInstalled, InstallAppointments, InstallCandidateIdentities};
     use entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER;
