@@ -499,14 +499,16 @@ def revoke_session(config, sid):
     frappe.init(site=config["site"], sites_path=".")
     try:
         frappe.connect()
-        user = frappe.db.get_value("Sessions", {"sid": sid}, "user")
+        # 原生会话表没有 Frappe 文档表的 creation 列。
+        user = frappe.db.get_value("Sessions", {"sid": sid}, "user", order_by=None)
         if user:
             if not user.endswith("@onapp.invalid"):
                 raise RuntimeError("业务会话归属无效")
             delete_session(sid, user=user, reason="User Manually Logged Out")
         # 原生注销可能已提交数据库删除、但尚未清除缓存。再次请求时仍须完成缓存清理。
         frappe.cache.hdel("session", sid)
-        if frappe.db.get_value("Sessions", {"sid": sid}, "sid") or frappe.cache.hget("session", sid) is not None:
+        if (frappe.db.get_value("Sessions", {"sid": sid}, "sid", order_by=None)
+                or frappe.cache.hget("session", sid) is not None):
             raise RuntimeError("业务会话尚未清除")
         return {"closed": True}
     finally:
