@@ -1584,7 +1584,7 @@ macro_rules! tuyuwork_host_tests {
             let applications = [Application::Food, Application::Hotel];
 
             std::fs::create_dir(scratch.0.join("frontend")).unwrap();
-            std::fs::write(scratch.0.join("frontend/index.html"), "<div id="root"></div>").unwrap();
+            std::fs::write(scratch.0.join("frontend/index.html"), r#"<div id="root"></div>"#).unwrap();
             let catalog = applications.map(|application| {
                 let id = application.module();
                 json!({"id":id,"name":id,"url":format!("https://{id}.example.invalid"),"icon":format!("{id}.png")})
