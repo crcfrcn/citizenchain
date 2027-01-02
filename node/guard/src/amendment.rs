@@ -51,17 +51,18 @@ fn check_transition_state(
     read_parent: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, String>,
     full_state: bool,
 ) -> Result<(), GuardFailure> {
-    let delta = before.transition_changes(after, raw, &read_parent)?;
+    let prefix = crate::constitution::storage_key::pallet_prefix();
+    let delta = before.protected_changes(after, raw, &read_parent, |key| {
+        key.starts_with(&prefix) || key == sp_storage::well_known_keys::CODE
+    })?;
     let raw_post = |key: &[u8]| match raw.get(key) {
         Some(value) => Ok(value.clone()),
         None => read_parent(key),
     };
-    let prefix = crate::constitution::storage_key::pallet_prefix();
     let moved = before.key(&prefix, true) != after.key(&prefix, true);
     if moved {
         for key in raw.keys() {
-            let logical = before.logical_key(key)?;
-            if logical.starts_with(&prefix) {
+            if let Some(logical) = before.protected_key(key, |key| key.starts_with(&prefix)) {
                 let source = before.key(&logical, true);
                 if read_parent(&source)?.is_some() && raw_post(&source)?.is_some() {
                     return Err(GuardFailure::Violation(
@@ -146,10 +147,9 @@ pub(crate) fn check_imported_constitution(
     let prefix = crate::constitution::storage_key::pallet_prefix();
     let mut logical = BTreeMap::new();
     for (key, value) in rows {
-        let mapped = layout.logical_key(key)?;
-        if !mapped.starts_with(&prefix) {
+        let Some(mapped) = layout.protected_key(key, |key| key.starts_with(&prefix)) else {
             continue;
-        }
+        };
         if layout.key(&mapped, true) != *key || logical.insert(mapped, value.clone()).is_some() {
             return Err("完整状态宪法存储键归属冲突".into());
         }

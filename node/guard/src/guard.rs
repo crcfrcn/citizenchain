@@ -855,11 +855,17 @@ impl<I> NodeGuard<I> {
                 false
             }
         };
-        let keys = storage
-            .top
-            .keys()
-            .map(|key| layout.logical_key(key))
-            .collect::<Result<Vec<_>, _>>()?;
+        let relevant = Self::protected_storage();
+        let mut keys = BTreeMap::new();
+        for key in storage.top.keys() {
+            if let Some(logical) = layout.protected_key(key, &relevant) {
+                if !layout.physical_prefixes(&logical).contains(key) {
+                    return Err("完整状态的受保护存储键归属错误".into());
+                }
+                keys.insert(logical, ());
+            }
+        }
+        let keys: Vec<_> = keys.into_keys().collect();
         crate::guard::national_body_composition::check_full_state_with_layout(&read, legacy)
             .map_err(|e| format!("完整状态机构组成非法:{e:?}"))?;
         crate::guard::national_body_composition::check_vote_state_keys(&keys, &read)
@@ -897,25 +903,54 @@ impl<I> NodeGuard<I> {
         Ok(())
     }
 
+    /// 变更视图只覆盖下方永久规则实际消费的表与键。 / Include only the tables and keys used by the permanent rules below.
+    fn protected_storage() -> impl Fn(&[u8]) -> bool {
+        use crate::guard::{cid_lifecycle, citizen_issuance, genesis_pallet};
+        use crate::guard::{national_body_composition, provincialbank_interest, runtime_policy};
+
+        let mut prefixes = cid_lifecycle::storage_key::relevant_prefixes();
+        prefixes.extend([
+            genesis_pallet::storage_key::pallet_prefix().to_vec(),
+            provincialbank_interest::storage_key::pallet_prefix().to_vec(),
+            citizen_issuance::storage_key::identity_claimed(&[])[..32].to_vec(),
+            citizen_issuance::storage_key::account_rewarded(&[0; 32])[..32].to_vec(),
+            national_body_composition::storage_key::threshold_prefix(),
+            national_body_composition::storage_key::proposal_prefix(),
+        ]);
+        let mut exact: Vec<_> = entitybase::roles::member_composition_specs()
+            .iter()
+            .flat_map(national_body_composition::storage_key::composition_keys)
+            .collect();
+        exact.extend(genesis::cid::country::country_ch::COUNTRY_CH.iter().map(|bank| {
+            provincialbank_interest::storage_key::system_account(&bank.stake_account)
+        }));
+        let fee_max = runtime_policy::storage_key::max_rate();
+        let fee_prefixes = runtime_policy::storage_key::relevant_prefixes();
+        for name in [runtime::OFFBANK_FROZEN_NAME, runtime::OFFBANK_PREVIOUS_NAME] {
+            let prefix = sp_crypto_hashing::twox_128(name.as_bytes());
+            prefixes.extend(
+                fee_prefixes.iter().map(|key| [prefix.as_slice(), &key[16..]].concat()),
+            );
+            exact.push([prefix.as_slice(), &fee_max[16..]].concat());
+        }
+        prefixes.extend(fee_prefixes);
+        move |key| {
+            key == sp_storage::well_known_keys::CODE
+                || key == fee_max
+                || exact.iter().any(|item| key == item)
+                || cid_lifecycle::matches_relevant_prefixes(key, &prefixes)
+        }
+    }
+
     /// 枚举运行态CID规范表供runtime升级全检；创世基准仅由已验证的内存输入提供。 / Enumeration of the running state CID specification table for runtime upgrade full inspection; the Genesis benchmark is only provided by verified memory input.
     fn cid_state_keys(
         client: &Arc<FullClient>,
         at: <Block as BlockT>::Hash,
         storage: &RuntimeStorage,
     ) -> Result<Vec<Vec<u8>>, String> {
-        let mut keys = BTreeMap::<Vec<u8>, ()>::new();
-        for prefix in crate::guard::cid_lifecycle::storage_key::enumerated_prefixes() {
-            for prefix in storage.physical_prefixes(&prefix) {
-                let prefix = StorageKey(prefix);
-                let iter = client
-                    .storage_keys(at, Some(&prefix), None)
-                    .map_err(|e| format!("枚举 CID 规范表失败:{e}"))?;
-                for key in iter {
-                    keys.insert(storage.logical_key(&key.0)?, ());
-                }
-            }
-        }
-        Ok(keys.into_keys().collect())
+        Self::state_keys_for_prefixes(
+            client, at, crate::guard::cid_lifecycle::storage_key::enumerated_prefixes(), storage,
+        )
     }
 
     /// 枚举保留的费率、提案和阈值存储子树。 / Enumerate the reserved rates, proposals and threshold storage subtrees.
@@ -927,13 +962,14 @@ impl<I> NodeGuard<I> {
     ) -> Result<Vec<Vec<u8>>, String> {
         let mut keys = BTreeMap::<Vec<u8>, ()>::new();
         for prefix in prefixes {
-            for prefix in storage.physical_prefixes(&prefix) {
-                let prefix = StorageKey(prefix);
+            for physical in storage.physical_prefixes(&prefix) {
                 let iter = client
-                    .storage_keys(at, Some(&prefix), None)
+                    .storage_keys(at, Some(&StorageKey(physical)), None)
                     .map_err(|e| format!("枚举节点永久策略 storage 子树失败:{e}"))?;
                 for key in iter {
-                    keys.insert(storage.logical_key(&key.0)?, ());
+                    let logical = storage.protected_key(&key.0, |key| key.starts_with(&prefix))
+                        .ok_or("枚举到非所属的受保护存储键")?;
+                    keys.insert(logical, ());
                 }
             }
         }
@@ -1057,20 +1093,11 @@ impl<I> NodeGuard<I> {
         if let Some(reason) = stage_error.into_inner() {
             return Err(reason);
         }
-        if phase_changed && post_storage.migration() == runtime::MigrationState::Complete {
-            // 进度或版本键不能替代真实清理证据；已知来源必须在完成态全部为空。 / The progress or version key cannot replace the real cleaning evidence; all known sources must be empty in the completed state.
-            let keys = self
-                .client
-                .storage_keys(parent_hash, None, None)
-                .map_err(|e| format!("枚举迁移完成来源失败:{e}"))?;
-            for key in keys {
-                if runtime::guard_retired_key(&key.0) && raw_post(&key.0)?.is_some() {
-                    return Err("迁移完成后仍存在旧机构或管理员记录".into());
-                }
-            }
-        }
-        let pre_delta = storage.transition_changes(&pre_storage, &raw_pre_delta, &raw_parent)?;
-        let post_delta = storage.transition_changes(&post_storage, &raw_post_delta, &raw_parent)?;
+        let relevant = Self::protected_storage();
+        let pre_delta =
+            storage.protected_changes(&pre_storage, &raw_pre_delta, &raw_parent, &relevant)?;
+        let post_delta =
+            storage.protected_changes(&post_storage, &raw_post_delta, &raw_parent, &relevant)?;
         // 既有规则接口用Option表达不存在，所有读取/解码错误另行保留，最终必须拒绝导入。 / The existing rule interface does not exist in Option expression, and all reading/decoding errors are kept separately, and the import must be refused in the end.
         let read_error = std::cell::RefCell::new(None);
         let checked = |result: Result<Option<Vec<u8>>, String>| match result {

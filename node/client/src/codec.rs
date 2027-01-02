@@ -305,6 +305,85 @@ impl RuntimeStorage {
         prefixes
     }
 
+    /// 定位永久规则读取的键。机构搬迁中，未搬来源仍属于同一逻辑记录。 / Locate keys read by permanent rules, including unmoved institutional records during relocation.
+    pub fn protected_key(&self, key: &[u8], relevant: impl Fn(&[u8]) -> bool) -> Option<Vec<u8>> {
+        let logical = self.key(key, false);
+        if relevant(&logical) {
+            return Some(logical);
+        }
+        if self.entity_migration == runtime::MigrationState::Running {
+            for public in [true, false] {
+                let (source, target) = runtime::guard_entity_names(public);
+                let prefix = sp_crypto_hashing::twox_128(source);
+                if let Some(suffix) = key.strip_prefix(prefix.as_slice()) {
+                    let logical = [sp_crypto_hashing::twox_128(target).as_slice(), suffix].concat();
+                    if relevant(&logical) {
+                        return Some(logical);
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    /// 只投影永久规则观察的变更。按两个状态的真实布局读取，不验证其它模块的版本、改名或退役。 / Project only changes observed by permanent rules, using each state's actual layout.
+    pub fn protected_changes(
+        &self,
+        post: &Self,
+        raw: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
+        read_parent: impl Fn(&[u8]) -> Result<Option<Vec<u8>>, String>,
+        relevant: impl Fn(&[u8]) -> bool,
+    ) -> Result<BTreeMap<Vec<u8>, Option<Vec<u8>>>, String> {
+        let read_post = |key: &[u8]| match raw.get(key) {
+            Some(value) => Ok(value.clone()),
+            None => read_parent(key),
+        };
+        let mut touched = BTreeMap::<Vec<u8>, Vec<&Vec<u8>>>::new();
+        for key in raw.keys() {
+            let before_key = self.protected_key(key, &relevant);
+            let after_key = post.protected_key(key, &relevant);
+            let logical = match (before_key, after_key) {
+                (Some(before), Some(after)) if before != after && before != *key => {
+                    if after != *key {
+                        return Err("受保护存储键归属冲突".into());
+                    }
+                    Some(before)
+                }
+                (before, after) => after.or(before),
+            };
+            if let Some(logical) = logical {
+                touched.entry(logical).or_default().push(key);
+            }
+        }
+        let mut delta = BTreeMap::new();
+        for (logical, keys) in touched {
+            let prior = self.physical_prefixes(&logical);
+            let next = post.physical_prefixes(&logical);
+            for key in keys {
+                if raw[key].is_some() && !next.contains(key) {
+                    return Err("变更写入了非所属的受保护存储命名空间".into());
+                }
+            }
+            let mut moved = false;
+            for source in prior.iter().filter(|source| !next.contains(source)) {
+                if read_parent(source)?.is_none() {
+                    continue;
+                }
+                if read_post(source)?.is_some() {
+                    return Err("受保护存储搬迁后仍保留来源记录".into());
+                }
+                moved = true;
+            }
+            let after = post.read(&logical, &read_post)?;
+            // 只省略等值的真实搬迁。普通同值写入、删除和变更仍交给永久规则。 / Only omit an actual unchanged relocation. Keep ordinary rewrites, deletions and changes.
+            if moved && after.is_some() && self.read(&logical, &read_parent)? == after {
+                continue;
+            }
+            delta.insert(logical, after);
+        }
+        Ok(delta)
+    }
+
     /// 解释同一已执行区块的物理搬迁，只有已声明且真实存在的来源删除才能合并。 / Explain the physical relocation of the same executed block, and only the declared and real source deletion can be merged.
     /// 搬迁后立即消费仍保留逻辑删除，普通同值写入仍保留；不修改原始delta或提交状态。 / Immediately after relocation, consumption is still retained for logical deletion, and ordinary equivalent writing is still retained; the original delta or submission status is not modified.
     pub fn transition_changes(
