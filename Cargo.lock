@@ -11020,8 +11020,11 @@ dependencies = [
  "tokio",
  "tower 0.5.3",
  "tower-http 0.6.11",
+ "tuyufactory",
  "tuyufood",
  "tuyuhotel",
+ "tuyuticket",
+ "tuyutour",
  "uuid",
 ]
 

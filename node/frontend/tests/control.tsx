@@ -141,16 +141,16 @@ it('清算银行只通过模块标识打开管理工作台',async()=>{
   await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('open_onapp_module',{moduleId:'offbank'}));
 });
 
-it('途遇、公民和公民钱包依次紧随私权机构，各有两个移动平台', async () => {
+it('途遇、公民和公民钱包依次紧随机构管理，各有两个移动平台', async () => {
   const iconData = 'data:image/png;base64,iVBORw0KGgo=';
   mocks.invoke.mockResolvedValue([
     { id: 'offbank', name: '清算银行', iconData },
     { id: 'personal', name: '个人应用', iconData },
-    { id: 'private', name: '私权机构', iconData },
+    { id: 'private', name: '机构管理', iconData },
     { id: 'tuyufood', name: '途遇餐饮', iconData },
   ]);
   const { container } = render(<OnAppPlatformSection />);
-  await screen.findByRole('button', { name: '私权机构' });
+  await screen.findByRole('button', { name: '机构管理' });
   expect([...container.querySelectorAll<HTMLButtonElement>('.onapp-open')].map(button => button.dataset.module))
     .toEqual(['offbank', 'personal', 'private', 'tuyulove', 'citizenapp', 'citizenwallet', 'tuyufood', 'tuyuwork', 'tuyudriver']);
   for (const image of container.querySelectorAll('.onapp-icon img')) {
@@ -838,7 +838,7 @@ it('链上中国复用链上应用的图标布局，点击只启动所选模块'
 it('默认启动三列按指定顺序显示，保存单项并回读失败后的状态', async () => {
   const options = [
     { id: 'personal', name: '个人应用', enabled: false, fixed: false },
-    { id: 'private', name: '私权机构', enabled: false, fixed: false },
+    { id: 'private', name: '机构管理', enabled: false, fixed: false },
     { id: 'tuyufood', name: '途遇餐饮', enabled: false, fixed: false },
     { id: 'tuyuhotel', name: '途遇酒店', enabled: false, fixed: false },
     { id: 'tuyuticket', name: '途遇票务', enabled: false, fixed: false },
@@ -893,7 +893,7 @@ it('默认启动三列按指定顺序显示，保存单项并回读失败后的�
   expect(Array.from(columns.children, column =>
     within(column as HTMLElement).getAllByRole('checkbox').map(input => input.parentElement?.textContent)
   )).toEqual([
-    ['个人应用', '私权机构', '途遇餐饮', '途遇酒店', '途遇票务', '途遇旅行', '途遇厂家'],
+    ['个人应用', '机构管理', '途遇餐饮', '途遇酒店', '途遇票务', '途遇旅行', '途遇厂家'],
     ['国储会', '省储会', '省储行', '清算行'],
     ['公民链', '公民付', '总统府', '注册局', '立法院', '司法院'],
   ]);
@@ -1014,12 +1014,12 @@ it('基础宿主有更新时提供文字入口，公民付保留图标和更新�
 
 it('工作台启动失败在入口显示原因并允许再次打开',async()=>{
   mocks.invoke.mockImplementation(async (name:string)=>{
-    if(name==='get_onapp_modules')return [{id:'private',name:'私权机构',iconData:''}];
+    if(name==='get_onapp_modules')return [{id:'private',name:'机构管理',iconData:''}];
     if(name==='open_onapp_module')throw Error('合成入口不可用');
     return [];
   });
   const view=render(<OnAppPlatformSection/>);
-  const button=await screen.findByRole('button',{name:'私权机构'});
+  const button=await screen.findByRole('button',{name:'机构管理'});
   fireEvent.click(button);
   expect((await screen.findByRole('alert')).textContent).toContain('合成入口不可用');
   expect((button as HTMLButtonElement).disabled).toBe(false);

@@ -819,6 +819,24 @@ pub(crate) mod merchant {
                 .ok_or_else(manager_required)
         }
 
+        async fn actor(&self, cid: &str, wallet: &str) -> Result<(String, bool), Response> {
+            match self.require_manager(cid, wallet).await {
+                Ok(person) => Ok((person, false)),
+                Err(error) if error.status() == StatusCode::FORBIDDEN && self.backend.tuyuwork_enabled() => {
+                    let verified = nodeon::authentication::personal::verify_wallet(wallet).await?;
+                    if verified.identity.genesis_hash != format!("0x{}", hex::encode(self.genesis)) {
+                        return Err(merchant_error("节点创世链已改变"));
+                    }
+                    let person = verified.identity.cid;
+                    if self.backend.staff_access(cid, &person).map_err(IntoResponse::into_response)?.is_empty() {
+                        return Err(api_error(StatusCode::FORBIDDEN, 1003, "该人员没有当前模块岗位"));
+                    }
+                    Ok((person, true))
+                }
+                Err(error) => Err(error),
+            }
+        }
+
         pub(crate) async fn open_session(
             &self,
             cid: &str,
@@ -826,6 +844,7 @@ pub(crate) mod merchant {
             wallet: &str,
             challenge: &str,
             flow: &str,
+            staff: bool,
         ) -> Result<Response, Response> {
             let now = Utc::now().timestamp();
             let token = format!("{cid}.{}", Uuid::new_v4().simple());
@@ -834,13 +853,19 @@ pub(crate) mod merchant {
             store.redeem_challenge(challenge, flow, &digest, now, now + MERCHANT_SESSION_SECONDS)
                 .map_err(merchant_error)?;
             let started = Instant::now();
-            if let Err((status, body)) = self.backend.sign_in(cid, person, &digest).await {
+            let login = if staff {
+                self.backend.staff_web(cid, person, &digest).await.map(|_| ())
+            } else {
+                self.backend.sign_in(cid, person, &digest).await
+            };
+            if let Err((status, body)) = login {
                 store.remove_session(&digest).map_err(merchant_error)?;
                 let message = body.0["message"].as_str().unwrap_or("管理页登录失败");
                 return Err(api_error(status, 1001, message));
             }
             if self.backend.business_entry().is_some() {
-                if self.require_manager(cid, wallet).await.as_deref().ok() != Some(person) {
+                let current = self.actor(cid, wallet).await;
+                if !current.as_ref().is_ok_and(|(current, kind)| current == person && *kind == staff) {
                     self.backend.logout(&digest).await;
                     store.remove_session(&digest).map_err(merchant_error)?;
                     return Err(manager_required());
@@ -913,7 +938,17 @@ pub(crate) mod merchant {
         if verified.identity.genesis_hash != format!("0x{}", hex::encode(auth.genesis)) {
             return Err(merchant_error("节点创世链已改变"));
         }
-        let names = merchant_candidates(verified.chain_memberships().await.map_err(merchant_error)?);
+        let mut names = merchant_candidates(verified.chain_memberships().await.map_err(merchant_error)?);
+        if auth.backend.tuyuwork_enabled() {
+            let subjects = auth.store.subjects(onpsql::institution::Application::Private).unwrap_or_default();
+            for cid in subjects {
+                if !names.contains_key(&cid)
+                    && auth.backend.staff_access(&cid, &verified.identity.cid).is_ok_and(|roles| !roles.is_empty())
+                {
+                    names.insert(cid.clone(), cid);
+                }
+            }
+        }
         let institutions = names.keys().cloned().collect::<Vec<_>>();
         let candidates: Vec<_> = institutions
             .iter()
@@ -1010,9 +1045,9 @@ pub(crate) mod merchant {
                 "登录签名无效",
             ));
         }
-        let person = auth.require_manager(&cid, &wallet).await?;
+        let (person, staff) = auth.actor(&cid, &wallet).await?;
         if auth.backend.business_entry().is_none() {
-            return auth.open_session(&cid, &person, &wallet, &input.challenge_id, &flow).await;
+            return auth.open_session(&cid, &person, &wallet, &input.challenge_id, &flow, staff).await;
         }
         let challenge = input.challenge_id;
         let (send, result) = oneshot::channel();
@@ -1031,7 +1066,7 @@ pub(crate) mod merchant {
             });
         }
         tokio::spawn(async move {
-            let result = auth.open_session(&cid, &person, &wallet, &challenge, &flow).await;
+            let result = auth.open_session(&cid, &person, &wallet, &challenge, &flow, staff).await;
             let _ = send.send(result);
         });
         Ok(login_status("PENDING"))

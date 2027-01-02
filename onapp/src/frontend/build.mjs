@@ -25,12 +25,23 @@ function hasRecipe(id,base) {
   return lstatSync(new URL('onapp/' + id + '/build.mjs',base),{throwIfNoEntry:false})?.isFile() === true;
 }
 
-export function deliversModule(id, base = moduleRoot) {
+export function applicationBundleFeature({platform,local}) {
+  return platform === 'macos' && local ? 'all-macos-local' : 'all';
+}
+
+export function deliversModule(id, base = moduleRoot, feature = 'all') {
   const {group} = moduleRelease(id);
   if (group !== 'onapp' || id === group) return true;
-  const bundled = /^all[ \t]*=[ \t]*(\[[^\r\n]*\])[ \t]*\r?$/mu.exec(applicationFeatures(base))?.[1];
-  ok(bundled,'链上应用整包特性声明无效');
-  return JSON.parse(bundled).includes(id) && hasRecipe(id,base);
+  const declared = applicationFeatures(base);
+  const members = name => {
+    const line = declared.split('\n').find(entry => entry.split('=',1)[0].trim() === name);
+    ok(line,'链上应用整包特性声明无效：' + name);
+    const value = JSON.parse(line.slice(line.indexOf('=') + 1));
+    ok(Array.isArray(value),'链上应用整包特性声明无效：' + name);
+    return value;
+  };
+  const bundled = members(feature).flatMap(name => name === 'all' ? members('all') : [name]);
+  return bundled.includes(id) && hasRecipe(id,base);
 }
 
 export function requireModuleDelivery(id,base = moduleRoot) {
@@ -45,8 +56,8 @@ function applicationEntries() {
   return moduleIds.filter(id => moduleRelease(id).group === 'onapp' && id !== 'onapp');
 }
 
-function applicationModules() {
-  return applicationEntries().filter(id => deliversModule(id));
+function applicationModules(feature,base) {
+  return applicationEntries().filter(id => deliversModule(id,base,feature));
 }
 
 export function frontendLocks(id) {
@@ -55,8 +66,8 @@ export function frontendLocks(id) {
   return ['crates/protocol/web/package-lock.json',`onapp/${owner}/frontend/package-lock.json`];
 }
 
-export function requireDesktopApplications(platform,catalog) {
-  const allowed = applicationModules();
+export function requireDesktopApplications(platform,catalog,{local = false,base = moduleRoot} = {}) {
+  const allowed = applicationModules(applicationBundleFeature({platform,local}),base);
   const actual = new Set(catalog.map(({id}) => id));
   const missing = allowed.filter(id => !actual.has(id));
   const extra = [...actual].filter(id => !allowed.includes(id));
@@ -70,7 +81,7 @@ export function validateResources(resources,{id,title},platform,abi) {
   ok(entries.length === 1 && entries[0].id === id,'链上应用候选包必须只包含指定模块');
   if (id !== 'offbank') {
     ok(lstatSync(join(resources,'frontend/index.html')).size > 0,'链上应用登录页缺失');
-    if (id === 'tuyufood' || id === 'tuyuhotel') verifyFrappeRuntime(id,join(resources,'modules',id,'runtime'));
+    if (['tuyufood','tuyuhotel','tuyufactory'].includes(id)) verifyFrappeRuntime(id,join(resources,'modules',id,'runtime'));
     return;
   }
   const [entry] = entries;
@@ -167,7 +178,7 @@ function checkTicketVendor({source,php,cache,missing}) {
     missing.push({name:'Hi.Events Composer vendor',path:cache.vendor});
     return;
   }
-  const original = readJson(join(source.path,'backend/composer.lock'));
+  const original = JSON.parse(lockedText(source,'backend/composer.lock'));
   const installed = readJson(vendor);
   const packages = new Map((installed.packages ?? installed).map(pkg => [pkg.name,pkg]));
   const reference = pkg => pkg?.source?.reference ?? pkg?.dist?.reference;
@@ -188,8 +199,16 @@ function checkTicketVendor({source,php,cache,missing}) {
   }
 }
 
+function lockedText(source,file) {
+  return source.inRepo
+    ? readFileSync(join(source.path,file),'utf8')
+    : execFileSync(git,['-C',source.path,'show',source.commit+':'+file],{
+      encoding:'utf8',env:offlineGit,
+    });
+}
+
 function checkDependencies(id,{tools = join(homedir(),'tataku'),input = join(tools,'sources',id),
-  env = process.env,sourceLock = sourcesLock,npmLock = foodNpmLock} = {}) {
+  env = process.env,sourceLock = sourcesLock,npmLock = foodNpmLock,archiveUpstream = false} = {}) {
   const food = id === 'tuyufood';
   const uryCache = food ? env.CITIZENCHAIN_ONAPP_URY_NPM_CACHE : undefined;
   ok([tools,input].every(isAbsolute),'工具和依赖输入路径必须为绝对路径');
@@ -238,7 +257,7 @@ function checkDependencies(id,{tools = join(homedir(),'tataku'),input = join(too
 
   const pins = {...apps,...(apps.hrms && {'frappe-ui':lock.frappeUi}),...(frappe && lock.pythonSources)};
   const sources = Object.fromEntries(Object.entries(pins).map(([name,pin]) => {
-    if (pin.path) {
+    if (pin.path && !archiveUpstream) {
       const path = resolve(root,pin.path);
       ok(!isAbsolute(pin.path) && path.startsWith(join(root,'onapp')+sep),'仓内上游源码路径无效');
       const available = lstatSync(path,{throwIfNoEntry:false})?.isDirectory() === true && realpathSync(path) === path;
@@ -252,14 +271,17 @@ function checkDependencies(id,{tools = join(homedir(),'tataku'),input = join(too
     const commit = origin?.status === 0 && origin.stdout.trim() === pin.repository
       && spawnSync(git,[...args,'cat-file','-t',pin.commit],{encoding:'utf8',env:offlineGit});
     if (commit?.status !== 0 || commit.stdout.trim() !== 'commit') missing.push({name,...pin,path});
-    return [name,{path,...pin,available:commit?.status === 0 && commit.stdout.trim() === 'commit'}];
+    return [name,{...pin,path,available:commit?.status === 0 && commit.stdout.trim() === 'commit'}];
   }));
   const yarnCache = join(cache.yarn,'v6');
   if (sources.frappe?.available) {
-    const path = join(sources.frappe.path,'yarn.lock');
-    if (!existsSync(path)) missing.push({name:'Frappe Yarn 锁',path});
-    else if (!airDatepickerLocked(readFileSync(path,'utf8'),lock.airDatepicker)) {
-      missing.push({name:'Frappe 的 air-datepicker 提交与锁不一致',...lock.airDatepicker,path});
+    const source = sources.frappe;
+    try {
+      if (!airDatepickerLocked(lockedText(source,'yarn.lock'),lock.airDatepicker)) {
+        missing.push({name:'Frappe 的 air-datepicker 提交与锁不一致',...lock.airDatepicker,path:source.path});
+      }
+    } catch {
+      missing.push({name:'Frappe Yarn 锁',path:source.path,commit:source.commit});
     }
   }
   const air = airDatepickerReferences(lock.airDatepicker);
@@ -295,6 +317,10 @@ function checkDependencies(id,{tools = join(homedir(),'tataku'),input = join(too
     }
   }
   const packages = npmInput ? npmPackages(npmInput) : [];
+  if (food && !uryCache && packages.some(([,entry])=>!npmCached(cache.npm,entry.integrity))) {
+    const preparedCache = common('ury-beta-npm');
+    if (packages.every(([,entry])=>npmCached(preparedCache,entry.integrity))) cache.npm = preparedCache;
+  }
   for (const [name,entry] of packages) {
     if (!npmCached(cache.npm,entry.integrity)) {
       missing.push({name,version:entry.version,source:entry.resolved,path:cache.npm});
@@ -304,7 +330,7 @@ function checkDependencies(id,{tools = join(homedir(),'tataku'),input = join(too
   if (module.php && sources['hi-events'].available) {
     checkTicketVendor({source:sources['hi-events'],php,cache,missing});
   }
-  return {id,lock,sources,node,python,npm,npmLock,yarn,pnpm,postgres,sandbox,cache,missing,runtimeMissing,
+  return {id,lock,sources,node,python,npm,npmLock,yarn,pnpm,php,postgres,sandbox,cache,missing,runtimeMissing,
     npmPackages:packages.length};
 }
 
@@ -409,8 +435,9 @@ function readApplicationEntry(root, folder) {
 }
 
 export async function stageApplications({root, node, run, env, local, selected, platform}, source) {
-  if (selected) requireModuleDelivery(selected);
-  const allowed = selected ? [selected] : applicationModules();
+  const base = pathToFileURL(root + sep);
+  if (selected) requireModuleDelivery(selected,base);
+  const allowed = selected ? [selected] : applicationModules(applicationBundleFeature({platform,local}),base);
   const catalog = [];
   const entries = (selected ? [selected] : applicationEntries()).sort().map(id => readApplicationEntry(root,id));
   ok(new Set(entries.map(({url})=>new URL(url).origin)).size===entries.length, '应用地址重复');
@@ -426,7 +453,7 @@ export async function stageApplications({root, node, run, env, local, selected, 
   }
   if (selected) ok(catalog.length === 1 && catalog[0].id === selected, '选定模块运行件未产出');
   else {
-    requireDesktopApplications(platform,catalog);
+    requireDesktopApplications(platform,catalog,{local,base});
     // 桌面入口和自启偏好读取产品声明，运行清单只记录本包交付的宿主。
     for (const {id,icon} of entries) {
       if (!allowed.includes(id)) cpSync(join(root,'assets/icons',icon),join(source,'icons',icon));
@@ -465,11 +492,18 @@ function prepareYarn({stage,run},{node,yarn,cache},directories) {
 }
 
 function prepareFrappeYarn(workspace, dependencies) {
-  const {bench,apps} = workspace;
+  const {bench,apps,run} = workspace;
+  const {node,yarn} = dependencies;
   const projects = ['frappe'];
-  if (apps.includes('erpnext')) projects.push('erpnext','erpnext/banking');
+  const islands = [];
+  if (apps.includes('erpnext')) {
+    projects.push('erpnext','erpnext/banking');
+    islands.push('erpnext/islands');
+  }
   if (apps.includes('hrms')) projects.push('hrms','hrms/frappe-ui','hrms/frontend','hrms/roster');
+  projects.push(...islands);
   prepareYarn(workspace,dependencies,projects.map(name=>join(bench,'apps',name)));
+  for (const project of islands) run(node,[yarn,'run','postinstall'],join(bench,'apps',project));
 }
 
 function buildFrappeFrontend(workspace, dependencies) {
@@ -530,9 +564,11 @@ function collectFrappeAssets({bench,stage,apps}, assets) {
 }
 
 function verifyFrappeRuntime(id,runtime) {
-  const pages = id === 'tuyufood'
-    ? ['ury','pos','order'].map(page=>join('bench/apps/ury/ury/www',page + '.html'))
-    : ['bench/apps/kamra/kamra/www/kamra.py','bench/sites/assets/kamra/frontend/index.html'];
+  const pages = {
+    tuyufood:['ury','pos','order'].map(page=>join('bench/apps/ury/ury/www',page + '.html')),
+    tuyuhotel:['bench/apps/kamra/kamra/www/kamra.py','bench/sites/assets/kamra/frontend/index.html'],
+    tuyufactory:['bench/apps/frappe/frappe/www/desk.html','bench/apps/erpnext/erpnext/hooks.py'],
+  }[id];
   for (const path of ['runtime.py','python/bin/python3','bench/sites/apps.txt','bench/sites/assets/assets.json',...pages]) {
     const file = join(runtime,path);
     ok(existsSync(file) && realpathSync(file).startsWith(realpathSync(runtime) + sep) && statIsNonempty(file),
@@ -574,7 +610,10 @@ function assembleFrappe({bench,stage}, runtime) {
 
 function portablePython(platform,version,env) {
   // 本机解释器可供离线验证。装配时使用按目标架构准备的独立运行件。
-  const input = env.CITIZENCHAIN_ONAPP_PYTHON;
+  const local = platform === 'macos'
+    ? join(env.CITIZENCHAIN_TATAKU ?? join(homedir(),'tataku'),'libraries','python-' + version,'macos-' + process.arch)
+    : undefined;
+  const input = env.CITIZENCHAIN_ONAPP_PYTHON ?? (local && existsSync(local) ? local : undefined);
   ok(input && isAbsolute(input),'缺少可随包运行的 Python 3.14.3：CITIZENCHAIN_ONAPP_PYTHON');
   const python = join(input,'bin/python3');
   ok(existsSync(python),'Python 运行件缺少 bin/python3');
@@ -595,6 +634,7 @@ export function buildFrappeRuntime(id,env) {
   ok(work && resolve(work).startsWith(join(root,'target','build') + sep),'业务装配目录无效');
   const dependencies = checkDependencies(id,{
     tools:env.CITIZENCHAIN_TATAKU,input:env.CITIZENCHAIN_ONAPP_INPUT,env,
+    archiveUpstream:id === 'tuyufactory',
   });
   ok(!dependencies.missing.length,id + ' 缺少离线构建依赖：' + JSON.stringify(dependencies.missing));
   const python = portablePython(platform,dependencies.lock.python,env);
@@ -688,17 +728,72 @@ function prepareVoyant({stage,run,extract},{node,pnpm,cache}) {
   extract('voyant',directory);
   run('/bin/cp',['-cR',cache.pnpm,store]);
   const path = join(directory,'pnpm-lock.yaml'), original = readFileSync(path,'utf8');
-  const {overrides} = readJson(join(directory,'package.json')).pnpm;
+  const {overrides} = readJson(join(directory,'package.json')).pnpm ?? {};
   // 上游清单中的 overrides 写入临时冻结输入，原始解析项保持不变。
   if (overrides && !original.includes('\noverrides:\n')) {
     ok(original.includes('\nimporters:\n'),'Voyant 原锁缺少 importer 段');
     const rows = Object.entries(overrides).map(([name,version])=>`  ${JSON.stringify(name)}: ${JSON.stringify(version)}`);
     writeFileSync(path,original.replace('\nimporters:\n',`\noverrides:\n${rows.join('\n')}\n\nimporters:\n`));
   }
-  // operator 工作区由 apps/operator/package.json 声明，依赖闭包由原锁展开。
+  // 工作区名称由原锁及运营模板声明。
   run(node,[pnpm,'--filter','operator...',
     'install','--offline','--frozen-lockfile','--ignore-scripts','--store-dir',store],directory,
     {npm_config_manage_package_manager_versions:'false'});
+  return directory;
+}
+
+function nativeRuntime(id, env) {
+  const platform = env.CITIZENCHAIN_BUILD_PLATFORM;
+  const work = env.CITIZENCHAIN_WORK_DIR;
+  ok(platform === 'macos', id + ' 缺少目标平台运行闭包：' + platform);
+  ok(work && resolve(work).startsWith(join(root, 'target', 'build') + sep), '业务装配目录无效');
+  const dependencies = checkDependencies(id, {
+    tools:env.CITIZENCHAIN_TATAKU, input:env.CITIZENCHAIN_ONAPP_INPUT, env, archiveUpstream:true,
+  });
+  ok(!dependencies.missing.length && !dependencies.runtimeMissing.length,
+    id + ' 缺少原锁运行依赖：' + JSON.stringify([...dependencies.missing, ...dependencies.runtimeMissing]));
+  return { dependencies, output: join(work, 'resources/onapp-bin/modules', id, 'runtime') };
+}
+
+export function buildTicketRuntime(env) {
+  const {dependencies,output} = nativeRuntime('tuyuticket', env);
+  withOfflineSources(dependencies, workspace => {
+    const {stage,run,extract} = workspace;
+    const source = join(stage,'hi-events');
+    extract('hi-events',source);
+    const frontend = join(source,'frontend');
+    prepareYarn(workspace,dependencies,[frontend]);
+    run(dependencies.node,[dependencies.yarn,'run','build'],frontend);
+    for (const resource of ['dist/client','dist/server','server.js']) {
+      ok(existsSync(join(frontend,resource)),'Hi.Events 前端构建件缺失：' + resource);
+    }
+    mkdirSync(output,{recursive:true});
+    cpSync(join(source,'backend'),join(output,'backend'),{recursive:true});
+    cpSync(dependencies.cache.vendor,join(output,'backend/vendor'),{recursive:true});
+    cpSync(frontend,join(output,'frontend'),{recursive:true,verbatimSymlinks:true});
+    cpSync(dirname(dirname(dependencies.php)),join(output,'php'),{
+      recursive:true,verbatimSymlinks:true,
+    });
+  });
+}
+
+export function buildTourRuntime(env) {
+  const {dependencies,output} = nativeRuntime('tuyutour', env);
+  withOfflineSources(dependencies, workspace => {
+    const directory = prepareVoyant(workspace,dependencies);
+    const template = join(directory,'templates/operator');
+    ok(readJson(join(template,'package.json')).name === 'operator','Voyant 原锁运营模板缺失');
+    const destination = join(workspace.stage,'operator-runtime');
+    workspace.run(dependencies.node,[dependencies.pnpm,'run','build:tuyu'],template,{
+      TUYU_VOYANT_OUTPUT_DIR:destination,npm_config_manage_package_manager_versions:'false',
+    });
+    for (const resource of ['server/index.mjs','migration/migrate.mjs','migrations/meta/_journal.json']) {
+      ok(statIsNonempty(join(destination,resource)),'Voyant 运行件缺失：' + resource);
+    }
+    mkdirSync(dirname(output),{recursive:true});
+    cpSync(destination,output,{recursive:true});
+    cpSync(realpathSync(dependencies.node),join(output,'node'));
+  });
 }
 
 function prepareDependencies(dependencies, site) {
@@ -737,7 +832,7 @@ export function onappCommand([action,platform,id,input,extra]) {
   if (action === 'test') {
     if (input === 'structure') {
       execFileSync(process.execPath,['--test',
-        '--test-name-pattern=整包只交付有业务配方|只有构建配方|途遇餐饮离线核对|链上应用整包、独立模块',
+        '--test-name-pattern=整包只交付有业务配方|独立模块需要业务特性和配方|途遇餐饮使用仓内上游|链上应用整包、独立模块',
         'onstate/src/tests/structure.mjs'],{cwd:root,stdio:'inherit'});
       return;
     }
@@ -765,7 +860,8 @@ export function onappCommand([action,platform,id,input,extra]) {
     ok(air?.repository===official.repository && air.commit===official.commit,
       '候选复查的 air-datepicker 必须使用原锁来源和提交');
   }
-  const dependencies = checkDependencies(id,{input,sourceLock:candidate,npmLock});
+  const dependencies = checkDependencies(id,{input,sourceLock:candidate,npmLock,
+    archiveUpstream:!candidate && ['tuyuticket','tuyutour','tuyufactory'].includes(id)});
   const {lock,npmPackages,missing,runtimeMissing} = dependencies;
   console.log(JSON.stringify({id,apps:Object.keys(lock.apps),npmPackages,missing:[...missing,...runtimeMissing]},null,2));
   if (missing.length || runtimeMissing.length) process.exitCode = 1;

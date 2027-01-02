@@ -108,9 +108,7 @@ fn postgres_isolates_subjects_and_modules() {
         let secret = "a".repeat(64);
         let db = store.application_database(app, &first, &secret).unwrap();
         assert_eq!(db.name, format!("{first}_{suffix}"));
-        if matches!(app, Application::Hotel) {
-            assert_eq!(db.schema, "module_tuyuhotel");
-        }
+        assert_eq!(db.schema, format!("module_{suffix}"));
         let other = store.application_database(app, &second, &secret).unwrap();
         let mut access = Config::new();
         access.host(&db.host).port(db.port).user(&db.role).password(&secret);
@@ -126,6 +124,16 @@ fn postgres_isolates_subjects_and_modules() {
         assert_eq!(access.connect(NoTls).unwrap().query_one("SELECT id FROM fixture", &[]).unwrap().get::<_, i32>(0), 1);
         previous = Some(db.name);
     }
+    let management = store.subject(&first, Application::Private).unwrap();
+    management.with_client(|db| {
+        let row = db.query_one(
+            "SELECT has_schema_privilege('staff','CREATE'), has_database_privilege(current_database(),'CREATE')",
+            &[],
+        ).map_err(|error| error.to_string())?;
+        assert!(row.get::<_, bool>(0));
+        assert!(!row.get::<_, bool>(1));
+        Ok(())
+    }).unwrap();
     let person = "CN951-CTZN1-539598435-2026";
     assert!(store.existing(person, Application::Personal).is_err());
     let personal = store.subject(person, Application::Personal).unwrap();
@@ -218,8 +226,6 @@ fn postgres_isolates_subjects_and_modules() {
     let device = TuyuWorkDevice {
         grant_id: "grant".into(),
         person_cid: first.clone(),
-        user_name: "tuyuwork@example.invalid".into(),
-        can_charge: false,
         paired: false,
     };
     tuyuwork.invite(&device, "invite-fixture", 100).unwrap();
@@ -285,11 +291,11 @@ fn postgres_isolates_subjects_and_modules() {
             .unwrap()
     );
     assert!(
-        !tuyuwork
+        tuyuwork
             .session("tuyuwork-session", 23)
             .unwrap()
             .unwrap()
-            .can_charge
+            .paired
     );
     assert!(other.session("tuyuwork-session", 23).unwrap().is_none());
     assert!(

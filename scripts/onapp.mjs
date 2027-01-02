@@ -2,15 +2,15 @@
 import {mkdirSync} from 'node:fs';
 import {join} from 'node:path';
 import {
-  checkFoodDependencies, deliversModule, frontendLocks, onappCommand, requireDesktopApplications,
+  applicationBundleFeature, checkFoodDependencies, deliversModule, frontendLocks, onappCommand, requireDesktopApplications,
   requireModuleDelivery, stageApplications, validateResources, writeApplications,
 } from '../onapp/src/frontend/build.mjs';
 
-export {checkFoodDependencies, deliversModule, frontendLocks, requireDesktopApplications, requireModuleDelivery, validateResources};
+export {applicationBundleFeature, checkFoodDependencies, deliversModule, frontendLocks, requireDesktopApplications, requireModuleDelivery, validateResources};
 export const executable = 'onapp';
 
 export async function buildApplications(context) {
-  const {resources, node, env, local, selected, run} = context;
+  const {resources, node, env, local, selected, platform, run} = context;
   const host = selected === executable;
   const source = join(resources, host ? 'module' : 'onapp-bin');
   const catalog = host ? [] : await stageApplications(context, source);
@@ -19,9 +19,9 @@ export async function buildApplications(context) {
   if (host) mkdirSync(source, {recursive:true});
   else if (selected !== 'offbank') run(node, ['onapp/src/frontend/build.mjs']);
 
-  const feature = host ? 'platform' : selected;
+  const feature = host ? 'platform' : selected ?? applicationBundleFeature({platform,local});
   const offline = selected && local ? ['--offline'] : [];
-  const features = feature ? ['--no-default-features', '--features', feature] : [];
+  const features = ['--no-default-features', '--features', feature];
   run(env.CARGO || 'cargo', ['--config', 'config.toml', 'build', '--release', '--locked',
     ...offline, ...features, '-p', executable, '--bin', executable]);
   if (!host) writeApplications(context, source, catalog);

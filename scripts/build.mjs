@@ -3,10 +3,9 @@ import {chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync
 import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
-import {buildApplications, deliversModule, executable as applicationExecutable, frontendLocks, requireModuleDelivery, validateResources as validateApplicationResources} from './onapp.mjs';
+import {applicationBundleFeature, buildApplications, deliversModule, executable as applicationExecutable, frontendLocks, requireModuleDelivery, validateResources as validateApplicationResources} from './onapp.mjs';
 import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease,moduleVersionParts,moduleBuildVersion} from './config.mjs';
 
-const deliveredModules = moduleIds.filter(id => deliversModule(id));
 // Tauri 在资源装配之后才生成主程序。签名前核对它的动态库，禁止运行时加载构建机上的 OpenSSL。
 export function packageDarwinMain(artifact, root, run) {
   const contents = join(artifact, 'Contents');
@@ -145,6 +144,7 @@ if (import.meta.main && process.argv[2] === 'sign-module') {
 } else if (import.meta.main) {
 const root = resolve(import.meta.dirname, '..'), local = process.argv[2] === 'compile', platform = process.argv[local ? 3 : 2], plan = product.platforms[platform];
 const selected = process.argv[local ? 4 : 3];
+const deliveredModules = moduleIds.filter(id => deliversModule(id,undefined,applicationBundleFeature({platform,local})));
 if (selected) requireModuleDelivery(selected);
 const release = selected ? {...moduleRelease(selected), version: moduleBuildVersion(selected, {verify:true})} : undefined;
 const stateSelected = release?.group === 'onstate';

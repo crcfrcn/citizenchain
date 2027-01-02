@@ -369,10 +369,16 @@ test('整包只交付有业务配方的链上应用', ()=>{
    assert.throws(()=>requireDesktopApplications(platform,[...catalog,{id}]),/整包包含未交付模块/u);
   }
  }
- for(const id of ['tuyufood','tuyuhotel']){
+ const localMac=[...catalog,{id:'tuyufood'}];
+ assert.doesNotThrow(()=>requireDesktopApplications('macos',localMac,{local:true}));
+ assert.throws(()=>requireDesktopApplications('macos',catalog,{local:true}),
+  {message:'macos 整包缺少链上应用模块：tuyufood'});
+ assert.throws(()=>requireDesktopApplications('macos',localMac),/整包包含未交付模块/u);
+ assert.throws(()=>requireDesktopApplications('windows',localMac,{local:true}),/整包包含未交付模块/u);
+ for(const id of ['tuyufood','tuyuhotel','tuyufactory']){
   assert.doesNotThrow(()=>requireModuleDelivery(id));
  }
- for(const id of ['tuyuticket','tuyutour','tuyufactory']){
+ for(const id of ['tuyuticket','tuyutour']){
   assert.equal(moduleRelease(id).id,id);
   const fail={message:'模块缺少可交付的后端或构建配方：'+id};
   assert.throws(()=>requireModuleDelivery(id),fail);
@@ -393,10 +399,11 @@ test('独立模块需要业务特性和配方，整包还须明确启用',()=>{
   writeFileSync(recipe,'export const enabled = () => true;');
   assert.equal(deliversModule('tuyufood',root),false);
   assert.doesNotThrow(()=>requireModuleDelivery('tuyufood',root));
-  writeFileSync(manifest,'[features]\nall = ["platform", "tuyufood"]\ntuyufood = []\n');
-  assert.equal(deliversModule('tuyufood',root),true);
-  rmSync(recipe);
+  writeFileSync(manifest,'[features]\nall = ["platform"]\nall-macos-local = ["all", "tuyufood"]\ntuyufood = []\n');
   assert.equal(deliversModule('tuyufood',root),false);
+  assert.equal(deliversModule('tuyufood',root,'all-macos-local'),true);
+  rmSync(recipe);
+  assert.equal(deliversModule('tuyufood',root,'all-macos-local'),false);
   assert.throws(()=>requireModuleDelivery('tuyufood',root));
   mkdirSync(recipe);
   assert.equal(deliversModule('tuyufood',root),false);
@@ -433,16 +440,19 @@ test('链上应用整包、独立模块和公共宿主沿用各自的编译与�
  const tuyu=['tuyufood','tuyuhotel','tuyuticket','tuyutour','tuyufactory'].sort();
  try{
   mkdirSync(join(checkout,'assets/icons'),{recursive:true});
+  mkdirSync(join(checkout,'onapp/src'),{recursive:true});
+  writeFileSync(join(checkout,'onapp/src/Cargo.toml'),
+   '[features]\nall = ["offbank", "personal", "private"]\nall-macos-local = ["all", "tuyufood"]\nprivate = []\ntuyufood = []\n');
   for(const id of [...modules,...tuyu]){
    const module=join(checkout,'onapp',id);
    mkdirSync(module,{recursive:true});
    writeFileSync(join(module,'module.toml'),`id = "${id}"\nname = "${id}"\nicon = "${id==='offbank'?'bank.svg':id+'.png'}"\nurl = "https://${id}.example.invalid"\nversion = "1.0.0"\n`);
    if(tuyu.includes(id)){
     writeFileSync(join(checkout,'assets/icons',id+'.png'),readFileSync(join(root,'assets/icons',id+'.png')));
-    continue;
+    if(id!=='tuyufood') continue;
    }
    writeFileSync(join(module,'build.mjs'),"export const enabled = () => true; export const iconSource = 'icon';");
-   writeFileSync(join(module,'icon'),'fixture');
+   writeFileSync(join(module,'icon'),id==='tuyufood'?readFileSync(join(root,'assets/icons',id+'.png')):'fixture');
   }
   const target=join(checkout,'target');
   mkdirSync(join(target,'release'),{recursive:true});
@@ -456,13 +466,16 @@ test('链上应用整包、独立模块和公共宿主沿用各自的编译与�
   const bundle=await compile();
   assert.equal(bundle.source,join(checkout,'bundle/onapp-bin'));
   assert.equal(readFileSync(join(bundle.source,'onapp'),'utf8'),'fixture');
-  assert.deepEqual(JSON.parse(readFileSync(join(bundle.source,'modules.json'),'utf8')).map(({id})=>id),modules);
+  const localModules=[...modules,'tuyufood'];
+  assert.deepEqual(JSON.parse(readFileSync(join(bundle.source,'modules.json'),'utf8')).map(({id})=>id),localModules);
   assert.deepEqual(JSON.parse(readFileSync(join(bundle.source,'entries.json'),'utf8')).map(({id})=>id),
    [...modules,...tuyu]);
   for(const id of tuyu){
    assert.deepEqual(readFileSync(join(bundle.source,'icons',id+'.png')),readFileSync(join(root,'assets/icons',id+'.png')));
   }
-  assert.deepEqual(calls.filter(({args})=>args[0]==='supports-module').map(({args})=>args[1]),modules);
+  assert.deepEqual(calls.filter(({args})=>args[0]==='supports-module').map(({args})=>args[1]),localModules);
+  assert.deepEqual(calls.find(({program})=>program==='cargo').args.slice(-7),
+   ['--no-default-features','--features','all-macos-local','-p','onapp','--bin','onapp']);
   assert.equal(env.CITIZENCHAIN_ONAPP_MODULE,undefined);
 
   calls.length=0;
@@ -475,6 +488,12 @@ test('链上应用整包、独立模块和公共宿主沿用各自的编译与�
   assert.deepEqual(calls.find(({program})=>program==='cargo').args.slice(-7),
    ['--no-default-features','--features','private','-p','onapp','--bin','onapp']);
   assert.deepEqual(frontendLocks('private'),['crates/protocol/web/package-lock.json','onapp/private/frontend/package-lock.json']);
+
+  calls.length=0;
+  const food=await compile('tuyufood');
+  assert.deepEqual(JSON.parse(readFileSync(join(food.source,'modules.json'),'utf8')).map(({id})=>id),['tuyufood']);
+  assert.deepEqual(calls.find(({program})=>program==='cargo').args.slice(-7),
+   ['--no-default-features','--features','tuyufood','-p','onapp','--bin','onapp']);
 
   calls.length=0;
   const host=await compile('onapp');

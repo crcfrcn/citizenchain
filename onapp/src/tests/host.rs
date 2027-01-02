@@ -303,6 +303,39 @@ async fn merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
     use sha2::{Digest, Sha256};
     use sp_core::{Pair, sr25519};
 
+    struct BusinessFixture {
+        entry: &'static str,
+        binding: uuid::Uuid,
+        session: std::sync::Mutex<Option<(String, String)>>,
+    }
+
+    impl Backend for BusinessFixture {
+        fn verify(&self) -> Result<(), String> { Ok(()) }
+        fn workbench(&self) -> &'static str { modules::BUSINESS }
+        fn business_entry(&self) -> Option<&'static str> { Some(self.entry) }
+        fn business_session<'a>(&'a self, cid: &'a str, key: &'a str) -> Operation<'a, (uuid::Uuid, &'static str)> {
+            Box::pin(async move {
+                if self.session.lock().unwrap().as_ref().is_some_and(|(owner, digest)| owner == cid && digest == key) {
+                    Ok((self.binding, self.entry))
+                } else {
+                    Err(web::fail(StatusCode::UNAUTHORIZED, "业务会话已结束"))
+                }
+            })
+        }
+        fn admin<'a>(&'a self, _: &'a str, _: &'a str, _: Request<Body>) -> Operation<'a, Response> {
+            Box::pin(async { Err(web::fail(StatusCode::NOT_FOUND, "业务路径不存在")) })
+        }
+        fn public(&self, _: reqwest::Url, _: Request<Body>) -> Operation<'_, Response> {
+            Box::pin(async { Err(web::fail(StatusCode::NOT_FOUND, "业务域名不匹配")) })
+        }
+        fn logout<'a>(&'a self, key: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>> {
+            Box::pin(async move {
+                let mut session = self.session.lock().unwrap();
+                if session.as_ref().is_some_and(|(_, digest)| digest == key) { *session = None; }
+            })
+        }
+    }
+
     let socket = PathBuf::from(std::env::var_os("ONAPP_TEST_SESSION_SOCKET").unwrap());
     assert!(socket.is_absolute());
     let mut db = postgres::Config::new();
@@ -347,13 +380,23 @@ async fn merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
         let config = Config::load(&scratch.0, &scratch.0, id).unwrap();
         let host = config.origin.host_str().unwrap().to_owned();
         let origin = config.origin.origin().ascii_serialization();
-        let restaurant = id == "tuyufood" && cfg!(feature = "tuyufood");
-        assert_eq!(modules::supports(id), restaurant);
-        let backend: Arc<dyn Backend> = if restaurant {
-            modules::backend(&config, &store).unwrap()
-        } else {
-            assert!(modules::backend(&config, &store).is_err());
-            Arc::new(Example)
+        let delivered = match id {
+            "tuyuticket" | "tuyutour" => true,
+            "tuyufood" => cfg!(feature = "tuyufood"),
+            "tuyuhotel" => cfg!(feature = "tuyuhotel"),
+            "tuyufactory" => cfg!(feature = "tuyufactory"),
+            _ => false,
+        };
+        assert_eq!(modules::supports(id), delivered, "{id}");
+        let business = if delivered {
+            let native = modules::backend(&config, &store).unwrap();
+            let entry = native.business_entry().unwrap();
+            if id == "tuyufood" { assert_eq!(entry, "/ury/dashboard"); }
+            Some(Arc::new(BusinessFixture { entry, binding: uuid::Uuid::new_v4(), session: Default::default() }))
+        } else { None };
+        let backend: Arc<dyn Backend> = match &business {
+            Some(fixture) => fixture.clone(),
+            None => Arc::new(Example),
         };
         let workbench = backend.workbench();
         let auth = Auth {
@@ -406,6 +449,9 @@ async fn merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
         let token = format!("{cid}.{}", uuid::Uuid::new_v4().simple());
         let digest = hex::encode(Sha256::digest(token.as_bytes()));
         records.redeem_challenge(&challenge, &scoped_flow, &digest, now, now + 900).unwrap();
+        if let Some(fixture) = &business {
+            *fixture.session.lock().unwrap() = Some((cid.into(), digest.clone()));
+        }
         assert!(records.redeem_challenge(&challenge, &scoped_flow, &digest, now, now + 900).is_err(), "{id}");
         assert_eq!(records.session_actor(&digest, now).unwrap(), Some((cid.to_owned(), account.clone())), "{id}");
         assert_eq!(app.clone().oneshot(poll(browser)).await.unwrap().status(), StatusCode::NOT_FOUND, "{id}");
@@ -418,12 +464,12 @@ async fn merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
         let missing = app.clone().oneshot(submit_request).await.unwrap();
         assert_eq!(missing.status(), StatusCode::BAD_REQUEST, "{id}");
         println!("{id} {origin} {workbench} scope and registration payload verified");
-        sessions.push((id, app, host, origin, workbench, flow_cookie.to_owned(), token));
+        sessions.push((id, app, host, origin, workbench, flow_cookie.to_owned(), token, business));
     }
 
-    for (id, app, host, origin, workbench, flow, token) in &sessions {
+    for (id, app, host, origin, workbench, flow, token, business) in &sessions {
         let cookie = |token: &str| format!("{flow}; {SESSION_COOKIE}={token}");
-        for (owner, _, _, _, _, _, presented_token) in &sessions {
+        for (owner, _, _, _, _, _, presented_token, _) in &sessions {
             let response = app.clone().oneshot(Request::get("/api/onapp/host/boot")
                 .header(header::HOST, host).header(header::COOKIE, cookie(presented_token))
                 .body(Body::empty()).unwrap()).await.unwrap();
@@ -438,16 +484,23 @@ async fn merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
                 if *owner == *id {
                     assert_eq!(entry.status(), StatusCode::OK);
                     let html = axum::body::to_bytes(entry.into_body(), 65536).await.unwrap();
-                    assert!(std::str::from_utf8(&html).unwrap().contains("src=\"/ury/dashboard\""));
+                    let entry = business.as_ref().unwrap().entry;
+                    assert!(std::str::from_utf8(&html).unwrap().contains(&format!("src=\"{entry}\"")));
                 } else {
                     assert_eq!(entry.headers()[header::LOCATION], "/login");
                 }
             }
         }
-        let response = app.clone().oneshot(Request::post("/api/onapp/host/logout")
-            .header(header::HOST, host).header(header::ORIGIN, origin)
-            .header(header::COOKIE, cookie(token)).body(Body::empty()).unwrap()).await.unwrap();
-        assert!(response.status().is_redirection(), "{id}");
+        let mut logout = Request::post("/api/onapp/host/logout")
+            .header(header::HOST, host).header(header::ORIGIN, origin).header(header::COOKIE, cookie(token));
+        if let Some(fixture) = business { logout = logout.header("x-onapp-workbench", fixture.binding.to_string()); }
+        let response = app.clone().oneshot(logout.body(Body::empty()).unwrap()).await.unwrap();
+        if let Some(fixture) = business {
+            assert_eq!(response.status(), StatusCode::NO_CONTENT, "{id}");
+            assert!(fixture.session.lock().unwrap().is_none(), "{id}");
+        } else {
+            assert!(response.status().is_redirection(), "{id}");
+        }
         assert!(response.headers()[header::SET_COOKIE].to_str().unwrap().contains("Max-Age=0"), "{id}");
         let response = app.clone().oneshot(Request::get(*workbench)
             .header(header::HOST, host).header(header::COOKIE, cookie(token))
@@ -589,11 +642,10 @@ impl Backend for Example {
         true
     }
 
-    fn tuyuwork_labels(&self) -> Value {
-        json!({})
-    }
-    fn valid_employee(&self, name: &str) -> bool {
-        !name.is_empty()
+    fn business_session<'a>(&'a self, _: &'a str, _: &'a str)
+        -> Operation<'a, (uuid::Uuid, &'static str)>
+    {
+        Box::pin(async { Ok((uuid::Uuid::nil(), "/employee")) })
     }
 
     fn upstream_path(&self, path: &str) -> bool {
@@ -604,14 +656,14 @@ impl Backend for Example {
         path == "/employee/logout"
     }
 
-    fn staff_web<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str, can_charge: bool)
+    fn staff_web<'a>(&'a self, _: &'a str, person: &'a str, _: &'a str)
         -> Operation<'a, String>
     {
         Box::pin(async move {
-            if can_charge {
+            if person == "fixture" {
                 Ok("/employee".into())
             } else {
-                Err(web::fail(StatusCode::FORBIDDEN, "测试工作台要求收款授权"))
+                Err(web::fail(StatusCode::FORBIDDEN, "测试员工没有业务岗位"))
             }
         })
     }
@@ -1677,16 +1729,25 @@ macro_rules! tuyuwork_host_tests {
 
             let scratch = Scratch::new();
             let port = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
-            let cluster = onpsql::Cluster::start(onpsql::db::embedded::Config {
+            let config = onpsql::db::embedded::Config {
                 bin: std::env::var_os("ONPSQL_TEST_PG_BIN").unwrap().into(),
                 data: scratch.0.join("pgdata"),
                 archive: None,
                 port,
-            }).unwrap();
-            let databases = onpsql::Store::open(&cluster.maintenance_url()).unwrap();
+            };
+            let (_cluster, databases) = tokio::task::spawn_blocking(move || {
+                let cluster = onpsql::Cluster::start(config).unwrap();
+                let databases = onpsql::Store::open(&cluster.maintenance_url()).unwrap();
+                (cluster, databases)
+            }).await.unwrap();
             let cid = "GZ003-SFGT4-501251921-2026";
             let other = "GZ018-SFGYR-201206100-2026";
-            let applications = [Application::Food, Application::Hotel];
+            let applications = [
+                Application::Food,
+                Application::Hotel,
+                Application::Ticket,
+                Application::Tour,
+            ];
 
             std::fs::create_dir(scratch.0.join("frontend")).unwrap();
             std::fs::write(scratch.0.join("frontend/index.html"), r#"<div id="root"></div>"#).unwrap();
@@ -1723,8 +1784,7 @@ macro_rules! tuyuwork_host_tests {
                 let invite = digest(random().as_bytes());
                 let now = now();
                 paired.invite(&TuyuWorkDevice {
-                    grant_id: grant.clone(), user_name: "employee".into(), person_cid: "fixture".into(),
-                    can_charge: true, paired: false,
+                    grant_id: grant.clone(), person_cid: "fixture".into(), paired: false,
                 }, &invite, now + 90).unwrap();
                 paired.challenge(&grant, &device, Some(&invite), &wallet, &id, now, now + 90).unwrap();
                 assert!(paired.consume(&grant, &device, &id, now).unwrap().is_some());
@@ -1759,13 +1819,219 @@ macro_rules! tuyuwork_host_tests {
                 paired.revoke(&grant, now + 1).unwrap();
                 let ended = app.oneshot(request("/employee", cookie)).await.unwrap();
                 assert_eq!(ended.headers()[header::LOCATION], "/login");
-                let denied = backend.staff_web(cid, "fixture", &key, false).await.unwrap_err();
+                let denied = backend.staff_web(cid, "unassigned", &key).await.unwrap_err();
                 assert_eq!(denied.0, StatusCode::FORBIDDEN);
             }
         }
     };
 }
 
+
+#[cfg(test)]
+macro_rules! native_staff_tests {
+    () => {
+        use super::*;
+        use axum::Router;
+        use std::{net::TcpListener, sync::atomic::{AtomicBool, AtomicUsize, Ordering}};
+
+        fn credential(email: &str) -> Credential {
+            Credential { email: email.into(), password: "fixture".into(), name: Some("员工".into()), member_id: None }
+        }
+
+        async fn upstream(module: Module, router: Router) -> (NativeStaff, Url) {
+            let _ = rustls::crypto::ring::default_provider().install_default();
+            let certificate = rcgen::generate_simple_self_signed(vec!["localhost".into()]).unwrap();
+            let pem = certificate.cert.pem();
+            let socket = TcpListener::bind("127.0.0.1:0").unwrap();
+            socket.set_nonblocking(true).unwrap();
+            let address = socket.local_addr().unwrap();
+            let listener = axum_server::tls_rustls::RustlsConfig::from_pem(
+                pem.as_bytes().to_vec(), certificate.key_pair.serialize_pem().into_bytes(),
+            ).await.unwrap();
+            let handle = axum_server::Handle::new();
+            tokio::spawn(axum_server::from_tcp_rustls(socket, listener).unwrap()
+                .handle(handle.clone()).serve(router.into_make_service()));
+            handle.listening().await.unwrap();
+            let client = reqwest::Client::builder().https_only(true).no_proxy()
+                .resolve("localhost", address).redirect(reqwest::redirect::Policy::none())
+                .add_root_certificate(reqwest::Certificate::from_pem(pem.as_bytes()).unwrap()).build().unwrap();
+            let backend = NativeStaff { module, origin: "https://staff.example.invalid/".parse().unwrap(),
+                store: onpsql::Store::empty(), client, sessions: Default::default(), team: Default::default() };
+            (backend, format!("https://localhost:{}/", address.port()).parse().unwrap())
+        }
+
+        #[test]
+        fn staff_session_requires_same_institution_and_assignment() {
+            let original = vec![("editor".into(), "first".into())];
+            let reappointed = vec![("editor".into(), "second".into())];
+            let scope = Scope::new("institution-a", "employee", Some(original.clone()));
+            assert!(scope.permits("institution-a", Some(&original)));
+            assert!(!scope.permits("institution-b", Some(&original)));
+            assert!(!scope.permits("institution-a", Some(&reappointed)));
+            assert!(!scope.permits("institution-a", Some(&Vec::new())));
+            assert!(!scope.permits("institution-a", None));
+            assert_eq!(Module::Tour.role(&original), Some("editor"));
+            assert_eq!(Module::Tour.role(&[("owner".into(), "first".into())]), None);
+            assert_eq!(Module::Ticket.role(&[("VIEWER".into(), "first".into())]), Some("VIEWER"));
+        }
+
+        #[tokio::test]
+        async fn ticket_staff_requires_active_member_and_expected_role() {
+            let logged_in = Arc::new(AtomicBool::new(false));
+            let active = Arc::new(AtomicBool::new(true));
+            let member_reads = Arc::new(AtomicUsize::new(0));
+            let router = Router::new().fallback({
+                let logged_in = logged_in.clone();
+                let active = active.clone();
+                let member_reads = member_reads.clone();
+                move |request: Request| {
+                    let logged_in = logged_in.clone();
+                    let active = active.clone();
+                    let member_reads = member_reads.clone();
+                    async move {
+                        match request.uri().path() {
+                            ticket_api::LOGIN => {
+                                let body = to_bytes(request.into_body(), 4096).await.unwrap();
+                                let body: Value = serde_json::from_slice(&body).unwrap();
+                                assert_eq!(body["account_id"], 42);
+                                assert_eq!(body["email"], "employee@example.invalid");
+                                logged_in.store(true, Ordering::SeqCst);
+                                ([("x-auth-token", "fixture-ticket")], Body::empty()).into_response()
+                            }
+                            ticket_api::MEMBER => {
+                                member_reads.fetch_add(1, Ordering::SeqCst);
+                                assert_eq!(request.headers()[header::COOKIE], "token=fixture-ticket");
+                                if !logged_in.load(Ordering::SeqCst) { return StatusCode::UNAUTHORIZED.into_response(); }
+                                axum::Json(json!({"data":{"email":"employee@example.invalid","account_id":42,
+                                    "status":if active.load(Ordering::SeqCst) { "ACTIVE" } else { "INVITED" },
+                                    "role":"VIEWER"}})).into_response()
+                            }
+                            ticket_api::LOGOUT => {
+                                logged_in.store(false, Ordering::SeqCst);
+                                StatusCode::NO_CONTENT.into_response()
+                            }
+                            _ => StatusCode::UNAUTHORIZED.into_response(),
+                        }
+                    }
+                }
+            });
+            let (backend, origin) = upstream(Module::Ticket, router).await;
+            let employee = credential("employee@example.invalid");
+            let site = Site { origin: origin.to_string(), account_id: Some(42), manager: None, publishable_key: None };
+            let cookie = backend.ticket_login(&origin, &site, &employee, "VIEWER").await.unwrap();
+            assert_eq!(member_reads.load(Ordering::SeqCst), 1);
+            backend.sign_out(&origin, &cookie).await.unwrap();
+            assert_eq!(member_reads.load(Ordering::SeqCst), 2);
+            assert!(!logged_in.load(Ordering::SeqCst));
+            assert_eq!(backend.ticket_login(&origin, &site, &employee, "ADMIN").await.unwrap_err().0, StatusCode::FORBIDDEN);
+            active.store(false, Ordering::SeqCst);
+            assert_eq!(backend.ticket_login(&origin, &site, &employee, "VIEWER").await.unwrap_err().0, StatusCode::FORBIDDEN);
+            assert!(!logged_in.load(Ordering::SeqCst));
+        }
+
+        #[tokio::test]
+        async fn tour_staff_redeems_invite_and_retries_only_while_departed() {
+            const MEMBER: &str = "43753e54-3c4c-4f12-aa60-d64e77201a31";
+            let redeemed = Arc::new(AtomicBool::new(false));
+            let signed = Arc::new(AtomicBool::new(false));
+            let fail_next = Arc::new(AtomicBool::new(false));
+            let deactivation_requests = Arc::new(AtomicUsize::new(0));
+            let router = Router::new().fallback({
+                let redeemed = redeemed.clone();
+                let signed = signed.clone();
+                let fail_next = fail_next.clone();
+                let deactivation_requests = deactivation_requests.clone();
+                move |request: Request| {
+                    let redeemed = redeemed.clone();
+                    let signed = signed.clone();
+                    let fail_next = fail_next.clone();
+                    let deactivation_requests = deactivation_requests.clone();
+                    async move {
+                        let path = request.uri().path();
+                        let manager = request.headers().get(header::COOKIE).is_some_and(|v| v == "voyant-admin.session_token=fixture-manager");
+                        match path {
+                            tour_api::LOGIN => {
+                                let body = to_bytes(request.into_body(), 4096).await.unwrap();
+                                let body: Value = serde_json::from_slice(&body).unwrap();
+                                let cookie = if body["email"] == "manager@example.invalid" {
+                                    "voyant-admin.session_token=fixture-manager; HttpOnly; Secure"
+                                } else {
+                                    assert!(redeemed.load(Ordering::SeqCst));
+                                    signed.store(true, Ordering::SeqCst);
+                                    "voyant-admin.session_token=fixture-employee; HttpOnly; Secure"
+                                };
+                                ([(header::SET_COOKIE, cookie)], Body::empty()).into_response()
+                            }
+                            tour_api::MEMBERS if manager => {
+                                let data = if redeemed.load(Ordering::SeqCst) {
+                                    vec![json!({"id":MEMBER,"email":"employee@example.invalid","roleId":"editor","status":"active"})]
+                                } else { Vec::new() };
+                                axum::Json(json!({"data":data})).into_response()
+                            }
+                            tour_api::INVITATIONS if manager => {
+                                let body = to_bytes(request.into_body(), 4096).await.unwrap();
+                                let body: Value = serde_json::from_slice(&body).unwrap();
+                                assert_eq!(body["roleId"], "editor");
+                                axum::Json(json!({"data":{"acceptUrl":format!("https://example.invalid/accept-invite?token={}","a".repeat(43))}})).into_response()
+                            }
+                            path if path == format!("/{}/{}/redeem", tour_api::REDEEM.trim_start_matches('/'), "a".repeat(43)) => {
+                                redeemed.store(true, Ordering::SeqCst);
+                                axum::Json(json!({"data":{"id":MEMBER}})).into_response()
+                            }
+                            tour_api::LOGOUT => {
+                                if !manager { signed.store(false, Ordering::SeqCst); }
+                                axum::Json(json!({"success":true})).into_response()
+                            }
+                            path if path == format!("{}/{MEMBER}", tour_api::MEMBERS) && manager => {
+                                assert_eq!(request.method(), Method::DELETE);
+                                deactivation_requests.fetch_add(1, Ordering::SeqCst);
+                                if fail_next.swap(false, Ordering::SeqCst) {
+                                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                                }
+                                signed.store(false, Ordering::SeqCst);
+                                axum::Json(json!({"data":{"id":MEMBER,"status":"deactivated"}})).into_response()
+                            }
+                            "/api/auth/admin/get-session" => {
+                                assert_eq!(request.uri().query(), Some("disableCookieCache=true"));
+                                let data = if !manager && signed.load(Ordering::SeqCst) {
+                                    json!({"user":{"id":MEMBER}})
+                                } else { Value::Null };
+                                axum::Json(data).into_response()
+                            }
+                            _ => StatusCode::NOT_FOUND.into_response(),
+                        }
+                    }
+                }
+            });
+            let (backend, origin) = upstream(Module::Tour, router).await;
+            let site = Site { origin: origin.to_string(), account_id: None,
+                manager: Some(credential("manager@example.invalid")), publishable_key: None };
+            let employee = credential("employee@example.invalid");
+            let cookie = backend.tour_staff_login(&origin, &site, &employee, "editor", true).await.unwrap();
+            assert!(redeemed.load(Ordering::SeqCst));
+            backend.sign_out(&origin, &cookie).await.unwrap();
+            assert!(!signed.load(Ordering::SeqCst));
+            let cookie = backend.tour_login(&origin, &employee).await.unwrap();
+            let manager = backend.tour_login(&origin, site.manager.as_ref().unwrap()).await.unwrap();
+            assert!(signed.load(Ordering::SeqCst));
+            let departed = AtomicBool::new(true);
+            fail_next.store(true, Ordering::SeqCst);
+            retry(|| async {
+                let result = backend.stop_departed_member(&origin, &manager, &employee,
+                    || Ok(departed.load(Ordering::SeqCst))).await;
+                if result.is_err() { departed.store(false, Ordering::SeqCst); }
+                result
+            }).await.unwrap();
+            assert_eq!(deactivation_requests.load(Ordering::SeqCst), 1);
+            assert!(signed.load(Ordering::SeqCst));
+            fail_next.store(true, Ordering::SeqCst);
+            retry(|| backend.stop_departed_member(&origin, &manager, &employee, || Ok(true))).await.unwrap();
+            assert_eq!(deactivation_requests.load(Ordering::SeqCst), 3);
+            assert!(!signed.load(Ordering::SeqCst));
+            backend.sign_out(&origin, &cookie).await.unwrap();
+        }
+    };
+}
 
 #[cfg(test)]
 macro_rules! application_module_tests {

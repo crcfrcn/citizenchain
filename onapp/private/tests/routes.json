@@ -11,6 +11,12 @@
   ["GET", "/api/node/institutions/GD001-SFGQ6-535265949-2026/appointment/person", true],
   ["POST", "/api/node/institutions/GD001-SFGQ6-535265949-2026/appointment/person", false],
   ["GET", "/api/node/institutions/ZS001-FRG07-249474503-2026/appointment/person", false],
+  ["GET", "/api/node/institutions/GD001-SFGQ6-535265949-2026/staff", true],
+  ["GET", "/api/node/institutions/GD001-SFGQ6-535265949-2026/staff/roles", true],
+  ["POST", "/api/node/institutions/GD001-SFGQ6-535265949-2026/staff/assign", true],
+  ["POST", "/api/node/institutions/GD001-SFGQ6-535265949-2026/staff/revoke", true],
+  ["POST", "/api/node/institutions/GD001-SFGQ6-535265949-2026/staff/roles", false],
+  ["POST", "/api/node/institutions/ZS001-FRG07-249474503-2026/staff/assign", false],
   [
     "GET",
     "/api/onstate/citizenpay/receipts",

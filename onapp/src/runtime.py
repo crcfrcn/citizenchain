@@ -130,7 +130,7 @@ def write_settings(path, settings):
 def runtime_paths(config):
     runtime = Path(__file__).resolve().parent
     apps = (runtime / "bench" / "sites" / "apps.txt").read_text(encoding="utf-8").splitlines()
-    business = {"tuyufood": "ury", "tuyuhotel": "kamra"}.get(config["module"])
+    business = {"tuyufood": "ury", "tuyuhotel": "kamra", "tuyufactory": "erpnext"}.get(config["module"])
     if not apps or apps[0] != "frappe" or business not in apps or any(
         not name.isidentifier() for name in apps
     ):
@@ -219,6 +219,10 @@ def setup_restaurant(config, configure=None):
             "installation_type": "minimal",
             "setup_ury_demo": False,
         })
+        if not frappe.is_setup_complete() or not frappe.db.exists("Company", config["company"]):
+            raise RuntimeError("原生公司初始化未完成")
+        # 公司向导与门店配置原本是两次请求，各有独立的提交边界。
+        frappe.db.commit()
     branch = config["company"]
     if not restaurant_ready(branch):
         if not frappe.is_setup_complete():
@@ -319,6 +323,34 @@ def verify_restaurant_retry(config):
         raise RuntimeError("隔离餐饮同库重试未完成")
 
 
+@contextlib.contextmanager
+def normalize_link_filters():
+    from frappe.core.doctype.doctype import doctype
+
+    validate = doctype.validate_fields
+
+    def validate_fields(meta):
+        # PostgreSQL 已解码 JSON 字段，原校验器的输入仍为 JSON 字符串。
+        normalized = []
+        try:
+            for field in meta.get("fields"):
+                value = field.get("link_filters")
+                if isinstance(value, (list, dict)):
+                    normalized.append((field, value))
+                    field.link_filters = json.dumps(value, ensure_ascii=False)
+            return validate(meta)
+        finally:
+            for field, value in normalized:
+                field.link_filters = value
+
+    doctype.validate_fields = validate_fields
+    try:
+        yield
+    finally:
+        doctype.validate_fields = validate
+
+
+@normalize_link_filters()
 def initialize(config, probe=False):
     import frappe
     from frappe.installer import _new_site, install_app
@@ -442,7 +474,7 @@ def worker():
         time.sleep(0.25)
 
 
-def issue_session(config, person):
+def issue_session(config, person, staff_roles=None):
     import frappe
     from frappe.app import init_request
     from werkzeug.wrappers import Request
@@ -452,29 +484,45 @@ def issue_session(config, person):
     ):
         raise RuntimeError("业务会话人员标识无效")
     restaurant = config["module"] == "tuyufood"
-    roles = {"URY Manager", "URY Cashier"} if restaurant else {"Hotel Admin"}
-    username = "onapp_" + hashlib.sha256(person.encode("ascii")).hexdigest()[:40]
+    staff = staff_roles is not None
+    if staff and (not isinstance(staff_roles, list) or not staff_roles
+                  or any(not isinstance(role, str) or not role for role in staff_roles)):
+        raise RuntimeError("员工业务岗位无效")
+    manager_roles = {
+        "tuyufood": {"URY Manager", "URY Cashier"},
+        "tuyuhotel": {"Hotel Admin"},
+        "tuyufactory": {"System Manager"},
+    }
+    roles = set(staff_roles) if staff else manager_roles[config["module"]]
+    prefix = "onapp_staff_" if staff else "onapp_"
+    username = prefix + hashlib.sha256(person.encode("ascii")).hexdigest()[:40]
     account = username + "@onapp.invalid"
     request = Request.from_values(base_url=config["origin"], environ_base={"REMOTE_ADDR": "127.0.0.1"})
     try:
         init_request(request)
         frappe.set_user("Administrator")
-        if not restaurant and not frappe.db.exists("Role", "Hotel Admin"):
+        if not staff and config["module"] == "tuyuhotel" and not frappe.db.exists("Role", "Hotel Admin"):
             # Kamra 原生 DocType 权限已引用此角色，补齐对应角色记录。
             frappe.get_doc({"doctype": "Role", "role_name": "Hotel Admin", "desk_access": 1}).insert(
                 ignore_permissions=True
             )
+        if staff and any(not frappe.db.exists("Role", role) for role in roles):
+            raise RuntimeError("员工岗位未在上游站点注册")
         if not frappe.db.exists("User", account):
             frappe.get_doc({
-                "doctype": "User", "email": account, "username": username, "first_name": "机构管理员",
+                "doctype": "User", "email": account, "username": username, "first_name": person if staff else "机构管理员",
                 "user_type": "System User", "send_welcome_email": 0,
                 "roles": [{"role": role} for role in sorted(roles)],
             }).insert(ignore_permissions=True)
         user = frappe.get_doc("User", account)
         assigned = {row.role for row in user.roles}
+        if staff and user.username == username and user.enabled and roles != assigned - {"Desk User"}:
+            user.set("roles", [{"role": role} for role in sorted(roles)])
+            user.save(ignore_permissions=True)
+            assigned = {row.role for row in user.roles}
         if user.username != username or not user.enabled or not roles <= assigned or assigned - roles - {"Desk User"}:
             raise RuntimeError("业务账号角色与模块合同不符")
-        if restaurant:
+        if restaurant and (not staff or bool(roles & {"URY Captain", "URY Cashier", "URY Manager", "URY Admin"})):
             branch = frappe.get_doc("Branch", config["company"])
             if not any(row.user == account for row in branch.user):
                 branch.append("user", {"user": account})
@@ -522,7 +570,7 @@ def control_sessions(config, stop):
             try:
                 with contextlib.redirect_stdout(sys.stderr):
                     request = json.loads(line)
-                    reply = issue_session(config, request["person"])
+                    reply = issue_session(config, request["person"], request.get("roles"))
             except Exception as error:
                 frame = traceback.extract_tb(error.__traceback__)[-1]
                 print(f"业务会话失败：{type(error).__name__} {Path(frame.filename).name}:{frame.lineno}",

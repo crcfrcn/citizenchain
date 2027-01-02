@@ -94,6 +94,17 @@ impl Application {
         matches!(self, Self::Food | Self::Hotel | Self::Ticket | Self::Tour | Self::Factory)
     }
 
+    fn business_schema(self) -> &'static str {
+        match self {
+            Self::Food => "module_tuyufood",
+            Self::Hotel => "module_tuyuhotel",
+            Self::Ticket => "module_tuyuticket",
+            Self::Tour => "module_tuyutour",
+            Self::Factory => "module_tuyufactory",
+            _ => "public",
+        }
+    }
+
     /// 仅接收规范 CID。个人多签账户不能充当人员或机构主体。
     pub fn database(self, cid: &str) -> Result<String, String> {
         use genesis::cid::code::{is_person_code, is_personal_code};
@@ -660,11 +671,7 @@ impl Store {
         }
         let name = application.database(cid)?;
         let role = application.role(cid)?;
-        let schema = match application {
-            Application::Food => "module_tuyufood",
-            Application::Hotel => "module_tuyuhotel",
-            _ => "public",
-        };
+        let schema = application.business_schema();
         let mut target = self.config.clone();
         target.dbname(&name);
         let host = match target.get_hosts() {
@@ -739,6 +746,23 @@ impl Store {
             }
             if !application.commercial() && !matches!(application, Application::Offbank) {
                 tx.batch_execute(&format!("ALTER SCHEMA public OWNER TO {role}")).map_err(|e| e.to_string())?;
+            }
+            if matches!(application, Application::Private) {
+                // 机构业务角色只在预配的人员结构内建表。
+                tx.batch_execute(&format!(
+                    "CREATE SCHEMA IF NOT EXISTS staff AUTHORIZATION {role};
+                     REVOKE ALL ON SCHEMA staff FROM PUBLIC;
+                     GRANT USAGE, CREATE ON SCHEMA staff TO {role}"
+                )).map_err(|_| "无法准备机构人员结构".to_owned())?;
+                for table in ["person", "assignment"] {
+                    let qualified = format!("staff.{table}");
+                    if tx.query_one("SELECT to_regclass($1) IS NOT NULL", &[&qualified])
+                        .map_err(|_| "无法核对机构人员表".to_owned())?.get::<_, bool>(0)
+                    {
+                        tx.batch_execute(&format!("GRANT SELECT, INSERT, UPDATE ON {qualified} TO {role}"))
+                            .map_err(|_| "无法准备机构人员表权限".to_owned())?;
+                    }
+                }
             }
             if let Some(password) = secret {
                 tx.batch_execute(&format!("ALTER ROLE {role} PASSWORD '{password}'"))
@@ -822,6 +846,40 @@ impl Store {
         Ok(pool)
     }
 
+    /// 只读取得当前机构站点原生岗位。尚未开通的站点不在此入口建库。
+    pub fn frappe_roles(&self, cid: &str, module: &str) -> Result<Vec<FrappeRole>, String> {
+        let application = Application::from_module(module)?;
+        if !matches!(application, Application::Food | Application::Hotel | Application::Factory) {
+            return Err("该模块未使用 Frappe 岗位目录".into());
+        }
+        let schema = application.business_schema();
+        self.site_pool(cid, application)?.with_client(|conn| {
+            let mut tx = conn.build_transaction().read_only(true).start()
+                .map_err(|error| error.to_string())?;
+            let rows = tx.query(&format!(r#"
+                SELECT role.name, coalesce(role.disabled, 0)=0, coalesce(role.is_custom, 0)<>0,
+                    NOT EXISTS (SELECT 1 FROM (
+                        SELECT parent, role, "write", "create", "delete" FROM {schema}."tabDocPerm"
+                        UNION ALL
+                        SELECT parent, role, "write", "create", "delete" FROM {schema}."tabCustom DocPerm"
+                    ) perm WHERE perm.role=role.name AND perm.parent IN
+                        ('User', 'Has Role', 'Role', 'Role Profile', 'User Permission', 'DocPerm',
+                         'Custom DocPerm', 'System Settings', 'Server Script')
+                        AND (perm."write"<>0 OR perm."create"<>0 OR perm."delete"<>0)),
+                    concat(coalesce(role.modified::text, ''), '|',
+                        coalesce((SELECT max(p.modified)::text FROM {schema}."tabDocPerm" p WHERE p.role=role.name), ''), '|',
+                        coalesce((SELECT max(p.modified)::text FROM {schema}."tabCustom DocPerm" p WHERE p.role=role.name), ''), '|',
+                        (SELECT count(*) FROM {schema}."tabDocPerm" p WHERE p.role=role.name), '|',
+                        (SELECT count(*) FROM {schema}."tabCustom DocPerm" p WHERE p.role=role.name))
+                FROM {schema}."tabRole" role ORDER BY role.name"#), &[])
+                .map_err(|error| error.to_string())?;
+            tx.commit().map_err(|error| error.to_string())?;
+            Ok(rows.into_iter().map(|row| FrappeRole {
+                name:row.get(0), enabled:row.get(1), custom:row.get(2), staff:row.get(3), revision:row.get(4),
+            }).collect())
+        })
+    }
+
     /// 员工设备只访问已开通的对应模块库。
     pub fn tuyuwork(&self, cid: &str, module: &str, chain: &str) -> Result<TuyuWorkStore, String> {
         let application = [Application::Food, Application::Hotel, Application::Tour,
@@ -836,6 +894,22 @@ impl Store {
 
 }
 
+pub struct FrappeRole {
+    pub name: String,
+    pub enabled: bool,
+    pub custom: bool,
+    pub staff: bool,
+    pub revision: String,
+}
+
+impl FrappeRole {
+    pub fn assignable(&self, roles: &[(&str, bool)]) -> bool {
+        self.enabled && self.staff
+            && !matches!(self.name.as_str(), "Administrator" | "System Manager" | "All" | "Guest")
+            && roles.iter().find(|&&(name, _)| name == self.name)
+                .map_or(self.custom, |&(_, assignable)| assignable)
+    }
+}
 pub fn institution_cid(value: &str) -> Result<String, String> {
     let cid =
         genesis::cid::number::validate_cid_number_format(value).map_err(|_| "机构 CID 格式无效")?;
@@ -864,8 +938,6 @@ pub struct TuyuWorkStore {
 pub struct TuyuWorkDevice {
     pub grant_id: String,
     pub person_cid: String,
-    pub user_name: String,
-    pub can_charge: bool,
     pub paired: bool,
 }
 
@@ -881,7 +953,7 @@ impl TuyuWorkStore {
             "CREATE SCHEMA IF NOT EXISTS tuyuwork;
              CREATE TABLE IF NOT EXISTS tuyuwork.device (
                 grant_id TEXT PRIMARY KEY, module_id TEXT NOT NULL, chain_hash TEXT NOT NULL,
-                person_cid TEXT NOT NULL, user_name TEXT NOT NULL, can_charge BOOLEAN NOT NULL,
+                person_cid TEXT NOT NULL,
                 invite_hash TEXT, invite_until BIGINT NOT NULL, device_id TEXT, wallet_code TEXT,
                 challenge_id TEXT, challenge_device TEXT, challenge_wallet TEXT, challenge_until BIGINT,
                 session_hash TEXT UNIQUE, session_until BIGINT, revoked_at BIGINT
@@ -890,21 +962,31 @@ impl TuyuWorkStore {
 
     pub fn devices(&self) -> Result<Vec<TuyuWorkDevice>, String> {
         self.db.with_client(|db| db.query(
-            "SELECT grant_id,person_cid,user_name,can_charge,device_id IS NOT NULL FROM tuyuwork.device
+            "SELECT grant_id,person_cid,device_id IS NOT NULL FROM tuyuwork.device
              WHERE module_id=$1 AND chain_hash=$2 AND revoked_at IS NULL
                AND (device_id IS NOT NULL OR invite_until > extract(epoch from now())) ORDER BY grant_id",
             &[&self.module, &self.chain],
         ).map(|rows| rows.iter().map(|row| TuyuWorkDevice { grant_id: row.get(0), person_cid: row.get(1),
-            user_name: row.get(2), can_charge: row.get(3), paired: row.get(4) }).collect())
+            paired: row.get(2) }).collect())
             .map_err(|error| error.to_string()))
     }
 
     pub fn invite(&self, grant: &TuyuWorkDevice, digest: &str, expires: i64) -> Result<(), String> {
-        self.db.with_client(|db| db.execute(
-            "INSERT INTO tuyuwork.device(grant_id,module_id,chain_hash,person_cid,user_name,can_charge,invite_hash,invite_until)
-             VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
-            &[&grant.grant_id,&self.module,&self.chain,&grant.person_cid,&grant.user_name,&grant.can_charge,&digest,&expires],
-        ).map(|_| ()).map_err(|error| error.to_string()))
+        self.db.with_client(|db| {
+            let legacy: bool = db.query_one(
+                "SELECT EXISTS (SELECT 1 FROM pg_attribute
+                 WHERE attrelid='tuyuwork.device'::regclass AND NOT attisdropped
+                   AND attnotnull AND attname IN ('user_name','can_charge'))", &[],
+            ).map_err(|error| error.to_string())?.get(0);
+            if legacy {
+                return Err("既有设备表须完成获准的权限字段迁移后才能签发新配对码".into());
+            }
+            db.execute(
+            "INSERT INTO tuyuwork.device(grant_id,module_id,chain_hash,person_cid,invite_hash,invite_until)
+             VALUES($1,$2,$3,$4,$5,$6)",
+            &[&grant.grant_id,&self.module,&self.chain,&grant.person_cid,&digest,&expires],
+            ).map(|_| ()).map_err(|error| error.to_string())
+        })
     }
 
     pub fn revoke(&self, grant: &str, now: i64) -> Result<(), String> {
@@ -981,11 +1063,11 @@ impl TuyuWorkStore {
 
     pub fn session(&self, digest: &str, now: i64) -> Result<Option<TuyuWorkDevice>, String> {
         self.db.with_client(|db| db.query_opt(
-            "SELECT grant_id,person_cid,user_name,can_charge FROM tuyuwork.device
+            "SELECT grant_id,person_cid FROM tuyuwork.device
              WHERE module_id=$1 AND chain_hash=$2 AND session_hash=$3 AND session_until>$4 AND revoked_at IS NULL",
             &[&self.module,&self.chain,&digest,&now],
-        ).map(|row| row.map(|r| TuyuWorkDevice { grant_id:r.get(0),person_cid:r.get(1),user_name:r.get(2),
-            can_charge:r.get(3),paired:true })).map_err(|error| error.to_string()))
+        ).map(|row| row.map(|r| TuyuWorkDevice { grant_id:r.get(0),person_cid:r.get(1),paired:true }))
+            .map_err(|error| error.to_string()))
     }
 
     pub fn sign_out(&self, digest: &str) -> Result<(), String> {

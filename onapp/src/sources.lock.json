@@ -3,12 +3,12 @@
     "frappe": {
       "path": "onapp/tuyufactory/frappe",
       "repository": "https://github.com/tuyutata/frappe.git",
-      "commit": "efe1520babc9ed31be11a38fbad34c62188deb8d"
+      "commit": "2ac00f511a35d08bfe5ae8987736686d166d72f4"
     },
     "erpnext": {
       "path": "onapp/tuyufactory/erpnext",
       "repository": "https://github.com/tuyutata/erpnext.git",
-      "commit": "2c0ff8a59d096f306ec0508c6cfb24a40b76e95b"
+      "commit": "0ff50b0e620615441e7af81eafc6be14661f6bbf"
     },
     "hrms": {
       "repository": "https://github.com/tuyutata/hrms.git",
@@ -17,7 +17,7 @@
     "ury": {
       "path": "onapp/tuyufood/ury",
       "repository": "https://github.com/tuyutata/ury.git",
-      "commit": "4d2c559d3219cc61687cae6586af8560993ea70c"
+      "commit": "8955deaf9eeb7d72a90bc5e01c24fda529ffe86c"
     },
     "kamra": {
       "path": "onapp/tuyuhotel/kamra",
@@ -69,11 +69,11 @@
   "pythonSources": {
     "pypika": {
       "repository": "https://github.com/frappe/pypika.git",
-      "commit": "2c50e6142b2d61d2d243e466fdd5dc03b3d918f2"
+      "commit": "7ef6e40215d46cd531e8c4e58650b84c11abbd04"
     },
     "gunicorn": {
       "repository": "https://github.com/frappe/gunicorn.git",
-      "commit": "bb554053bb87218120d76ab6676af7015680e8b6"
+      "commit": "54b59ca884c79dcf04d4882658a32bbaf17e999f"
     }
   },
   "python": "3.14.3",

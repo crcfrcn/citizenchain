@@ -151,7 +151,7 @@ pub(crate) trait Backend: Send + Sync {
     fn business_entry(&self) -> Option<&'static str> {
         None
     }
-    fn business_session<'a>(&'a self, _cid: &'a str, _key: &'a str) -> Operation<'a, Uuid> {
+    fn business_session<'a>(&'a self, _cid: &'a str, _key: &'a str) -> Operation<'a, (Uuid, &'static str)> {
         Box::pin(async { Err(fail(StatusCode::UNAUTHORIZED, "业务会话已结束")) })
     }
     fn application_api(&self, _request: Request) -> Operation<'_, Response> {
@@ -166,13 +166,14 @@ pub(crate) trait Backend: Send + Sync {
     fn tuyuwork_enabled(&self) -> bool {
         false
     }
-    fn tuyuwork_labels(&self) -> Value;
-    fn valid_employee(&self, name: &str) -> bool;
+    fn staff_access(&self, _cid: &str, _person: &str) -> Http<Vec<(String, String)>> {
+        Ok(Vec::new())
+    }
     fn sign_in<'a>(&'a self, _cid: &'a str, _person: &'a str, _key: &'a str)
     -> Operation<'a, ()> {
         Box::pin(async { Ok(()) })
     }
-    fn staff_web<'a>(&'a self, _cid: &'a str, _person: &'a str, _key: &'a str, _can_charge: bool)
+    fn staff_web<'a>(&'a self, _cid: &'a str, _person: &'a str, _key: &'a str)
     -> Operation<'a, String> {
         Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "此模块未开通员工网页")) })
     }
@@ -215,6 +216,12 @@ fn backend_factory(id: &str) -> Option<BackendFactory> {
         tuyufood::host::ID => Some(frappe_site::food),
         #[cfg(feature = "tuyuhotel")]
         tuyuhotel::host::ID => Some(frappe_site::hotel),
+        #[cfg(feature = "tuyufactory")]
+        tuyufactory::host::ID => Some(frappe_site::factory),
+        #[cfg(feature = "private")]
+        tuyuticket::host::ID => Some(native_staff::ticket),
+        #[cfg(feature = "private")]
+        tuyutour::host::ID => Some(native_staff::tour),
         _ => None,
     }
 }
@@ -224,7 +231,577 @@ pub(crate) fn backend(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn 
     create(config, store)
 }
 
-#[cfg(any(feature = "tuyufood", feature = "tuyuhotel"))]
+#[cfg(feature = "private")]
+pub(crate) mod native_staff {
+    use super::*;
+    use axum::{body::{Body, to_bytes}, http::{HeaderMap, Method, header}, response::IntoResponse};
+    use onpsql::institution::{Application, institution_cid};
+    use serde::Deserialize;
+    use serde_json::json;
+    use std::{collections::BTreeMap, time::{Duration, Instant}};
+    use tokio::sync::Mutex;
+    use tuyuticket::host as ticket_api;
+    use tuyutour::host as tour_api;
+
+    const SESSION_AGE: Duration = Duration::from_secs(900);
+    type Grants = Vec<(String, String)>;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Module {
+        Ticket,
+        Tour,
+    }
+
+    impl Module {
+        fn id(self) -> &'static str {
+            match self { Self::Ticket => ticket_api::ID, Self::Tour => tour_api::ID }
+        }
+
+        fn entry(self) -> &'static str {
+            match self { Self::Ticket => ticket_api::ENTRY, Self::Tour => tour_api::ENTRY }
+        }
+
+        fn roles(self) -> &'static [(&'static str, bool)] {
+            match self { Self::Ticket => ticket_api::STAFF_ROLES, Self::Tour => tour_api::STAFF_ROLES }
+        }
+
+        pub(crate) fn role(self, grants: &[(String, String)]) -> Option<&'static str> {
+            self.roles().iter().find_map(|&(role, valid)| {
+                (valid && grants.iter().any(|(candidate, _)| candidate == role)).then_some(role)
+            })
+        }
+
+        fn logout(self) -> &'static str {
+            match self { Self::Ticket => ticket_api::LOGOUT, Self::Tour => tour_api::LOGOUT }
+        }
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Credential {
+        email: String,
+        password: String,
+        name: Option<String>,
+        member_id: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Site {
+        origin: String,
+        account_id: Option<u64>,
+        manager: Option<Credential>,
+        publishable_key: Option<String>,
+    }
+
+    #[derive(Clone)]
+    pub(crate) struct Scope {
+        cid: String,
+        person: String,
+        grants: Option<Grants>,
+    }
+
+    impl Scope {
+        pub(crate) fn new(cid: &str, person: &str, grants: Option<Grants>) -> Self {
+            Self { cid: cid.into(), person: person.into(), grants }
+        }
+
+        pub(crate) fn permits(&self, cid: &str, grants: Option<&Grants>) -> bool {
+            self.cid == cid && self.grants.as_ref() == grants
+        }
+    }
+
+    #[derive(Clone)]
+    struct Session {
+        scope: Scope,
+        origin: Url,
+        cookie: header::HeaderValue,
+        binding: Uuid,
+        until: Instant,
+    }
+
+    #[derive(Clone)]
+    struct NativeStaff {
+        module: Module,
+        origin: Url,
+        store: onpsql::Store,
+        client: reqwest::Client,
+        sessions: Arc<Mutex<BTreeMap<String, Session>>>,
+        team: Arc<Mutex<()>>,
+    }
+
+    pub(super) fn ticket(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
+        NativeStaff::new(Module::Ticket, config, store)
+    }
+
+    pub(super) fn tour(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
+        NativeStaff::new(Module::Tour, config, store)
+    }
+
+    pub(super) fn tour_offboarding(config: &Config, store: &onpsql::Store)
+        -> Result<onapp_private::staff::Offboarding, String> {
+        let backend = NativeStaff::configured(Module::Tour, config, store)?;
+        Ok(Arc::new(move |cid, person| backend.schedule_offboarding(cid, person)))
+    }
+
+    fn unavailable() -> crate::web::HttpError { fail(StatusCode::BAD_GATEWAY, "业务服务暂不可用") }
+    fn denied() -> crate::web::HttpError { fail(StatusCode::UNAUTHORIZED, "业务会话已结束") }
+    fn forbidden() -> crate::web::HttpError { fail(StatusCode::FORBIDDEN, "员工没有当前机构岗位") }
+
+    // 值由获准的系统钥匙串提供，仅在宿主内存中使用。
+    async fn binding<T: serde::de::DeserializeOwned>(account: &str) -> Http<Option<T>> {
+        #[cfg(target_os = "macos")]
+        {
+            let mut command = tokio::process::Command::new("/usr/bin/security");
+            command.args(["find-generic-password", "-s", "citizenchain.onapp.staff", "-a", account, "-w"])
+                .stdin(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .kill_on_drop(true);
+            let output = tokio::time::timeout(Duration::from_secs(3), command.output()).await
+                .map_err(|_| unavailable())?.map_err(|_| unavailable())?;
+            if !output.status.success() { return Ok(None); }
+            serde_json::from_slice(&output.stdout).map(Some).map_err(|_| unavailable())
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = account;
+            Err(unavailable())
+        }
+    }
+
+    async fn json_data(response: reqwest::Response) -> Http<Value> {
+        if response.status() == StatusCode::UNAUTHORIZED { return Err(denied()); }
+        if response.status() == StatusCode::FORBIDDEN { return Err(forbidden()); }
+        if !response.status().is_success() { return Err(unavailable()); }
+        response.json().await.map_err(|_| unavailable())
+    }
+
+    async fn retry<F: Future<Output = Http<()>>>(mut operation: impl FnMut() -> F) -> Http<()> {
+        let mut status = operation().await;
+        for seconds in [1, 3] {
+            if status.is_ok() { break; }
+            tokio::time::sleep(Duration::from_secs(seconds)).await;
+            status = operation().await;
+        }
+        status
+    }
+
+    impl NativeStaff {
+        fn configured(module: Module, config: &Config, store: &onpsql::Store) -> Result<Self, String> {
+            let client = reqwest::Client::builder().https_only(true).no_proxy()
+                .redirect(reqwest::redirect::Policy::none()).timeout(Duration::from_secs(8))
+                .build().map_err(|_| "业务 HTTPS 客户端不可用")?;
+            Ok(Self {
+                module, origin: config.origin.clone(), store: store.clone(), client,
+                sessions: Arc::default(), team: Arc::default(),
+            })
+        }
+
+        fn new(module: Module, config: &Config, store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
+            let backend = Arc::new(Self::configured(module, config, store)?);
+            if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+                let backend = Arc::downgrade(&backend);
+                runtime.spawn(async move {
+                    loop {
+                        tokio::time::sleep(Duration::from_secs(2)).await;
+                        let Some(backend) = backend.upgrade() else { break; };
+                        let sessions = backend.sessions.lock().await.clone();
+                        for (key, session) in sessions {
+                            let _ = backend.check(&session.scope.cid, &key).await;
+                        }
+                    }
+                });
+            }
+            Ok(backend)
+        }
+
+        async fn site(&self, cid: &str) -> Http<(Site, Url)> {
+            if institution_cid(cid).as_deref() != Ok(cid) { return Err(forbidden()); }
+            let site: Site = binding(&format!("{}/{cid}", self.module.id())).await?
+                .ok_or_else(unavailable)?;
+            let origin = Url::parse(&site.origin).map_err(|_| unavailable())?;
+            if origin.scheme() != "https" || origin.host_str().is_none() || origin.path() != "/"
+                || !origin.username().is_empty() || origin.password().is_some() || origin.query().is_some()
+                || origin.fragment().is_some() || origin.origin() == self.origin.origin()
+            {
+                return Err(unavailable());
+            }
+            Ok((site, origin))
+        }
+
+        fn request(&self, origin: &Url, method: Method, path: &str) -> Http<reqwest::RequestBuilder> {
+            let target = origin.join(path).map_err(|_| unavailable())?;
+            if target.origin() != origin.origin() { return Err(unavailable()); }
+            Ok(self.client.request(method, target).header(header::ORIGIN, origin.origin().ascii_serialization()))
+        }
+
+        async fn tour_login(&self, origin: &Url, credential: &Credential) -> Http<header::HeaderValue> {
+            let response = self.request(origin, Method::POST, tour_api::LOGIN)?
+                .json(&json!({"email":credential.email,"password":credential.password,"rememberMe":false}))
+                .send().await.map_err(|_| unavailable())?;
+            if !response.status().is_success() { return Err(denied()); }
+            let cookie = response.headers().get_all(header::SET_COOKIE).iter()
+                .filter_map(|value| value.to_str().ok()?.split(';').next())
+                .find(|pair| pair.split_once('=').is_some_and(|(name, value)| {
+                    matches!(name, "voyant-admin.session_token" | "__Secure-voyant-admin.session_token") && !value.is_empty()
+                })).ok_or_else(denied)?;
+            let mut cookie = header::HeaderValue::from_str(cookie).map_err(|_| denied())?;
+            cookie.set_sensitive(true);
+            Ok(cookie)
+        }
+
+        async fn tour_member(&self, origin: &Url, cookie: &header::HeaderValue, email: &str) -> Http<Option<Value>> {
+            let members = self.request(origin, Method::GET, tour_api::MEMBERS)?
+                .header(header::COOKIE, cookie.clone()).send().await.map_err(|_| unavailable())?;
+            let members = json_data(members).await?;
+            Ok(members["data"].as_array().ok_or_else(unavailable)?.iter().find(|row| {
+                row["email"].as_str().is_some_and(|value| value.eq_ignore_ascii_case(email))
+            }).cloned())
+        }
+
+        async fn tour_invite(&self, origin: &Url, site: &Site, administrator: &header::HeaderValue,
+            credential: &Credential, role: &str) -> Http<String> {
+            let name = credential.name.as_deref().filter(|value| !value.trim().is_empty())
+                .ok_or_else(forbidden)?;
+            let invitation = self.request(origin, Method::POST, tour_api::INVITATIONS)?
+                .header(header::COOKIE, administrator.clone())
+                .json(&json!({"email":credential.email,"roleId":role})).send().await.map_err(|_| unavailable())?;
+            let invitation = json_data(invitation).await?;
+            let token = invitation["data"]["acceptUrl"].as_str().and_then(tour_api::invitation_token)
+                .ok_or_else(unavailable)?;
+            let mut request = self.request(origin, Method::POST, &format!("{}/{token}/redeem", tour_api::REDEEM))?;
+            if let Some(key) = &site.publishable_key {
+                let mut value = header::HeaderValue::from_str(key).map_err(|_| unavailable())?;
+                value.set_sensitive(true);
+                request = request.header("x-api-key", value);
+            }
+            let accepted = request.json(&json!({"name":name,"password":credential.password}))
+                .send().await.map_err(|_| unavailable())?;
+            let accepted = json_data(accepted).await?;
+            accepted["data"]["id"].as_str().filter(|id| Uuid::parse_str(id).is_ok())
+                .map(str::to_owned).ok_or_else(unavailable)
+        }
+
+        async fn ticket_login(&self, origin: &Url, site: &Site, credential: &Credential, role: &str)
+            -> Http<header::HeaderValue> {
+            let account = site.account_id.filter(|id| *id > 0).ok_or_else(unavailable)?;
+            let response = self.request(origin, Method::POST, ticket_api::LOGIN)?
+                .json(&json!({"account_id":account,"email":credential.email,"password":credential.password}))
+                .send().await.map_err(|_| unavailable())?;
+            if !response.status().is_success() { return Err(denied()); }
+            let token = response.headers().get("x-auth-token").and_then(|value| value.to_str().ok())
+                .filter(|value| !value.is_empty() && value.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || b"._-".contains(&byte)
+                })).ok_or_else(denied)?;
+            let mut cookie = header::HeaderValue::from_str(&format!("token={token}")).map_err(|_| denied())?;
+            cookie.set_sensitive(true);
+            let result = async {
+                let member = self.request(origin, Method::GET, ticket_api::MEMBER)?
+                    .header(header::COOKIE, cookie.clone()).send().await.map_err(|_| unavailable())?;
+                let member = json_data(member).await?;
+                if !ticket_api::member_matches(&member["data"], account, &credential.email, role) {
+                    return Err(forbidden());
+                }
+                Ok(())
+            }.await;
+            if let Err(error) = result {
+                let _ = self.sign_out(origin, &cookie).await;
+                return Err(error);
+            }
+            Ok(cookie)
+        }
+
+        async fn tour_staff_login(&self, origin: &Url, site: &Site, credential: &Credential, role: &str, employee: bool)
+            -> Http<header::HeaderValue> {
+            let _team = self.team.lock().await;
+            let administrator = self.tour_login(origin, site.manager.as_ref().ok_or_else(unavailable)?).await?;
+            let result = async {
+                let member = self.tour_member(origin, &administrator, &credential.email).await?;
+                let (id, reactivate) = match member {
+                    Some(ref row) => {
+                        let id = row["id"].as_str().filter(|value| Uuid::parse_str(value).is_ok())
+                            .ok_or_else(unavailable)?;
+                        if credential.member_id.as_deref().is_some_and(|bound| bound != id) { return Err(forbidden()); }
+                        let reactivate = row["status"].as_str() == Some("deactivated");
+                        if reactivate && !(employee && credential.member_id.as_deref() == Some(id)) {
+                            return Err(forbidden());
+                        }
+                        (id.to_owned(), reactivate)
+                    }
+                    None if employee && credential.member_id.is_none() => (
+                        self.tour_invite(origin, site, &administrator, credential, role).await?, false
+                    ),
+                    _ => return Err(forbidden()),
+                };
+                if reactivate {
+                    let activation = self.request(origin, Method::PUT, &format!("{}/{id}/activation", tour_api::MEMBERS))?
+                        .header(header::COOKIE, administrator.clone()).send().await.map_err(|_| unavailable())?;
+                    if json_data(activation).await?["data"]["status"].as_str() != Some("active") { return Err(forbidden()); }
+                }
+                let cookie = match self.tour_login(origin, credential).await {
+                    Ok(cookie) => cookie,
+                    Err(error) => {
+                        if reactivate { let _ = self.tour_deactivate(origin, &administrator, &id).await; }
+                        return Err(error);
+                    }
+                };
+                let check = async {
+                    let session = self.request(origin, Method::GET, tour_api::SESSION)?
+                        .header(header::COOKIE, cookie.clone()).send().await.map_err(|_| unavailable())?;
+                    if json_data(session).await?["user"]["id"].as_str() != Some(id.as_str()) {
+                        return Err(denied());
+                    }
+                    if let Some(row) = member.as_ref() && row["roleId"].as_str() != Some(role) {
+                        if !employee || !self.module.roles().iter().any(|&(value, assignable)| {
+                            assignable && row["roleId"].as_str() == Some(value)
+                        }) { return Err(forbidden()); }
+                        let changed = self.request(origin, Method::PUT, &format!("{}/{id}/role", tour_api::MEMBERS))?
+                            .header(header::COOKIE, administrator.clone()).json(&json!({"roleId":role}))
+                            .send().await.map_err(|_| unavailable())?;
+                        if json_data(changed).await?["data"]["roleId"].as_str() != Some(role) {
+                            return Err(forbidden());
+                        }
+                    } else if member.is_none() {
+                        let created = self.tour_member(origin, &administrator, &credential.email).await?
+                            .ok_or_else(forbidden)?;
+                        if created["id"].as_str() != Some(id.as_str()) || created["roleId"].as_str() != Some(role)
+                            || created["status"].as_str() != Some("active")
+                        {
+                            return Err(forbidden());
+                        }
+                    }
+                    Ok(())
+                }.await;
+                if let Err(error) = check {
+                    if reactivate { let _ = self.tour_deactivate(origin, &administrator, &id).await; }
+                    let _ = self.sign_out(origin, &cookie).await;
+                    return Err(error);
+                }
+                Ok(cookie)
+            }.await;
+            let _ = self.sign_out(origin, &administrator).await;
+            result
+        }
+
+        async fn open(&self, scope: Scope, key: &str, role: &str) -> Http<()> {
+            if nodeon::cid::canonical_person_search_cid(&scope.person).as_deref() != Some(scope.person.as_str()) {
+                return Err(forbidden());
+            }
+            let (site, origin) = self.site(&scope.cid).await?;
+            let credential: Credential = binding(&format!("{}/{}/{}", self.module.id(), scope.cid, scope.person))
+                .await?.ok_or_else(|| fail(StatusCode::FORBIDDEN, "未绑定本机构员工账号"))?;
+            let cookie = match self.module {
+                Module::Ticket => self.ticket_login(&origin, &site, &credential, role).await?,
+                Module::Tour => self.tour_staff_login(&origin, &site, &credential, role, scope.grants.is_some()).await?,
+            };
+            let session = Session { scope, origin, cookie, binding: Uuid::new_v4(),
+                until: Instant::now() + SESSION_AGE };
+            if let Some(grants) = &session.scope.grants {
+                let current = self.staff_access(&session.scope.cid, &session.scope.person);
+                if current.as_ref().ok() != Some(grants) {
+                    // 离任可能发生在上游开户期间，原生账号建立后再核对是否需要停用。
+                    if self.module == Module::Tour && current.as_ref().ok().is_some_and(Vec::is_empty) {
+                        self.schedule_offboarding(session.scope.cid.clone(), session.scope.person.clone());
+                    }
+                    self.schedule_revocation(session);
+                    return Err(current.err().unwrap_or_else(forbidden));
+                }
+            }
+            let old = self.sessions.lock().await.insert(key.to_owned(), session);
+            if let Some(old) = old { self.schedule_revocation(old); }
+            Ok(())
+        }
+
+        async fn check(&self, cid: &str, key: &str) -> Http<Session> {
+            let session = self.sessions.lock().await.get(key).cloned().ok_or_else(denied)?;
+            if session.scope.cid != cid { return Err(denied()); }
+            let grants = session.scope.grants.as_ref().map(|_| self.staff_access(cid, &session.scope.person));
+            let current = grants.as_ref().and_then(|grants| grants.as_ref().ok());
+            if session.until <= Instant::now() || !session.scope.permits(cid, current) {
+                let session = self.sessions.lock().await.remove(key);
+                if let Some(session) = session { self.schedule_revocation(session); }
+                return Err(denied());
+            }
+            Ok(session)
+        }
+
+        fn schedule_revocation(&self, session: Session) {
+            let backend = self.clone();
+            tokio::spawn(async move {
+                if retry(|| backend.sign_out(&session.origin, &session.cookie)).await.is_err() {
+                    eprintln!("原生业务会话注销尚未确认：{}", backend.module.id());
+                }
+            });
+        }
+
+        fn schedule_offboarding(&self, cid: String, person: String) {
+            let backend = self.clone();
+            tokio::spawn(async move {
+                if retry(|| backend.offboard_tour(&cid, &person)).await.is_err() {
+                    eprintln!("活动原生员工停用尚未确认");
+                }
+            });
+        }
+
+        async fn sign_out(&self, origin: &Url, cookie: &header::HeaderValue) -> Http<()> {
+            let reply = self.request(origin, Method::POST, self.module.logout())?
+                .header(header::COOKIE, cookie.clone()).send().await.map_err(|_| unavailable())?;
+            if !reply.status().is_success() && reply.status() != StatusCode::UNAUTHORIZED { return Err(unavailable()); }
+            let path = match self.module { Module::Ticket => ticket_api::MEMBER, Module::Tour => tour_api::SESSION };
+            let check = self.request(origin, Method::GET, path)?.header(header::COOKIE, cookie.clone())
+                .send().await.map_err(|_| unavailable())?;
+            if matches!(check.status(), StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN) { return Ok(()); }
+            if self.module == Module::Tour && json_data(check).await?.is_null() { return Ok(()); }
+            Err(unavailable())
+        }
+
+        async fn tour_deactivate(&self, origin: &Url, manager: &header::HeaderValue, id: &str) -> Http<()> {
+            let reply = self.request(origin, Method::DELETE, &format!("{}/{id}", tour_api::MEMBERS))?
+                .header(header::COOKIE, manager.clone()).send().await.map_err(|_| unavailable())?;
+            if json_data(reply).await?["data"]["status"].as_str() != Some("deactivated") { return Err(unavailable()); }
+            Ok(())
+        }
+
+        async fn stop_departed_member(&self, origin: &Url, manager: &header::HeaderValue,
+            credential: &Credential, departed: impl FnOnce() -> Http<bool>) -> Http<()> {
+            let Some(member) = self.tour_member(origin, manager, &credential.email).await? else { return Ok(()); };
+            let id = member["id"].as_str().filter(|value| Uuid::parse_str(value).is_ok()).ok_or_else(unavailable)?;
+            if credential.member_id.as_deref().is_some_and(|bound| bound != id) { return Err(forbidden()); }
+            if member["status"].as_str() == Some("deactivated") { return Ok(()); }
+            if !self.module.roles().iter().any(|&(role, assignable)| assignable && member["roleId"].as_str() == Some(role)) {
+                return Err(forbidden());
+            }
+            if !departed()? { return Ok(()); }
+            self.tour_deactivate(origin, manager, id).await
+        }
+
+        async fn offboard_tour(&self, cid: &str, person: &str) -> Http<()> {
+            let departed = || self.staff_access(cid, person).map(|grants| grants.is_empty());
+            if !departed()? { return Ok(()); }
+            let Some(credential): Option<Credential> = binding(&format!("{}/{cid}/{person}", self.module.id())).await?
+                else { return Ok(()); };
+            let (site, origin) = self.site(cid).await?;
+            let _team = self.team.lock().await;
+            let manager = self.tour_login(&origin, site.manager.as_ref().ok_or_else(unavailable)?).await?;
+            let result = self.stop_departed_member(&origin, &manager, &credential, departed).await;
+            let _ = self.sign_out(&origin, &manager).await;
+            result
+        }
+
+        async fn forward(&self, cid: &str, key: &str, request: Request) -> Http<Response> {
+            let (parts, body) = request.into_parts();
+            let path = parts.uri.path();
+            if !self.upstream_path(path) { return Err(fail(StatusCode::NOT_FOUND, "业务路径不存在")); }
+            let ticket_team = path == "/api/users" || path.starts_with("/api/users/")
+                && !(path == "/api/users/me" || path.starts_with("/api/users/me/"));
+            if !matches!(parts.method, Method::GET | Method::HEAD)
+                && (ticket_team || path.starts_with("/api/v1/admin/team/")
+                    || path.starts_with("/api/auth/"))
+            {
+                return Err(forbidden());
+            }
+            let body = to_bytes(body, 16 * 1024 * 1024).await
+                .map_err(|_| fail(StatusCode::PAYLOAD_TOO_LARGE, "业务请求过大"))?;
+            let session = self.check(cid, key).await?;
+            let mut target = session.origin.clone();
+            target.set_path(path);
+            if target.path() != path { return Err(fail(StatusCode::BAD_REQUEST, "业务路径无效")); }
+            target.set_query(parts.uri.query());
+            let mut outgoing = self.client.request(parts.method, target.clone())
+                .header(header::ORIGIN, session.origin.origin().ascii_serialization())
+                .header(header::COOKIE, session.cookie);
+            for name in ["accept", "accept-language", "content-type", "if-none-match", "if-modified-since"] {
+                if let Some(value) = parts.headers.get(name) { outgoing = outgoing.header(name, value); }
+            }
+            let upstream = outgoing.body(body).send().await.map_err(|_| unavailable())?;
+            let status = upstream.status();
+            if status == StatusCode::UNAUTHORIZED { return Err(denied()); }
+            let mut headers = HeaderMap::new();
+            for name in ["content-type", "content-disposition", "etag", "content-security-policy", "x-frame-options"] {
+                if let Some(value) = upstream.headers().get(name) { headers.insert(name, value.clone()); }
+            }
+            if let Some(location) = upstream.headers().get(header::LOCATION) {
+                let redirect = target.join(location.to_str().map_err(|_| unavailable())?).map_err(|_| unavailable())?;
+                if redirect.origin() != target.origin() { return Err(unavailable()); }
+                if matches!(redirect.path(), "/login" | "/sign-in") { return Err(denied()); }
+                let mut location = redirect.path().to_owned();
+                if let Some(query) = redirect.query() { location.push('?'); location.push_str(query); }
+                if let Some(fragment) = redirect.fragment() { location.push('#'); location.push_str(fragment); }
+                headers.insert(header::LOCATION, location.parse().map_err(|_| unavailable())?);
+            }
+            let body = upstream.bytes().await.map_err(|_| unavailable())?;
+            Ok((status, headers, Body::from(body)).into_response())
+        }
+    }
+
+    impl Backend for NativeStaff {
+        fn verify(&self) -> Result<(), String> { Ok(()) }
+        fn workbench(&self) -> &'static str { BUSINESS }
+        fn business_entry(&self) -> Option<&'static str> { Some(self.module.entry()) }
+        fn tuyuwork_enabled(&self) -> bool { true }
+
+        fn staff_access(&self, cid: &str, person: &str) -> Http<Grants> {
+            let db = nodeon::application_state(self.store.clone())
+                .and_then(|state| state.db.worker_database(cid, Application::Private)).map_err(|_| unavailable())?;
+            let mut grants = onapp_private::staff::authorization(&db, cid, person, self.module.id())
+                .map_err(|_| unavailable())?;
+            grants.retain(|(role, _)| self.module.roles().contains(&(role.as_str(), true)));
+            Ok(grants)
+        }
+
+        fn sign_in<'a>(&'a self, cid: &'a str, person: &'a str, key: &'a str) -> Operation<'a, ()> {
+            Box::pin(self.open(Scope::new(cid, person, None), key,
+                match self.module { Module::Ticket => "ADMIN", Module::Tour => "admin" }))
+        }
+
+        fn staff_web<'a>(&'a self, cid: &'a str, person: &'a str, key: &'a str) -> Operation<'a, String> {
+            Box::pin(async move {
+                let grants = self.staff_access(cid, person)?;
+                let role = self.module.role(&grants).ok_or_else(forbidden)?;
+                self.open(Scope::new(cid, person, Some(grants)), key, role).await?;
+                Ok(self.module.entry().into())
+            })
+        }
+
+        fn business_session<'a>(&'a self, cid: &'a str, key: &'a str) -> Operation<'a, (Uuid, &'static str)> {
+            Box::pin(async move { Ok((self.check(cid, key).await?.binding, self.module.entry())) })
+        }
+
+        fn upstream_path(&self, path: &str) -> bool {
+            if path.contains('%') || path.contains('\\') || path.contains("//") { return false; }
+            if self.upstream_logout(path) { return true; }
+            if path.starts_with("/api/auth/") {
+                return self.module == Module::Tour && matches!(path, "/api/auth/status" | "/api/auth/me"
+                    | "/api/auth/shell-bootstrap" | "/api/auth/bootstrap-status" | "/api/auth/organization/list-members");
+            }
+            !path.starts_with("/api/onapp/") && !path.starts_with("/api/v1/public/invitations/")
+        }
+
+        fn upstream_logout(&self, path: &str) -> bool {
+            path == self.module.logout() || matches!(path, "/login" | "/sign-in" | "/logout")
+        }
+
+        fn admin<'a>(&'a self, cid: &'a str, key: &'a str, request: Request) -> Operation<'a, Response> {
+            Box::pin(self.forward(cid, key, request))
+        }
+
+        fn public(&self, _: Url, _: Request) -> Operation<'_, Response> {
+            Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "业务域名不匹配")) })
+        }
+
+        fn logout<'a>(&'a self, key: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+            Box::pin(async move {
+                let session = self.sessions.lock().await.remove(key);
+                if let Some(session) = session { self.schedule_revocation(session); }
+            })
+        }
+    }
+
+    #[cfg(test)]
+    native_staff_tests!();
+}
+
+#[cfg(any(feature = "tuyufood", feature = "tuyuhotel", feature = "tuyufactory"))]
 mod frappe_site {
     use super::*;
     use axum::{body::{Body, to_bytes}, http::{HeaderMap, header}, response::IntoResponse};
@@ -246,7 +823,7 @@ mod frappe_site {
         bundle: &'static str,
         pages: &'static [&'static str],
         files: &'static [&'static str],
-        labels: fn() -> Value,
+        staff_roles: &'static [(&'static str, bool)],
     }
 
     struct FrappeSite {
@@ -265,6 +842,8 @@ mod frappe_site {
     struct Session {
         cid: String,
         sid: String,
+        staff: Option<(String, Vec<(String, String)>)>,
+        entry: &'static str,
         binding: Uuid,
         until: Instant,
     }
@@ -307,7 +886,7 @@ mod frappe_site {
             bundle: "/assets/ury/ury/",
             pages: &["ury", "pos", "desk", "app"],
             files: &["bench/apps/ury/ury/www/ury.html", "bench/apps/ury/ury/www/pos.html"],
-            labels: host::labels,
+            staff_roles: host::STAFF_ROLES,
         })
     }
 
@@ -322,7 +901,22 @@ mod frappe_site {
             bundle: "/assets/kamra/frontend/",
             pages: &["kamra"],
             files: &["bench/apps/kamra/kamra/www/kamra.py", "bench/sites/assets/kamra/frontend/index.html"],
-            labels: host::labels,
+            staff_roles: host::STAFF_ROLES,
+        })
+    }
+
+    #[cfg(feature = "tuyufactory")]
+    pub(super) fn factory(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
+        use tuyufactory::host;
+        open(config, store, Profile {
+            application: Application::Factory,
+            origin: host::ORIGIN,
+            entry: host::ENTRY,
+            assets: "/assets/erpnext/",
+            bundle: "/assets/erpnext/dist/",
+            pages: &["app", "desk"],
+            files: &["bench/apps/frappe/frappe/www/desk.html", "bench/apps/erpnext/erpnext/hooks.py"],
+            staff_roles: host::STAFF_ROLES,
         })
     }
 
@@ -454,22 +1048,42 @@ mod frappe_site {
             Ok(Site { process, output, origin, client })
         }
 
-        async fn sign_in_site(&self, cid: &str, person: &str, key: &str) -> Http<()> {
+        async fn sign_in_site(&self, cid: &str, person: &str, key: &str, staff: Option<Vec<(String, String)>>) -> Http<String> {
             let tenant = self.sites.lock().await.entry(cid.to_owned()).or_default().clone();
             let mut site = tenant.lock().await;
             if site.as_mut().is_none_or(|site| site.process.stdin.is_none() || !matches!(site.process.try_wait(), Ok(None))) {
                 *site = Some(self.start(cid).await?);
             }
             let site = site.as_mut().ok_or_else(unavailable)?;
-            let identity = site.session_request(serde_json::json!({"person":person})).await?;
+            let roles = staff.as_ref().map(|roles| roles.iter().map(|(name, _)| name).collect::<Vec<_>>());
+            let identity = site.session_request(serde_json::json!({"person":person, "roles":roles})).await?;
             let sid = identity.get("sid").and_then(Value::as_str)
                 .filter(|sid| (16..=128).contains(&sid.len()) && sid.bytes().all(|byte| byte.is_ascii_alphanumeric()))
                 .ok_or_else(unavailable)?;
-            let session = Session {cid: cid.to_owned(), sid: sid.to_owned(), binding: Uuid::new_v4(),
+            let entry = match (self.profile.application, roles.as_deref()) {
+                (Application::Food, Some(roles)) if roles.iter().any(|role|
+                    matches!(role.as_str(), "URY Captain" | "URY Cashier")) => "/pos",
+                (Application::Hotel, Some(roles)) if roles.iter().all(|role| role.as_str() == "Housekeeping") => "/kamra/hk",
+                _ => self.profile.entry,
+            };
+            let session = Session {cid: cid.to_owned(), sid: sid.to_owned(), staff: staff.map(|roles| (person.to_owned(), roles)), entry, binding: Uuid::new_v4(),
                 until: Instant::now() + Duration::from_secs(900)};
             let user = identity.get("user").and_then(Value::as_str).unwrap_or_default();
-            let workbench = tokio::time::timeout(Duration::from_secs(15), self.verify_workbench(site, user, &format!("sid={sid}")))
-                .await.unwrap_or_else(|_| Err(unavailable()));
+            let workbench = if session.staff.is_some() {
+                tokio::time::timeout(Duration::from_secs(15), async {
+                    let cookie = format!("sid={sid}");
+                    let identity = self.business_data(site, &cookie, "frappe.auth.get_logged_user", None, Value::Null).await?;
+                    let url = site.origin.join(entry).map_err(|_| unavailable())?;
+                    let page = site.client.get(url).header(header::COOKIE, cookie).send().await.map_err(|_| unavailable())?;
+                    if user.is_empty() || identity.as_str() != Some(user) || !page.status().is_success() {
+                        return Err(unavailable());
+                    }
+                    Ok(())
+                }).await.unwrap_or_else(|_| Err(unavailable()))
+            } else {
+                tokio::time::timeout(Duration::from_secs(15), self.verify_workbench(site, user, &format!("sid={sid}")))
+                    .await.unwrap_or_else(|_| Err(unavailable()))
+            };
             if let Err(error) = workbench {
                 self.retry_revocation(session);
                 return Err(error);
@@ -477,7 +1091,7 @@ mod frappe_site {
             let mut sessions = self.sessions.lock().await;
             sessions.retain(|_, session| session.until > Instant::now());
             sessions.insert(key.to_owned(), session);
-            Ok(())
+            Ok(entry.into())
         }
 
         async fn business_data(&self, site: &Site, cookie: &str, method: &str,
@@ -529,6 +1143,9 @@ mod frappe_site {
                 {
                     return Err(unavailable());
                 }
+            } else if matches!(self.profile.application, Application::Factory) {
+                let identity = self.business_data(site, cookie, "frappe.auth.get_logged_user", None, Value::Null).await?;
+                if identity.as_str() != Some(user) { return Err(unavailable()); }
             } else {
                 // URY 的页面守卫读取原生启动角色和安装向导状态。
                 let (_, boot) = html.split_once("frappe.boot = JSON.parse(").ok_or_else(unavailable)?;
@@ -649,6 +1266,9 @@ mod frappe_site {
             }
             let body = page.bytes().await.map_err(|_| unavailable())?;
             let html = std::str::from_utf8(&body).map_err(|_| unavailable())?;
+            if matches!(self.profile.application, Application::Factory) {
+                return self.first_screen(site, user, cookie, "", html).await;
+            }
             let csrf = html.split_once("window.csrf_token = \"").and_then(|(_, rest)| rest.split('"').next())
                 .filter(|value| !value.is_empty() && *value != "None"
                     && value.bytes().all(|byte| byte.is_ascii_alphanumeric())).ok_or_else(unavailable)?;
@@ -660,9 +1280,16 @@ mod frappe_site {
         }
 
         async fn session(&self, cid: &str, key: &str) -> Http<Session> {
-            self.sessions.lock().await.get(key)
+            let session = self.sessions.lock().await.get(key)
                 .filter(|session| session.cid == cid && session.until > Instant::now())
-                .cloned().ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "业务会话已结束"))
+                .cloned().ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "业务会话已结束"))?;
+            if let Some((person, roles)) = &session.staff
+                && self.staff_access(cid, person)? != *roles
+            {
+                self.logout(key).await;
+                return Err(fail(StatusCode::UNAUTHORIZED, "员工岗位已变化，请重新登录"));
+            }
+            Ok(session)
         }
 
         fn retry_revocation(&self, session: Session) {
@@ -683,7 +1310,6 @@ mod frappe_site {
             if !self.upstream_path(request.uri().path()) {
                 return Err(fail(StatusCode::NOT_FOUND, "业务接口不存在"));
             }
-            let sid = format!("sid={}", self.session(cid, key).await?.sid);
             let tenant = self.sites.lock().await.get(cid).cloned().ok_or_else(unavailable)?;
             let (client, mut url) = {
                 let site = tenant.lock().await;
@@ -704,6 +1330,7 @@ mod frappe_site {
             }
             let body = to_bytes(body, 16 * 1024 * 1024).await
                 .map_err(|_| fail(StatusCode::PAYLOAD_TOO_LARGE, "业务请求过大"))?;
+            let sid = format!("sid={}", self.session(cid, key).await?.sid);
             let upstream = client.request(parts.method, url.clone()).headers(headers)
                 .header(header::ORIGIN, self.origin.origin().ascii_serialization())
                 .header(header::COOKIE, sid).body(body).send().await.map_err(|_| unavailable())?;
@@ -753,8 +1380,8 @@ mod frappe_site {
         }
         fn workbench(&self) -> &'static str { BUSINESS }
         fn business_entry(&self) -> Option<&'static str> { Some(self.profile.entry) }
-        fn business_session<'a>(&'a self, cid: &'a str, key: &'a str) -> Operation<'a, Uuid> {
-            Box::pin(async move { self.session(cid, key).await.map(|session| session.binding) })
+        fn business_session<'a>(&'a self, cid: &'a str, key: &'a str) -> Operation<'a, (Uuid, &'static str)> {
+            Box::pin(async move { self.session(cid, key).await.map(|session| (session.binding, session.entry)) })
         }
         fn upstream_path(&self, path: &str) -> bool {
             if matches!(path, "/api/method/login" | "/api/v1/method/login" | "/api/v2/method/login")
@@ -768,10 +1395,33 @@ mod frappe_site {
         fn upstream_logout(&self, path: &str) -> bool {
             matches!(path, "/api/method/logout" | "/logout")
         }
-        fn tuyuwork_labels(&self) -> Value { (self.profile.labels)() }
-        fn valid_employee(&self, _name: &str) -> bool { false }
+        fn staff_access(&self, cid: &str, person: &str) -> Http<Vec<(String, String)>> {
+            let db = nodeon::application_state(self.store.clone())
+                .and_then(|state| state.db.worker_database(cid, Application::Private))
+                .map_err(|_| unavailable())?;
+            let module = self.profile.application.module();
+            let assignments = onapp_private::staff::authorization(&db, cid, person, module)
+                .map_err(|_| unavailable())?;
+            if assignments.is_empty() { return Ok(Vec::new()); }
+            let roles = self.store.frappe_roles(cid, module).map_err(|_| unavailable())?;
+            Ok(assignments.into_iter().filter_map(|(name, assignment)| {
+                let role = roles.iter().find(|role|
+                    role.name == name && role.assignable(self.profile.staff_roles))?;
+                Some((name, format!("{assignment}|{}", role.revision)))
+            }).collect())
+        }
+        fn tuyuwork_enabled(&self) -> bool { true }
         fn sign_in<'a>(&'a self, cid: &'a str, person: &'a str, key: &'a str) -> Operation<'a, ()> {
-            Box::pin(self.sign_in_site(cid, person, key))
+            Box::pin(async move { self.sign_in_site(cid, person, key, None).await.map(|_| ()) })
+        }
+        fn staff_web<'a>(&'a self, cid: &'a str, person: &'a str, key: &'a str) -> Operation<'a, String> {
+            Box::pin(async move {
+                let roles = self.staff_access(cid, person)?;
+                if roles.is_empty() {
+                    return Err(fail(StatusCode::FORBIDDEN, "员工没有当前模块岗位"));
+                }
+                self.sign_in_site(cid, person, key, Some(roles)).await
+            })
         }
         fn admin<'a>(&'a self, cid: &'a str, key: &'a str, request: Request) -> Operation<'a, Response> {
             Box::pin(self.forward(cid, key, request))
@@ -810,7 +1460,16 @@ impl Workspace {
             #[cfg(feature = "personal")]
             nodeon::ApplicationAudience::Personal => crate::personal::router(state),
             #[cfg(feature = "private")]
-            nodeon::ApplicationAudience::Private => onapp_private::router(state),
+            nodeon::ApplicationAudience::Private => {
+                let offboarding = native_staff::tour_offboarding(config, store)?;
+                onapp_private::router(state, [
+                    ("tuyufood", ("途遇餐饮", tuyufood::host::STAFF_ROLES)),
+                    ("tuyuhotel", ("途遇酒店", tuyuhotel::host::STAFF_ROLES)),
+                    ("tuyuticket", ("途遇票务", tuyuticket::host::STAFF_ROLES)),
+                    ("tuyutour", ("途遇活动", tuyutour::host::STAFF_ROLES)),
+                    ("tuyufactory", ("途遇厂家", tuyufactory::host::STAFF_ROLES)),
+                ].into_iter().collect()).layer(axum::Extension(offboarding))
+            }
             #[allow(unreachable_patterns)]
             _ => return Err("工作台未安装".into()),
         };
@@ -899,8 +1558,6 @@ impl Workspace {
 impl Backend for Workspace {
     fn verify(&self) -> Result<(), String> { Ok(()) }
     fn workbench(&self) -> &'static str { WORKSPACE }
-    fn tuyuwork_labels(&self) -> Value { Value::Null }
-    fn valid_employee(&self, _: &str) -> bool { false }
     fn application_api(&self, request: Request) -> Operation<'_, Response> {
         Box::pin(async move { self.request(request).await })
     }
@@ -935,8 +1592,6 @@ mod offbank_adapter {
         fn isolated_workspace(&self) -> bool { true }
         fn verify(&self) -> Result<(),String> { Ok(()) }
         fn workbench(&self) -> &'static str { WORKSPACE }
-        fn tuyuwork_labels(&self) -> Value { Value::Null }
-        fn valid_employee(&self,_:&str)->bool { false }
         fn application_api(&self,request:Request)->Operation<'_,Response>{
             Box::pin(async move {Ok(self.handle(request).await)})
         }

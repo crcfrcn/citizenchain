@@ -1,4 +1,4 @@
-// 私权机构工作台。
+// 机构管理工作台。
 
 import { RolesView, AssignmentsView, RepresentativeInformation, getOwnInstitution, getGovernanceState, InstitutionCategoryLabel,
   PRIVATE_TYPE_LABEL, PARTNERSHIP_KIND_LABEL, useInstitutionCodeLabels, type GovernanceState, type Institution } from '../../../node/frontend/on/orgs';
@@ -14,8 +14,9 @@ import { request } from '../../../node/frontend/on/http';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
 import ErrorBoundary, { cidTheme, notice, PlatformBrand, WorkbenchHeader, WorkbenchSession, WorkspaceTabs, workspaceContentStyle } from '../../../node/frontend/on/controls';
 import { DirectoryCard } from '../../src/frontend/cards';
+import { StaffPeople, StaffRoles } from './staff';
 
-// 私权机构本机构工作台。 / The workbench of the private power institution.
+// 机构管理的本机构工作台。 / The current institution's management workbench.
 //
 // 本页面只展示当前登录机构自身信息与已授权模块，不提供注册局使用的省市筛选、 / This page only shows the current login institution's own information and authorized modules, and does not provide provincial and municipal screening used by the registration bureau,
 // 私权机构目录或其它机构详情入口。所有写权限仍由后端按准确身份CID号 独立校验。 / Directory of private rights institutions or the entrance to the details of other institutions. All write permissions are still independently verified by the back-end according to the exact identity CID number.
@@ -132,27 +133,31 @@ export function PrivateInstitutionWorkspace({ auth, loadCitizenPay }: PrivateIns
     </InstitutionFundsPanel> },
     { key: 'citizenpay', title: '公民付', content: <PrivateCitizenPay auth={auth} loadCitizenPay={loadCitizenPay}/> },
     { key: 'accounts', title: '账户管理', content: <AccountManageSection auth={auth} frame={DirectoryCard}/> },
-    { key: 'roles', title: '岗位管理', content: <RolesView auth={auth} cidNumber={cidNumber} frame={DirectoryCard}/> },
+    { key: 'roles', title: '岗位管理', content: <>
+      <StaffRoles auth={auth} cidNumber={cidNumber}/>
+      <RolesView auth={auth} cidNumber={cidNumber} frame={DirectoryCard}/>
+    </> },
+    { key: 'staff', title: '人员管理', content: <StaffPeople auth={auth} cidNumber={cidNumber}/> },
     { key: 'assignments', title: '任职管理', content: <AssignmentsView auth={auth} cidNumber={cidNumber} frame={DirectoryCard}/> },
     { key: 'information', title: '机构管理', content: <PrivateInstitutionInfo auth={auth}/> },
   ];
 
-  return <WorkspaceTabs label="私权机构工作台" tabs={tabs} active={active} onChange={setActive}>
+  return <WorkspaceTabs label="机构管理工作台" tabs={tabs} active={active} onChange={setActive}>
     {key => key === active && tabs.find(tab => tab.key === key)?.content}
   </WorkspaceTabs>;
 }
 
-function PrivateLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) {
+function PrivateLogin({ loadCitizenPay, moduleName }: { loadCitizenPay: CitizenPayLoader; moduleName: string }) {
   const { auth } = useAuth();
   const { logout } = useAuthContext();
   const acceptLogin = useAdminLoginSession();
   const { busy, register } = usePasskeyRegistration();
-  if (!auth) return <LoginPage brand={<PlatformBrand platform="链上应用平台" moduleName="私权机构" />} actions={<a href="/register">注册</a>}>
+  if (!auth) return <LoginPage brand={<PlatformBrand platform="链上应用平台" moduleName={moduleName} />} actions={<a href="/register">注册</a>}>
     <LoginView<AdminIdentifyResult> request={request} onAdminLogin={acceptLogin} report={notice}
       renderCandidateCid={cid => <IdentityCidText value={cid} />}
       preferredInstitutionCid={new URLSearchParams(window.location.search).get("institutionCid") ?? undefined} />
   </LoginPage>;
-  const institution = auth.shortName?.trim() || '私权机构';
+  const institution = auth.shortName?.trim() || moduleName;
   const family = auth.familyName?.trim();
   const given = auth.givenName?.trim();
   const name = family && given ? family + given : '匿名用户';
@@ -161,7 +166,7 @@ function PrivateLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) 
     overflow: 'hidden', background: 'linear-gradient(145deg, #0f172a, #134e4a 42%, #0f766e)',
     fontFamily: cidTheme.token?.fontFamily,
   }}>
-    <WorkbenchHeader platform="链上应用平台" moduleName="私权机构">
+    <WorkbenchHeader platform="链上应用平台" moduleName={moduleName}>
       <WorkbenchSession institution={institution} name={name} onLogout={logout} />
     </WorkbenchHeader>
     <div style={workspaceContentStyle}>
@@ -172,6 +177,6 @@ function PrivateLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) 
   </section></ConfigProvider>;
 }
 
-export function PrivateApplication({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) {
-  return <AuthProvider><PrivateLogin loadCitizenPay={loadCitizenPay} /></AuthProvider>;
+export function PrivateApplication({ loadCitizenPay, moduleName }: { loadCitizenPay: CitizenPayLoader; moduleName: string }) {
+  return <AuthProvider><PrivateLogin loadCitizenPay={loadCitizenPay} moduleName={moduleName} /></AuthProvider>;
 }

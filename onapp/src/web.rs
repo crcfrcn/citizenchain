@@ -247,14 +247,13 @@ async fn business(State(app): State<App>, headers: HeaderMap) -> Http<Response> 
     let Some(access) = app.auth.access(token).map_err(invalid)? else {
         return Ok(Redirect::to("/login").into_response());
     };
-    let binding = match app.module.business_session(&access.cid, &access.digest).await {
+    let (binding, entry) = match app.module.business_session(&access.cid, &access.digest).await {
         Err((StatusCode::UNAUTHORIZED, _)) => {
             app.auth.logout(token).map_err(invalid)?;
-            return Ok(Redirect::to("/login").into_response());
+            return Ok(([(SET_COOKIE, set_cookie(TOKEN, "", 0))], Redirect::to("/login")).into_response());
         }
         result => result?,
     };
-    let entry = app.module.business_entry().ok_or_else(|| fail(StatusCode::NOT_FOUND, "业务页面不存在"))?;
     let nonce = Uuid::new_v4().simple();
     // 原生页面有整页跳转和 SPA 导航两种退出方式，统一由外层结束宿主会话。
     let script = r#"
@@ -432,12 +431,23 @@ async fn page(State(app): State<App>, headers: HeaderMap) -> Http<Response> {
 
 async fn boot(State(app): State<App>, headers: HeaderMap) -> Http<Json<serde_json::Value>> {
     let scope = scope(&app, &headers)?;
-    let signed = cookie(&headers, TOKEN)
-        .and_then(|token| app.auth.access(token).ok().flatten())
-        .is_some();
+    let mut signed = false;
+    if let Some(token) = cookie(&headers, TOKEN)
+        && let Some(access) = app.auth.access(token).map_err(invalid)?
+    {
+        if app.module.business_entry().is_none() {
+            signed = true;
+        } else {
+            match app.module.business_session(&access.cid, &access.digest).await {
+                Ok(_) => signed = true,
+                Err((StatusCode::UNAUTHORIZED, _)) => app.auth.logout(token).map_err(invalid)?,
+                Err(error) => return Err(error),
+            };
+        }
+    }
     Ok(Json(
         json!({"moduleId":scope.module_id,"name":app.config.module.name,"signed":signed,
-            "workbench":app.module.workbench(),"tuyuwork":app.module.tuyuwork_labels()}),
+            "workbench":app.module.workbench(),"tuyuwork":app.module.tuyuwork_enabled()}),
     ))
 }
 
@@ -449,12 +459,15 @@ async fn logout(State(app): State<App>, headers: HeaderMap) -> Http<Response> {
         let token = cookie(&headers, TOKEN).ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "业务会话已结束"))?;
         let access = app.auth.access(token).map_err(|_| fail(StatusCode::SERVICE_UNAVAILABLE, "业务会话暂不可用"))?
             .ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "业务会话已结束"))?;
-        if app.module.business_session(&access.cid, &access.digest).await? != binding {
-            return Err(fail(StatusCode::CONFLICT, "工作台会话已变化"));
-        }
+        match app.module.business_session(&access.cid, &access.digest).await {
+            Ok((current, _)) if current != binding =>
+                return Err(fail(StatusCode::CONFLICT, "工作台会话已变化")),
+            Ok(_) | Err((StatusCode::UNAUTHORIZED, _)) => {}
+            Err(error) => return Err(error),
+        };
         app.auth.logout(token).map_err(|_| fail(StatusCode::SERVICE_UNAVAILABLE, "暂时无法结束业务会话"))?;
         app.module.logout(&access.digest).await;
-        return Ok(StatusCode::NO_CONTENT.into_response());
+        return Ok(([(SET_COOKIE, set_cookie(TOKEN, "", 0))], StatusCode::NO_CONTENT).into_response());
     }
     end_session(&app, &headers).await
 }
@@ -712,7 +725,6 @@ async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
         .then(|| token.to_owned());
     match app.module.admin(&access.cid, &access.digest, request).await {
         Err((StatusCode::UNAUTHORIZED, _)) if return_to_login.is_some() => {
-            if business { return Ok(Redirect::to("/login").into_response()); }
             app.module.logout(&access.digest).await;
             if let Some(token) = return_to_login {
                 app.auth.logout(&token).map_err(invalid)?;
@@ -836,8 +848,6 @@ mod tuyuwork {
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
     struct Invite {
         person_cid: String,
-        user_name: String,
-        can_charge: bool,
     }
 
     async fn devices(State(app): State<App>, headers: HeaderMap) -> Http<Json<Value>> {
@@ -853,17 +863,14 @@ mod tuyuwork {
     ) -> Http<Json<Value>> {
         same_origin(&app, &headers)?;
         let access = tuyuwork_manager(&app, &headers).await?;
-        let cid = genesis::cid::number::validate_cid_number_format(&input.person_cid)
-            .map_err(|e| invalid(e.into()))?;
-        let name = input.user_name.trim();
-        if !app.module.valid_employee(name) {
-            return Err(invalid("员工账号无效".into()));
+        let cid = nodeon::cid::canonical_person_search_cid(&input.person_cid)
+            .ok_or_else(|| invalid("员工 CID 无效".into()))?;
+        if app.module.staff_access(&access.cid, &cid)?.is_empty() {
+            return Err(fail(StatusCode::FORBIDDEN, "该人员没有当前模块岗位"));
         }
         let device = TuyuWorkDevice {
             grant_id: random(),
             person_cid: cid,
-            user_name: name.into(),
-            can_charge: input.can_charge,
             paired: false,
         };
         let code = format!("{}{}", random(), random());
@@ -927,6 +934,9 @@ mod tuyuwork {
             .tuyuwork_wallet(&challenge.person_cid, &wallet)
             .await
             .map_err(|_| fail(StatusCode::UNAUTHORIZED, "钱包与员工链上身份不符"))?;
+        if app.module.staff_access(&input.institution_cid, &challenge.person_cid)?.is_empty() {
+            return Err(fail(StatusCode::FORBIDDEN, "员工没有当前模块岗位"));
+        }
         Ok(Json(
             json!({"requestId":request,"accountId":wallet,"expiresAt":challenge.expires}),
         ))
@@ -969,6 +979,9 @@ mod tuyuwork {
             .tuyuwork_wallet(&challenge.person_cid, &challenge.wallet)
             .await
             .map_err(|_| fail(StatusCode::UNAUTHORIZED, "员工钱包任职身份已变化"))?;
+        if app.module.staff_access(&input.institution_cid, &challenge.person_cid)?.is_empty() {
+            return Err(fail(StatusCode::FORBIDDEN, "员工没有当前模块岗位"));
+        }
         let token = format!("{}{}", random(), random());
         let key = session_key(&input.institution_cid, &token);
         let time = now();
@@ -999,7 +1012,7 @@ mod tuyuwork {
         let key = session_key(&institution, &token);
         let device = tuyuwork.session(&key, now()).map_err(invalid)?
             .ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "配对授权已失效"))?;
-        let entry = match app.module.staff_web(&institution, &device.person_cid, &key, device.can_charge).await {
+        let entry = match app.module.staff_web(&institution, &device.person_cid, &key).await {
             Ok(entry) => entry,
             Err(error) => {
                 tuyuwork.sign_out(&key).map_err(invalid)?;
@@ -1045,8 +1058,18 @@ mod tuyuwork {
             .filter(|ticket| ticket.until > now())
             .ok_or_else(denied)?;
         let auth = store(&app, &ticket.institution)?;
-        if auth.session(&session_key(&ticket.institution, &ticket.token), now()).map_err(invalid)?.is_none() {
+        let key = session_key(&ticket.institution, &ticket.token);
+        if auth.session(&key, now()).map_err(invalid)?.is_none() {
             return Err(denied());
+        }
+        match app.module.business_session(&ticket.institution, &key).await {
+            Ok(_) => {}
+            Err((StatusCode::UNAUTHORIZED, _)) => {
+                auth.sign_out(&key).map_err(invalid)?;
+                app.module.logout(&key).await;
+                return Err(denied());
+            }
+            Err(error) => return Err(error),
         }
         let token = format!("{}.{}", ticket.institution, ticket.token);
         Ok(([(header::SET_COOKIE, super::set_cookie(WEB_COOKIE, &token, SESSION as u32))],

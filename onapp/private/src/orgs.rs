@@ -1,4 +1,4 @@
-//! 私权机构的机构资料、账户、岗位和治理仅面向当前机构。
+//! 机构管理的资料、账户、岗位和治理仅面向当前机构。
 
 use axum::{
     extract::Request,
@@ -40,9 +40,10 @@ pub fn allows(method: &str, path: &str) -> bool {
     }
     match (method, &parts[1..]) {
         ("GET", [] | ["governance"] | ["appointment", "person"] | ["accounts"] | ["account-operations"] |
+            ["staff"] | ["staff", "roles"] |
             ["funds"] | ["funds", "proposals"])
         | ("POST", ["account", "create"] | ["funds", "quote"] | ["funds", "prepare"] |
-            ["funds", "sign", "prepare"]) => true,
+            ["funds", "sign", "prepare"] | ["staff", "assign"] | ["staff", "revoke"]) => true,
         ("DELETE", ["account", name]) => !name.is_empty(),
         _ => false,
     }
@@ -79,7 +80,7 @@ pub(super) fn routes() -> axum::Router<AppState> {
 
 pub(super) async fn own_institution(request: Request, next: Next) -> Response {
     if !allows(request.method().as_str(), request.uri().path()) {
-        return api_error(StatusCode::NOT_FOUND, 1004, "私权机构接口不存在");
+        return api_error(StatusCode::NOT_FOUND, 1004, "机构管理接口不存在");
     }
     next.run(request).await
 }

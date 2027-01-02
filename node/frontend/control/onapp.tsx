@@ -25,7 +25,7 @@ function TuyuIcon({driver = false}: {driver?: boolean}) {
 const mobilePlatforms = ['iOS', 'Android'] as const;
 const workPlatforms = [...mobilePlatforms, 'macOS', 'Windows'] as const;
 
-// 独立移动产品依次排列在私权机构之后。
+// 独立移动产品依次排列在机构管理之后。
 const mobileApps = [
   { id: 'tuyulove', title: '途遇' },
   { id: 'citizenapp', title: 'citizenTab' },
@@ -168,7 +168,7 @@ export function OnAppPlatformSection() {
     }
   }
 
-  // 下载入口独立于已安装模块。存在私权机构时紧随其后。
+  // 下载入口独立于已安装模块。存在机构管理时紧随其后。
   const privateIndex = modules.findIndex(module => module.id === 'private');
   const mobileEntries = mobileApps.map(app => <DownloadEntry key={app.id} {...app}
     icon={<img alt="" src={app.id === 'tuyulove' ? tuyuLogo : citizenLogo} width="50" height="50" />} platforms={mobilePlatforms} />);

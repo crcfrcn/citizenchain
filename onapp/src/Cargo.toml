@@ -16,12 +16,14 @@ workspace = true
 [features]
 default = ["all"]
 all = ["platform", "personal", "private", "offbank"]
+all-macos-local = ["all", "tuyufood"]
 platform = []
 personal = []
-private = ["dep:onapp-private"]
+private = ["dep:onapp-private", "dep:tuyufood", "dep:tuyuhotel", "dep:tuyuticket", "dep:tuyutour", "dep:tuyufactory"]
 offbank = ["dep:onapp-offbank"]
-tuyufood = ["dep:tuyufood"]
-tuyuhotel = ["dep:tuyuhotel"]
+tuyufood = ["dep:tuyufood", "dep:onapp-private"]
+tuyuhotel = ["dep:tuyuhotel", "dep:onapp-private"]
+tuyufactory = ["dep:tuyufactory", "dep:onapp-private"]
 
 [dependencies]
 axum = "=0.8.9"
@@ -54,6 +56,9 @@ tower = { version = "=0.5.3", features = ["util"] }
 tower-http = { version = "0.6", features = ["fs"] }
 tuyufood = { path = "../tuyufood", optional = true }
 tuyuhotel = { path = "../tuyuhotel", optional = true }
+tuyuticket = { path = "../tuyuticket", optional = true }
+tuyutour = { path = "../tuyutour", optional = true }
+tuyufactory = { path = "../tuyufactory", optional = true }
 uuid = { version = "1", features = ["v4"] }
 
 [dev-dependencies]
