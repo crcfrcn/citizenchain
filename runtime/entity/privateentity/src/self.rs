@@ -75,14 +75,15 @@ pub fn approval_message(payload: &[u8], index: u32) -> [u8; 32] {
 
 impl<T: Config> Pallet<T> {
     pub(crate) fn record_trade_name(
-        cid: &CidNumberOf<T>, full_name: &[u8], trade: Option<&entitybase::institution_name::TradeName>,
+        cid: &CidNumberOf<T>, area: &[u8; 5], full_name: &[u8], trade: Option<&entitybase::institution_name::TradeName>,
         from_registry: bool,
     ) -> DispatchResult {
-        use entitybase::institution_name::{normalize_trade_name, trade_full_name, trade_name_candidates, trade_name_key};
+        use entitybase::institution_name::{normalize_trade_name, trade_full_name_at, trade_name_candidates, trade_name_key};
         let trade = trade.ok_or(sp_runtime::DispatchError::Other("TradeNameRequired"))?;
         let normalized = normalize_trade_name(&trade.name).map_err(sp_runtime::DispatchError::Other)?;
+        let code = genesis::cid::number::parse_cid_number_parts_bytes(cid).map_err(sp_runtime::DispatchError::Other)?.institution;
         ensure!(
-            trade_full_name(cid, trade).map_err(sp_runtime::DispatchError::Other)?.as_bytes() == full_name,
+            trade_full_name_at(area, &code, trade).map_err(sp_runtime::DispatchError::Other)?.as_bytes() == full_name,
             sp_runtime::DispatchError::Other("TradeNameFullNameMismatch"),
         );
         let matched = trade_name_candidates(&normalized).into_iter()
@@ -188,7 +189,8 @@ impl<T: Config> Pallet<T> {
 
         ensure!(names[0] == names[2] && names[0] == names[4],
             sp_runtime::DispatchError::Other("TradeNameFullNameMismatch"));
-        Self::record_trade_name(&cid, &names[0], trade_name.as_ref(), false)?;
+        let area = Self::initial_registration_area(&cid).ok_or(Error::<T>::InvalidRegistrationArea)?;
+        Self::record_trade_name(&cid, &area, &names[0], trade_name.as_ref(), false)?;
         T::RegistryAuthority::settle_self_registration(&who, &registrar, &recipient)?;
 
         let reference = entitybase::institution_governance::registration_reference(
@@ -223,6 +225,7 @@ impl<T: Config> Pallet<T> {
             },
         );
         InstitutionRegistrarByCid::<T>::insert(&cid, &registrar);
+        Self::initialize_registration_area(&cid, Some(area))?;
         SelfRegistrations::<T>::insert(&cid, &parent_cid);
         Self::store_default_legal_representative_role(&cid)?;
         let legal_role =

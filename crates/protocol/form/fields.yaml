@@ -138,6 +138,12 @@
   field_label_zh: 备注
 - field_key: residence
   field_label_zh: 居住地
+- field_key: registration_area
+  field_label_zh: 注册地
+- field_key: target_registry_cid
+  field_label_zh: 变更后注册局身份CID号
+- field_key: signer_role
+  field_label_zh: 用户签署岗位
 - field_key: rpc_domain
   field_label_zh: 节点域名
 - field_key: rpc_port

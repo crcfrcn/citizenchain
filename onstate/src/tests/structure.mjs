@@ -383,11 +383,17 @@ test('途遇餐饮离线核对按合并后的锁报告缺件',()=>{
 test('链上应用整包、独立模块和公共宿主沿用各自的编译与装配路径',async()=>{
  const checkout=mkdtempSync(join(tmpdir(),'citizenchain-app-build-'));
  const modules=['offbank','personal','private'];
+ const tuyu=['tuyufood','tuyuhotel','tuyuticket','tuyutour','tuyufactory'].sort();
  try{
-  for(const id of modules){
+  mkdirSync(join(checkout,'assets/icons'),{recursive:true});
+  for(const id of [...modules,...tuyu]){
    const module=join(checkout,'onapp',id);
    mkdirSync(module,{recursive:true});
    writeFileSync(join(module,'module.toml'),`id = "${id}"\nname = "${id}"\nicon = "${id==='offbank'?'bank.svg':id+'.png'}"\nurl = "https://${id}.example.invalid"\nversion = "1.0.0"\n`);
+   if(tuyu.includes(id)){
+    writeFileSync(join(checkout,'assets/icons',id+'.png'),readFileSync(join(root,'assets/icons',id+'.png')));
+    continue;
+   }
    writeFileSync(join(module,'build.mjs'),"export const enabled = () => true; export const iconSource = 'icon';");
    writeFileSync(join(module,'icon'),'fixture');
   }
@@ -404,6 +410,11 @@ test('链上应用整包、独立模块和公共宿主沿用各自的编译与�
   assert.equal(bundle.source,join(checkout,'bundle/onapp-bin'));
   assert.equal(readFileSync(join(bundle.source,'onapp'),'utf8'),'fixture');
   assert.deepEqual(JSON.parse(readFileSync(join(bundle.source,'modules.json'),'utf8')).map(({id})=>id),modules);
+  assert.deepEqual(JSON.parse(readFileSync(join(bundle.source,'entries.json'),'utf8')).map(({id})=>id),
+   [...modules,...tuyu]);
+  for(const id of tuyu){
+   assert.deepEqual(readFileSync(join(bundle.source,'icons',id+'.png')),readFileSync(join(root,'assets/icons',id+'.png')));
+  }
   assert.deepEqual(calls.filter(({args})=>args[0]==='supports-module').map(({args})=>args[1]),modules);
   assert.equal(env.CITIZENCHAIN_ONAPP_MODULE,undefined);
 
@@ -411,6 +422,7 @@ test('链上应用整包、独立模块和公共宿主沿用各自的编译与�
   const candidate=await compile('private');
   assert.equal(candidate.source,join(checkout,'private/onapp-bin'));
   assert.equal(existsSync(join(candidate.source,'onapp')),false);
+  assert.equal(existsSync(join(candidate.source,'entries.json')),false);
   assert.deepEqual(JSON.parse(readFileSync(join(candidate.source,'modules.json'),'utf8')).map(({id})=>id),['private']);
   assert.equal(env.CITIZENCHAIN_ONAPP_MODULE,'private');
   assert.deepEqual(calls.find(({program})=>program==='cargo').args.slice(-7),

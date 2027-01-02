@@ -3,6 +3,46 @@
 use entitybase::institution_name::{TradeArea, TradeName};
 
 use super::*;
+
+#[test]
+fn registration_area_backfill_resumes_and_counts_existing_education_branches_once() {
+    use frame_support::{traits::{Get, Hooks}, weights::{RuntimeDbWeight, Weight}};
+    new_test_ext().execute_with(|| {
+        let template = generated_cid("area-template", "SFLP");
+        assert_ok!(super::accounts::register(&template));
+        let school = generated_cid("area-school", "SFSC");
+        let branch = generated_cid("area-school-branch", "UNIN");
+        let mut row = Institutions::<Test>::get(&template).unwrap();
+        row.institution_code = *b"SFSC";
+        Institutions::<Test>::insert(&school, row.clone());
+        row.institution_code = *b"UNIN";
+        Institutions::<Test>::insert(&branch, row);
+        RegisteredParent::<Test>::insert(&branch, &school);
+        InstitutionAreaBackfill::<Test>::put((false, None::<pallet::CidNumberOf<Test>>));
+        assert_eq!(PrivateEntity::registration_area(&school), None);
+        assert_eq!(PrivateEntity::registration_area(&branch), None);
+
+        let db: RuntimeDbWeight = <Test as frame_system::Config>::DbWeight::get();
+        let one_row = db.reads_writes(8, 4).saturating_add(Weight::from_parts(70_000_000, 16_384));
+        PrivateEntity::backfill_registration_areas(one_row);
+        assert!(InstitutionAreaBackfill::<Test>::get().1.is_some());
+        assert!(!InstitutionAreaBackfill::<Test>::get().0);
+        PrivateEntity::on_idle(1, Weight::MAX);
+
+        let area = PrivateEntity::registration_area(&school).unwrap();
+        assert_eq!(PrivateEntity::registration_area(&branch), Some(area));
+        assert_eq!(EducationBranches::<Test>::get(&school), 1);
+        assert_eq!(EducationBranchesAt::<Test>::get(&school, area), 1);
+        assert!(PrivateEntity::registration_parent_covers(&school, &branch));
+        InstitutionAreaBackfill::<Test>::put((false, None::<pallet::CidNumberOf<Test>>));
+        PrivateEntity::backfill_registration_areas(Weight::MAX);
+        assert_eq!(EducationBranches::<Test>::get(&school), 1);
+        assert_eq!(EducationBranchesAt::<Test>::get(&school, area), 1);
+        assert_ok!(PrivateEntity::remove_registration_area(&branch));
+        assert_eq!(EducationBranches::<Test>::get(&school), 0);
+        assert_eq!(EducationBranchesAt::<Test>::get(&school, area), 0);
+    });
+}
 use voteengine::InternalVoteEngine as _;
 use frame_support::traits::GetCallName;
 
@@ -205,19 +245,7 @@ fn name_backfill_keeps_legacy_duplicates_reserved_until_the_last_rename() {
 
         let replacements: [pallet::AccountNameOf<Test>; 6] =
             core::array::from_fn(|_| b"Updated".to_vec().try_into().unwrap());
-        let [full, short, full_zh, short_zh, full_en, short_en] = replacements;
-        assert_ok!(PrivateEntity::update_institution(
-            RuntimeOrigin::signed(registrar()),
-            first,
-            full,
-            short,
-            full_zh,
-            short_zh,
-            full_en,
-            short_en,
-            actor.to_vec(),
-            role.to_vec(),
-        ));
+        assert_ok!(submit_registration_names(&first, replacements));
         assert_eq!(pallet::InstitutionNameCounts::<Test>::get(key), 1);
     });
 }

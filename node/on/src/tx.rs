@@ -1138,10 +1138,18 @@ pub mod handler {
                     DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构登记调用损坏")?;
                 Some((actor, role))
             }
-            Some(1) => {
+            Some(1) if call[0] == 30 => {
                 let (_, _, actor, role): (Vec<u8>, [Vec<u8>; 6], Vec<u8>, Vec<u8>) =
                     DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构资料调用损坏")?;
                 Some((actor, role))
+            }
+            Some(1) => {
+                use codec::Decode;
+                // Runtime 消费完整私权资料调用，再从参数前缀提取迁出局和岗位供提交门禁比较。
+                runtime::RuntimeCall::decode_all(&mut &*call).map_err(|_| "私权机构登记资料调用损坏")?;
+                let (_, source, role) = <(Vec<u8>, Vec<u8>, Vec<u8>)>::decode(&mut &*payload)
+                    .map_err(|_| "私权机构登记资料调用损坏")?;
+                Some((source, role))
             }
             Some(2) => {
                 use entitybase::institution_governance::{AppointmentRequest, RoleApproval};

@@ -2,7 +2,74 @@
 import React from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
-import { adminHeaders, request } from '@citizenchain/onstate-platform/http';
+import { adminRequest, adminHeaders, request } from '@citizenchain/onstate-platform/http';
+
+import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
+import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
+
+export type RegistrationDraft = {
+  signer: string;
+  area: string;
+  town?: string;
+  federal: boolean;
+  names?: string[];
+  tradeName?: string;
+};
+
+// 迁出局第一次回读不得早于经办人收到回执的最终块。
+const registryBlocks = new WeakMap<AdminAuth, number>();
+
+export function finalizedDirectoryBlock(auth: AdminAuth): number | undefined {
+  return registryBlocks.get(auth);
+}
+
+export function setFinalizedDirectoryBlock(auth: AdminAuth, params: URLSearchParams): void {
+  const block = finalizedDirectoryBlock(auth);
+  if (block !== undefined) params.set('minFinalizedBlock', String(block));
+}
+
+export async function saveRegistrationDetails(
+  auth: AdminAuth,
+  prepareUrl: string,
+  completeUrl: string,
+  draft: RegistrationDraft,
+  signChain: ReturnType<typeof useChainSign>['signChain'],
+): Promise<string> {
+  type SigningRequest = {
+    requestId: string;
+    signRequest: string;
+    accountId: string;
+    expiresAt: number;
+    registrarCidNumber: string;
+  };
+  const headers = await passkeySubmitHeaders(auth, { 'content-type': 'application/json' });
+  const draftQr = await adminRequest<SigningRequest>(prepareUrl, auth, {
+    method: 'POST', headers, body: JSON.stringify(draft),
+  });
+  // 主体只扫一次。回扫统一面板后，注册局经办人按原冷签流程提交。
+  const subject = await signChain(draftQr.requestId, draftQr.signRequest, {
+    captureResponse: true, expectedAccountId: draftQr.accountId, expiresAt: draftQr.expiresAt,
+    title: '资料变更签名', qrHint: '请使用本次选定的绑定钱包扫码签名',
+  });
+  if (!subject.response) throw new Error('未收到钱包签名');
+  const transaction = await adminRequest<SigningRequest>(completeUrl, auth, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ signResponse: subject.response }),
+  });
+  const officer = await signChain(transaction.requestId, transaction.signRequest, {
+    expectedAccountId: transaction.accountId, expiresAt: transaction.expiresAt,
+  });
+  const receipt = await submitChainSign(auth, transaction.requestId, officer.accountId, officer.signature);
+  if (transaction.registrarCidNumber !== auth.institutionCidNumber && typeof receipt.blockNumber === 'number') {
+    registryBlocks.set(auth, Math.max(registryBlocks.get(auth) ?? 0, receipt.blockNumber));
+  }
+  return transaction.registrarCidNumber;
+}
+
+export const registrationOffices = [
+  { value: 'FRG', label: '联邦注册局' },
+  { value: 'CREG', label: '属地市注册局' },
+];
 
 // 按后端规则识别联邦和下级注册局。 / Identify federal and subordinate registrars according to back-end rules.
 

@@ -373,6 +373,7 @@ mod module {
             citizens::occupy::PURPOSE_CITIZEN_IDENTITY_PUSH.into(),
             institutions::registration::PURPOSE.into(),
             institutions::registration::information::PURPOSE_INSTITUTION_NAMES.into(),
+            institutions::registration::information::PURPOSE_DETAILS.into(),
             appointments::PURPOSE.into(),
         ]
     }
@@ -731,6 +732,9 @@ mod module {
             if session.purpose == appointments::PURPOSE {
                 return appointments::recheck(state, ctx, session).await;
             }
+            if session.purpose == institutions::registration::information::PURPOSE_DETAILS {
+                return institutions::registration::information::recheck_details_submit(state, ctx, session).await;
+            }
             if session.purpose == institutions::registration::information::PURPOSE_INSTITUTION_NAMES {
                 return institutions::registration::information::recheck_names_update(state, ctx, session).await;
             }
@@ -746,7 +750,9 @@ mod module {
             citizens::occupy::finalized_binding_expectation(session).map(|_| ())
         }
         async fn safe_to_resubmit(&self, session: &transactions::session::ChainSignSession) -> bool {
-            session.purpose != appointments::PURPOSE && citizens::occupy::safe_module_resubmit(session).await
+            session.purpose != appointments::PURPOSE
+                && session.purpose != institutions::registration::information::PURPOSE_DETAILS
+                && citizens::occupy::safe_module_resubmit(session).await
         }
         async fn record_submit_failure(
             &self, db: &Db, session: &transactions::session::ChainSignSession, failure: modules::model::SubmitFailure,
@@ -823,6 +829,9 @@ mod module {
         ) -> Result<Option<serde_json::Value>, axum::response::Response> {
             if session.purpose == appointments::PURPOSE {
                 return appointments::complete(db, session, lease, finalized);
+            }
+            if session.purpose == institutions::registration::information::PURPOSE_DETAILS {
+                return institutions::registration::information::commit_details(db, session, lease, finalized).await;
             }
             if session.purpose == institutions::registration::PURPOSE {
                 return institutions::registration::commit_registration(db, session, lease, finalized).await;

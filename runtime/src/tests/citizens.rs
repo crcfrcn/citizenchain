@@ -2,6 +2,210 @@
 
 use super::*;
 
+pub(super) fn rebind_fixture_wallet(
+    cid: &identity::CidNumberBound,
+    slot: identity::CidSlot,
+    previous: &sr25519::Pair,
+    replacement: &sr25519::Pair,
+) {
+    let new_account_id = AccountId::new(replacement.public().0);
+    let expires_at = cid_authorization_expires_at();
+    let authorization = identity::SelfRebindAuthorization {
+        mode: identity::RebindMode::SelfSigned, genesis_hash: System::block_hash(0),
+        cid_number: cid.clone(), slot,
+        current_account_id: AccountId::new(previous.public().0), new_account_id: new_account_id.clone(),
+        accounts: Identity::binding_accounts(cid).unwrap().map(Some), expires_at,
+    };
+    let signature = sign_citizen_identity_message(
+        previous, genesis::sign::OP_SIGN_CID_REBIND, &authorization.encode(),
+    );
+    assert_ok!(Identity::self_rebind_cid_account_id(RuntimeOrigin::signed(new_account_id),
+        cid.clone(), slot, expires_at, signature));
+}
+
+#[test]
+fn residence_change_accepts_subject_and_registry_backups_and_transfers_without_destination_signatures() {
+    use frame_support::{traits::Hooks, weights::Weight};
+    use identity::{BackupAccountsByCid, CandidateIdentityByCid, CidByAccountId, CidRegistry, ResidentArea, ResidenceChange, SeatResidents, VotingIdentityByCid};
+    use onchain::CallFeeRoute;
+    new_test_ext().execute_with(|| {
+        let (_, federal_wallet, federal, federal_role) = setup_frg_citizen_identity_admin();
+        let origin_area = *b"GZ018";
+        let target_area = *b"GD001";
+        let city = |area| test_cid_number(genesis::cid::official::city_registry_cid(area).unwrap().as_bytes());
+        let old_city = city(&origin_area);
+        let target = city(&target_area);
+        let city_role = entitybase::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
+        let city_wallet = AccountId::new([0x64; 32]);
+        fixture_public_role_people(&old_city, city_role, core::slice::from_ref(&city_wallet));
+        let old_city_role: identity::RoleCodeBound = city_role.to_vec().try_into().unwrap();
+        publicentity::InstitutionRoles::<Runtime>::insert(&old_city, &old_city_role, entitybase::InstitutionRole {
+            cid_number: old_city.clone(), role_code: old_city_role.clone(),
+            role_name: entitybase::roles::CITY_REGISTRY_COMMISSIONER.role_name.as_bytes().to_vec().try_into().unwrap(),
+            term_required: false, role_status: entitybase::InstitutionRoleStatus::Active, seats: 8,
+        });
+
+        let federal_person = Identity::person_cid(&federal_wallet).unwrap();
+        let [first, second] = cid_backup_pairs(&federal_wallet).map(|pair| AccountId::new(pair.public().0));
+        BackupAccountsByCid::<Runtime>::insert(&federal_person, [first.clone(), second.clone()]);
+        CidByAccountId::<Runtime>::insert(&first, &federal_person);
+        CidByAccountId::<Runtime>::insert(&second, &federal_person);
+
+        for (kind, slot) in [("NATP", 0), ("CTZN", 1), ("CTZN", 2)] {
+            let seed = format!("//residence-transfer-{kind}-{slot}");
+            let main = sr25519::Pair::from_string(&seed, None).unwrap();
+            let main_account = AccountId::new(main.public().0);
+            let [backup1, backup2] = cid_backup_pairs(&main_account);
+            let pair = [&main, &backup1, &backup2][slot];
+            let signer = AccountId::new(pair.public().0);
+            let number = test_cid_number(&real_cid_number(&seed, kind, "1"));
+            assert_ok!(self_occupy(main_account.clone(), number.clone()));
+            if kind == "NATP" {
+                let payload = identity::RealNameIdentityPayload {
+                    cid_number: number.clone(), account_id: main_account.clone(),
+                    registrar_cid_number: federal.clone(), archive_commitment: [0x51; 32],
+                    residence_province_code: test_area_code(&origin_area[..2]),
+                    residence_city_code: test_area_code(&origin_area[2..]),
+                };
+                let expires = cid_authorization_expires_at();
+                let authorization = identity::CitizenIdentityAuthorization {
+                    genesis_hash: System::block_hash(0), payload: payload.clone(), expected_identity_version: 0,
+                    expires_at: expires,
+                };
+                let signature = sign_citizen_identity_message(
+                    &main, genesis::sign::OP_SIGN_CITIZEN_IDENTITY, &[b"CID_REAL_NAME_V1", authorization.encode().as_slice()].concat(),
+                );
+                assert_ok!(Identity::register_real_name_identity(
+                    RuntimeOrigin::signed(federal_wallet.clone()), federal.clone(), federal_role.clone(),
+                    payload, 0, expires, signature,
+                ));
+            } else {
+                let payload = build_voting_identity_payload(main_account.clone(), &number, b"GZ", b"018", b"001");
+                let (version, expires, signature) = sign_citizen_identity_authorization(&main, &number, &payload);
+                assert_ok!(Identity::register_voting_identity(
+                    RuntimeOrigin::signed(federal_wallet.clone()), federal.clone(), federal_role.clone(),
+                    payload.clone(), version, expires, signature,
+                ));
+                if slot == 2 {
+                    let candidate = identity::CandidateIdentityPayload {
+                        voting: payload, birth_province_code: test_area_code(b"GZ"), birth_city_code: test_area_code(b"018"),
+                        birth_town_code: test_area_code(b"001"), family_name: b"Fixture".to_vec().try_into().unwrap(),
+                        given_name: b"Candidate".to_vec().try_into().unwrap(), citizen_sex: identity::CitizenSex::Female,
+                        birth_date: 20000101,
+                    };
+                    let (version, expires, signature) = sign_citizen_identity_authorization(&main, &number, &candidate);
+                    assert_ok!(Identity::upgrade_to_candidate_identity(
+                        RuntimeOrigin::signed(federal_wallet.clone()), federal.clone(), federal_role.clone(),
+                        candidate, version, expires, signature,
+                    ));
+                }
+            }
+            let original_candidate = CandidateIdentityByCid::<Runtime>::get(&number);
+
+            let town_for = |area: &[u8; 5]| {
+                let mut town = None;
+                genesis::cid::country::area::for_city_towns(area, |code| { town.get_or_insert(code); });
+                town.unwrap()
+            };
+            let prepare = |registrar, area: [u8; 5]| ResidenceChange {
+                cid: number.clone(), signer: signer.clone(), registrar, area,
+                town: (kind == "CTZN").then(|| town_for(&area)),
+                expected: Identity::residence_state(&number).unwrap(),
+                expires_at: cid_authorization_expires_at(),
+            };
+            let sign = |source: &identity::CidNumberBound, change: &ResidenceChange<AccountId>| {
+                sign_citizen_identity_message(pair, genesis::sign::OP_SIGN_CITIZEN_IDENTITY,
+                    &change.authorization(&System::block_hash(0), source))
+            };
+            let same = prepare(federal.clone(), origin_area);
+            let authorization = sign(&federal, &same);
+            assert_ok!(Identity::change_residence(
+                RuntimeOrigin::signed(first.clone()), federal.clone(), federal_role.clone(), same.clone(), authorization.clone(),
+            ));
+            assert_noop!(Identity::change_residence(
+                RuntimeOrigin::signed(first.clone()), federal.clone(), federal_role.clone(), same, authorization,
+            ), identity::Error::<Runtime>::IdentityVersionMismatch);
+
+            if slot == 1 {
+                let stale = prepare(old_city.clone(), origin_area);
+                let authorization = sign(&federal, &stale);
+                let replacement = sr25519::Pair::from_string("//residence-backup-replacement", None).unwrap();
+                rebind_fixture_wallet(&number, identity::CidSlot::First, pair, &replacement);
+                rebind_fixture_wallet(&number, identity::CidSlot::First, &replacement, pair);
+                assert_eq!(Identity::person_cid(&signer), Some(number.clone()));
+                assert_eq!(identity::WalletBindingRevision::<Runtime>::get(&number), 2);
+                assert_noop!(Identity::change_residence(
+                    RuntimeOrigin::signed(second.clone()), federal.clone(), federal_role.clone(), stale, authorization,
+                ), identity::Error::<Runtime>::IdentityVersionMismatch);
+            }
+            let change = prepare(old_city.clone(), origin_area);
+            let authorization = sign(&federal, &change);
+            let call = RuntimeCall::Identity(identity::Call::change_residence {
+                source: federal.clone(), role: federal_role.clone(), change: change.clone(), signature: authorization.clone(),
+            });
+            assert!(matches!(RuntimeFeeRouter::fee_route(&second, &call), genesis::core_const::FeeRoute::Onchain { .. }));
+            assert_ok!(Identity::change_residence(
+                RuntimeOrigin::signed(second.clone()), federal.clone(), federal_role.clone(), change, authorization,
+            ));
+            let before = CidRegistry::<Runtime>::get(&number).unwrap();
+            let mut invalid = prepare(target.clone(), origin_area);
+            assert_noop!(Identity::change_residence(
+                RuntimeOrigin::signed(city_wallet.clone()), old_city.clone(), old_city_role.clone(),
+                invalid.clone(), sign(&old_city, &invalid),
+            ), identity::Error::<Runtime>::UnauthorizedRegistrar);
+            invalid.area = target_area;
+            assert_noop!(Identity::change_residence(
+                RuntimeOrigin::signed(first.clone()), federal.clone(), federal_role.clone(),
+                invalid.clone(), sign(&federal, &invalid),
+            ), identity::Error::<Runtime>::UnauthorizedRegistrar);
+            assert_eq!(CidRegistry::<Runtime>::get(&number), Some(before));
+
+            let change = prepare(target.clone(), target_area);
+            let mut expired = change.clone();
+            expired.expires_at = Timestamp::get() / 1_000;
+            assert_noop!(Identity::change_residence(
+                RuntimeOrigin::signed(city_wallet.clone()), old_city.clone(), old_city_role.clone(),
+                expired.clone(), sign(&old_city, &expired),
+            ), identity::Error::<Runtime>::CidAuthorizationExpired);
+            let mut foreign = change.clone();
+            foreign.signer = city_wallet.clone();
+            assert_noop!(Identity::change_residence(
+                RuntimeOrigin::signed(city_wallet.clone()), old_city.clone(), old_city_role.clone(),
+                foreign.clone(), sign(&old_city, &foreign),
+            ), identity::Error::<Runtime>::CidAccountIdBindingMismatch);
+            if change.town.is_some() {
+                let mut invalid_town = change.clone();
+                invalid_town.town = Some(*b"BAD");
+                assert_noop!(Identity::change_residence(
+                    RuntimeOrigin::signed(city_wallet.clone()), old_city.clone(), old_city_role.clone(),
+                    invalid_town.clone(), sign(&old_city, &invalid_town),
+                ), identity::Error::<Runtime>::InvalidResidenceArea);
+            }
+            assert_ok!(Identity::change_residence(
+                RuntimeOrigin::signed(city_wallet.clone()), old_city.clone(), old_city_role.clone(),
+                change.clone(), sign(&old_city, &change),
+            ));
+            let current = CidRegistry::<Runtime>::get(&number).unwrap();
+            <Identity as Hooks<BlockNumber>>::on_idle(1, Weight::MAX);
+            assert_eq!(current.registrar_cid_number, target);
+            assert_eq!(Identity::person_cid(&signer), Some(number.clone()));
+            assert_eq!(CandidateIdentityByCid::<Runtime>::get(&number), original_candidate);
+            if kind == "NATP" {
+                assert_eq!(current.residence_province_code.as_slice(), b"GD");
+                assert_eq!(current.residence_city_code.as_slice(), b"001");
+                assert_eq!(identity::RealNameIdentityByCid::<Runtime>::get(&number), Some([0x51; 32]));
+            } else {
+                let identity = VotingIdentityByCid::<Runtime>::get(&number).unwrap();
+                assert_eq!(identity.residence_province_code.as_slice(), b"GD");
+                assert_eq!(identity.residence_city_code.as_slice(), b"001");
+                assert_eq!(identity.residence_town_code.as_slice(), town_for(&target_area));
+                assert_eq!(SeatResidents::<Runtime>::get(&number),
+                    Some(ResidentArea::Town(*b"GD", *b"001", town_for(&target_area))));
+            }
+        }
+    });
+}
+
 #[test]
 fn runtime_real_name_registry_claim_accepts_all_current_wallets_without_permission_grants() {
     new_test_ext().execute_with(|| {

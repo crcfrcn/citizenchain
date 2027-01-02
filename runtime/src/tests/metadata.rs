@@ -140,6 +140,70 @@ fn institution_call(name: &str) -> RuntimeCall {
         }],
         threshold: Some(2),
     };
+    macro_rules! update {
+        (publicentity, $actor:expr, $role:expr) => {{
+                publicentity::Call::<Runtime>::update_institution {
+                    cid_number: registry_registration_target(false).into_bytes().try_into().unwrap(),
+                    full_name: INSTITUTION_NAMES[0]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    short_name: INSTITUTION_NAMES[1]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    full_name_zh: INSTITUTION_NAMES[2]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    short_name_zh: INSTITUTION_NAMES[3]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    full_name_en: INSTITUTION_NAMES[4]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    short_name_en: INSTITUTION_NAMES[5]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    actor_cid_number: $actor.into_bytes(),
+                    actor_role_code: $role.to_vec(),
+                }
+        }};
+        (privateentity, $actor:expr, $role:expr) => {{
+            privateentity::Call::<Runtime>::update_institution {
+                cid_number: registry_registration_target(true).as_bytes().to_vec().try_into().unwrap(),
+                source: $actor.as_bytes().to_vec().try_into().unwrap(),
+                role: $role.to_vec().try_into().unwrap(),
+                change: privateentity::RegistrationChange {
+                    registrar: $actor.into_bytes().try_into().unwrap(),
+                    area: *b"GD001",
+                    names: Some(INSTITUTION_NAMES.map(|(_, name)| name.as_bytes().to_vec().try_into().unwrap())),
+                    trade: None,
+                    signer: AccountId::new([0x31; 32]),
+                    signer_binding: [0x34; 32],
+                    role: b"LR".to_vec().try_into().unwrap(),
+                    expected: [0x32; 32],
+                    expires_at: 2_000_000_000,
+                },
+                signature: vec![0x33; 64].try_into().unwrap(),
+            }
+        }};
+    }
     macro_rules! build {
         ($module:ident, $variant:ident) => {{
             let call = if matches!(
@@ -205,47 +269,7 @@ fn institution_call(name: &str) -> RuntimeCall {
                 }
             } else if name.starts_with("update_") {
                 let (actor, role) = registry_registration_actor(private);
-                $module::Call::<Runtime>::update_institution {
-                    cid_number: registry_registration_target(private).into_bytes().try_into().unwrap(),
-                    full_name: INSTITUTION_NAMES[0]
-                        .1
-                        .as_bytes()
-                        .to_vec()
-                        .try_into()
-                        .unwrap(),
-                    short_name: INSTITUTION_NAMES[1]
-                        .1
-                        .as_bytes()
-                        .to_vec()
-                        .try_into()
-                        .unwrap(),
-                    full_name_zh: INSTITUTION_NAMES[2]
-                        .1
-                        .as_bytes()
-                        .to_vec()
-                        .try_into()
-                        .unwrap(),
-                    short_name_zh: INSTITUTION_NAMES[3]
-                        .1
-                        .as_bytes()
-                        .to_vec()
-                        .try_into()
-                        .unwrap(),
-                    full_name_en: INSTITUTION_NAMES[4]
-                        .1
-                        .as_bytes()
-                        .to_vec()
-                        .try_into()
-                        .unwrap(),
-                    short_name_en: INSTITUTION_NAMES[5]
-                        .1
-                        .as_bytes()
-                        .to_vec()
-                        .try_into()
-                        .unwrap(),
-                    actor_cid_number: actor.into_bytes(),
-                    actor_role_code: role.to_vec(),
-                }
+                update!($module, actor, role)
             } else if name.starts_with("configure_") {
                 let is_policy = name.ends_with("_policy");
                 $module::Call::<Runtime>::configure_institution {
@@ -367,7 +391,21 @@ fn encode_calls(value: &mut Value) {
                 .collect();
             let private = pallet == 31;
             let (actor, role) = registry_registration_actor(private);
-            fields.insert("cid_number".into(), json!(registry_registration_target(private)));
+            if private {
+                return json!({"name": name, "pallet_index": pallet, "call_index": 1, "fields": {
+                    "cid_number": registry_registration_target(true),
+                    "source": actor,
+                    "role": std::str::from_utf8(role).unwrap(),
+                    "change": {
+                        "registrar": actor, "area": "GD001",
+                        "names": INSTITUTION_NAMES.map(|(_, name)| name),
+                        "trade": null, "signer": hex([0x31; 32]), "signer_binding": hex([0x34; 32]), "role": "LR",
+                        "expected": hex([0x32; 32]), "expires_at": 2_000_000_000u64
+                    },
+                    "signature": hex([0x33; 64])
+                }});
+            }
+            fields.insert("cid_number".into(), json!(registry_registration_target(false)));
             fields.insert("actor_cid_number".into(), json!(actor));
             fields.insert("actor_role_code".into(), json!(std::str::from_utf8(role).unwrap()));
             json!({"name": name, "pallet_index": pallet, "call_index": 1, "fields": fields})
@@ -413,6 +451,45 @@ fn encode_calls(value: &mut Value) {
         })
         .collect(),
     );
+    let change_genesis = sp_core::H256::repeat_byte(0x11);
+    let private_change = institution_call("update_private_institution_info");
+    let RuntimeCall::PrivateEntity(privateentity::Call::update_institution { cid_number, source, change, .. }) = &private_change
+        else { unreachable!("private registration fixture") };
+    value["institution_registration_approval"] = json!({
+        "genesis_hash": hex(change_genesis),
+        "expected_digest_hex": hex(change.authorization(&change_genesis, cid_number, source)),
+    });
+    let actor = registry_registration_actor(true);
+    let old_arguments = (
+        registry_registration_target(true).into_bytes(),
+        INSTITUTION_NAMES.map(|(_, name)| name.as_bytes().to_vec()),
+        actor.0.as_bytes().to_vec(), actor.1.to_vec(),
+    );
+    let old_call = [&[31, 1][..], &old_arguments.encode()].concat();
+    assert!(RuntimeCall::decode_all(&mut old_call.as_slice()).is_err());
+
+    let source: identity::CidNumberBound = actor.0.into_bytes().try_into().unwrap();
+    let role = actor.1.to_vec().try_into().unwrap();
+    let residence = identity::ResidenceChange {
+        cid: PEOPLE[0].as_bytes().to_vec().try_into().unwrap(),
+        signer: AccountId::new([0x31; 32]),
+        registrar: genesis::cid::official::city_registry_cid(b"GD001").unwrap().into_bytes().try_into().unwrap(),
+        area: *b"GD001",
+        town: Some(*b"001"),
+        expected: [0x32; 32],
+        expires_at: 2_000_000_000,
+    };
+    let approval = residence.authorization(&change_genesis, &source);
+    let residence_call = RuntimeCall::Identity(identity::Call::change_residence {
+        source, role, change: residence, signature: vec![0x33; 64].try_into().unwrap(),
+    }).encode();
+    assert_eq!(&residence_call[..2], &[10, 13]);
+    assert_eq!(RuntimeCall::decode_all(&mut residence_call.as_slice()).unwrap().encode(), residence_call);
+    value["change_residence"] = json!({
+        "pallet_index": 10, "call_index": 13,
+        "expected_call_data_hex": hex(&residence_call), "expected_byte_length": residence_call.len(),
+        "expected_payload_hex": hex(approval),
+    });
     for (name, approval) in [
         ("self_registration", "self_registration_approval"),
         ("self_registration_minimum", "self_registration_approval_minimum"),

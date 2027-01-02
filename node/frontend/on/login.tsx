@@ -231,7 +231,7 @@ export function LoginView<Admin = never, Personal = never>({
         signature: payload.signature,
         ...(merchant ? { response: raw.trim() } : {}),
       });
-      if (merchant && onMerchantLogin && completion.status === 'PENDING') {
+      if (merchant && completion.status === 'PENDING') {
         const deadline = Date.now() + 540_000;
         while (completion.status === 'PENDING' && Date.now() < deadline) {
           await new Promise<void>(resolve => window.setTimeout(resolve, 1000));

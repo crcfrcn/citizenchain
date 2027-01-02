@@ -1154,6 +1154,8 @@ impl<T: Config> Pallet<T> {
             &(
                 cid,
                 institution,
+                crate::pallet::InstitutionAreas::<T>::get(cid),
+                crate::pallet::InstitutionRegistrarByCid::<T>::get(cid),
                 roles,
                 permissions,
                 assignments,

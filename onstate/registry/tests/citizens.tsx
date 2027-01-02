@@ -7,6 +7,57 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
 
 describe('实际业务认证', () => {
 const auth = { accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
+it.each([
+  ['/api/onstate/registry/citizens/example/onchain/prepare', '/api/onstate/registry/citizens/example/onchain/complete'],
+  ['/api/onstate/registry/institutions/example/names/prepare', '/api/onstate/registry/institutions/example/names/prepare'],
+])('详情保存经统一扫码一次收用户回签，再由经办人提交 %s', async (prepare, complete) => {
+  const { saveRegistrationDetails } = await import('../frontend/regions');
+  const signer = '0x' + '22'.repeat(32);
+  const draft = { signer: 'public-cc58-fixture', area: 'GD001', federal: false };
+  const expiresAt = Math.floor(Date.now() / 1000) + 240;
+  const registrarCidNumber = 'GD001-CREGB-537639153-2026';
+  const sign = vi.fn()
+    .mockResolvedValueOnce({ accountId: signer, signature: 'holder', response: 'wallet-qr' })
+    .mockResolvedValueOnce({ accountId: 'officer', signature: 'officer-signature' });
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => {
+    const index = fetcher.mock.calls.length;
+    return new Response(JSON.stringify({ code: 0, data: index < 3
+      ? { requestId: 'detail-save', signRequest: index === 1 ? 'user-request' : 'officer-request',
+          accountId: index === 1 ? signer : 'officer', expiresAt, registrarCidNumber }
+      : { txHash: 'finalized' } }));
+  });
+  try {
+    await expect(saveRegistrationDetails(auth, prepare, complete, draft, sign)).resolves.toBe(registrarCidNumber);
+    expect(sign.mock.calls).toEqual([
+      ['detail-save', 'user-request', { expectedAccountId: signer, captureResponse: true, expiresAt, title: '资料变更签名', qrHint: '请使用本次选定的绑定钱包扫码签名' }],
+      ['detail-save', 'officer-request', { expectedAccountId: 'officer', expiresAt }],
+    ]);
+    expect(fetcher.mock.calls.map(([path]) => String(path))).toEqual([
+      prepare, complete, expect.stringContaining('/chain/submit'),
+    ]);
+    expect(fetcher.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([
+      draft, { signResponse: 'wallet-qr' },
+      { requestId: 'detail-save', accountId: 'officer', signature: 'officer-signature' },
+    ]);
+    expect(new Headers(fetcher.mock.calls[0][1]?.headers).has(PASSKEY_ASSERTION_HEADER)).toBe(true);
+    expect(new Headers(fetcher.mock.calls[1][1]?.headers).has(PASSKEY_ASSERTION_HEADER)).toBe(false);
+  } finally { fetcher.mockRestore(); }
+});
+
+it('资料保存扫码取消或回执缺失时不准备经办交易', async () => {
+  const { saveRegistrationDetails } = await import('../frontend/regions');
+  const sign = vi.fn().mockRejectedValueOnce(new Error('已取消扫码签名'))
+    .mockResolvedValueOnce({ accountId: 'bound', signature: 'incomplete' });
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    new Response(JSON.stringify({ code: 0, data: { requestId: 'detail-save', signRequest: 'qr' } })));
+  const draft = { signer: 'bound', area: 'GD001', federal: true };
+  try {
+    await expect(saveRegistrationDetails(auth, '/prepare', '/complete', draft, sign)).rejects.toThrow('已取消扫码签名');
+    await expect(saveRegistrationDetails(auth, '/prepare', '/complete', draft, sign)).rejects.toThrow('未收到钱包签名');
+    expect(fetcher.mock.calls.map(([path]) => path)).toEqual(['/prepare', '/prepare']);
+  } finally { fetcher.mockRestore(); }
+});
+
 it('相同省份查询共用请求，取消一方仍可返回另一方的城市列表', async () => {
     const { listCidCities } = await import('../frontend/regions');
     let respond!: (response: Response) => void;
@@ -129,6 +180,8 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     initialFailure?: boolean; delayedFirst?: boolean; stableWallet?: boolean; missingBackups?: boolean;
     canWrite?: boolean; listView?: boolean; underAge?: boolean; rejectAdmin?: boolean; conflictAt?: 'prepare' | 'complete';
     supportsRealName?: boolean; cidNumber?: string; documentTypes?: string[]; chainOnly?: boolean;
+    registrationTarget?: string;
+    listResponse?: (cursor: string | null, cid: string | null) => unknown;
   } = {}) {
     let disposal: Promise<void> | undefined;
     let cleanup = async () => {};
@@ -184,9 +237,9 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       },
     }));
     const assertion = vi.fn(async () => 'fixture-assertion');
-    const adminSign = vi.fn(async () => {
+    const adminSign = vi.fn(async (_requestId?: string, _qr?: string) => {
       if (options.rejectAdmin) throw new Error('fixture-admin-cancelled');
-      return { accountId: account('44'), signature: 'fixture-admin-signature' };
+      return { accountId: account('44'), signature: 'fixture-admin-signature', response: 'fixture-holder-response' };
     });
     const walletSign = vi.fn(async () => ({ accountId: account('55'), signature: 'fixture-wallet-signature' }));
     let actual: Level = options.identity ?? 'none';
@@ -195,11 +248,13 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const wallets = [account('22'), account('66'), account('77')];
     let rebind: { slot: number; newAccountId: string } | null = null;
     let rebound = false;
-    const submit = vi.fn(async () => {
+    let moved = false;
+    const submit = vi.fn(async (): Promise<{ txHash: string; blockNumber?: number }> => {
       if (preparedLevel === 'real_name') realName = true;
       else if (preparedLevel) actual = preparedLevel;
       if (rebind) { wallets[rebind.slot] = rebind.newAccountId; rebound = true; }
-      return { txHash: 'fixture-transaction' };
+      moved = !!options.registrationTarget && options.registrationTarget !== 'fixture-registry';
+      return { txHash: 'fixture-transaction', ...(moved ? { blockNumber: 18 } : {}) };
     });
     const error = vi.fn();
     vi.doMock('@citizenchain/onstate-platform/authentication/passkeyClient', async original => {
@@ -228,16 +283,27 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       backups: options.missingBackups ? null : [wallets[1], wallets[2]],
       supportsRealName: options.supportsRealName, chainNowSeconds: 1800000000,
       registrarCidNumber: options.chainOnly ? 'SELF' : 'fixture-registry',
+      profile: options.registrationTarget ? {
+        provinceCode: 'GZ', provinceName: '贵州省', cityCode: '018', cityName: '初始市',
+      } : undefined,
       realNameIdentity: realName || level === 'real_name', votingIdentity: level === 'voting' || level === 'candidate',
       candidateIdentity: level === 'candidate',
       finalizedBlockNumber: reads, finalizedBlockHash: 'fixture-block', genesisHash: 'fixture-genesis' });
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       const path = String(url);
       if (options.listView && path.startsWith('/api/onstate/registry/citizens?')) {
+        if (options.listResponse) {
+          const params = new URL(path, 'https://test.invalid').searchParams;
+          return response(await options.listResponse(params.get('cursor'), params.get('cidNumber')));
+        }
+        if (moved) {
+          expect(new URL(path, 'https://test.invalid').searchParams.get('minFinalizedBlock')).toBe('18');
+          return response({ items: [], registrars: {}, chainLookup: null, chainUnavailable: false });
+        }
         if (options.chainOnly) {
           const cid = new URL(path, 'https://test.invalid').searchParams.get('cidNumber');
           return response({
-            items: [], registrars: {}, chainUnavailable: false,
+            items: cid ? [{ id: null, cidNumber: cid }] : [], registrars: {}, chainUnavailable: false,
             chainLookup: cid ? { cidNumber: cid, status: 'ACTIVE', identityLevel: 'ANONYMOUS' } : null,
           });
         }
@@ -256,6 +322,21 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       if (path.endsWith('/documents')) return response((options.documentTypes ?? []).map((documentType, id) => ({
         id, documentType, fileName: documentType + '.jpg', fileSize: 2, uploadedAt: '2026-12-10',
       })));
+      if (options.registrationTarget && path.endsWith('/cid/meta')) {
+        return response({ allProvinces: [{ provinceCode: 'GZ', provinceName: '贵州省' }], provinces: [] });
+      }
+      if (options.registrationTarget && path.includes('/cid/china/cities')) {
+        return response([{ cityCode: '018', cityName: '初始市' }, { cityCode: '019', cityName: '新居住市' }]);
+      }
+      if (options.registrationTarget && (path.endsWith('/onchain/prepare') || path.endsWith('/onchain/complete'))) {
+        const complete = path.endsWith('/complete');
+        return response({
+          requestId: 'registration-edit', signRequest: complete ? 'officer-qr' : 'holder-qr',
+          accountId: complete ? account('44') : account('22'),
+          expiresAt: Math.floor(Date.now() / 1000) + 120, registrarCidNumber: options.registrationTarget,
+        });
+      }
+      if (options.registrationTarget && path.includes('/cid/china/towns')) return response([]);
       if (path.endsWith('/onchain/prepare')) {
         const body = JSON.parse(String(init?.body)); preparedLevel = body.identityLevel;
         if (options.conflictAt === 'prepare') { actual = 'candidate'; return new Response(JSON.stringify({ code: 1005, message: '已是竞选身份，不能再次更换或签名' }), { status: 409 }); }
@@ -273,17 +354,20 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       throw new Error('unexpected request: ' + path);
     });
     const auth = { setupRequired: false, accessToken: 'fixture-session', accountId: account('44'), institutionCidNumber: 'fixture-registry', institutionCode: 'FRG' };
-    const citizen = { id: 1, cidNumber: options.cidNumber ?? 'fixture-citizen', accountId: account('22'), citizenBirthDate: options.underAge ? '2015-01-01' : '1990-01-01', citizenStatus: 'NORMAL', identityStatus: 'NORMAL', votingEligible: true };
+    const citizen = { id: 1, cidNumber: options.cidNumber ?? 'fixture-citizen', accountId: account('22'), citizenBirthDate: options.underAge ? '2015-01-01' : '1990-01-01', citizenStatus: 'NORMAL', identityStatus: 'NORMAL', votingEligible: !options.registrationTarget };
     restoreFetch = () => fetcher.mockRestore();
     const onUpdated = vi.fn();
+    const onBack = vi.fn();
     const { createRoot } = await import('react-dom/client');
     assertOpen();
     const role = 'FEDERAL_REGISTRY_COMMISSIONER';
     const listAuth = { ...auth, roleCodes: [role], scopeProvinceNames: [],
       occupyRoles: [{ code: role, province: '' }] };
-    if (options.listView) vi.doMock('@citizenchain/onstate-platform/authentication/useAuth', () => ({
-      useAuth: () => ({ auth: listAuth, capabilities: { canBusinessWrite: options.canWrite !== false } }),
-    }));
+    if (options.listView) vi.doMock('@citizenchain/onstate-platform/authentication/useAuth', async original => {
+      const actual = await original<typeof import('../../../node/frontend/on/auth')>();
+      actual.passkeyClient.assert = assertion;
+      return { ...actual, useAuth: () => ({ auth: listAuth, capabilities: { canBusinessWrite: options.canWrite !== false } }) };
+    });
     const { CitizenDetailPage, CitizensView } = await import('../frontend/citizens');
     assertOpen();
     const root = createRoot(document.getElementById('root')!);
@@ -291,7 +375,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const render = (cid = citizen.cidNumber) => act(() => root.render(
       options.listView ? React.createElement(CitizensView) : React.createElement(CitizenDetailPage, {
         auth: auth as never, citizen: { ...citizen, cidNumber: cid } as never,
-        canWrite: options.canWrite !== false, onBack: vi.fn(), onUpdated,
+        canWrite: options.canWrite !== false, onBack, onUpdated,
       }),
     ));
     const flush = () => act(() => {});
@@ -328,7 +412,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const input = () => row('身份上链').querySelector('input') as HTMLInputElement;
     const writes = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
     const action = () => row('身份上链').querySelector('button') as HTMLButtonElement;
-    return { document, window, act, assertion, adminSign, walletSign, submit, fetcher, error, button, click, enterAddress, row, input, action, writes, choose, signIdentity, openSelect, flush, render, onUpdated,
+    return { document, window, act, assertion, adminSign, walletSign, submit, fetcher, error, button, click, enterAddress, row, input, action, writes, choose, signIdentity, openSelect, flush, render, onUpdated, onBack,
       openAccountScanner: async () => {
         const scan = document.querySelector<HTMLButtonElement>('button[aria-label="扫描账户码"]')!;
         await act(async () => scan.click());
@@ -343,6 +427,145 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       changeSecondBackup: (signer: string) => { wallets[2] = signer; }, release: (level: Level) => release(level),
       dispose };
   }
+
+  for (const [cid, crossesRegistry] of [
+    ['CN220-CTZN2-198805200-2026', false],
+    ['CN220-NATP1-100000001-2026', true],
+  ] as const) {
+    browserTest(`详情保存最终确认后才${crossesRegistry ? '返回迁出局列表' : '刷新公民资料'}`, async () => {
+      const c = await mount({
+        cidNumber: cid, identity: 'real_name', stableWallet: true,
+        registrationTarget: crossesRegistry ? 'GZ019-CREG0-000000001-2026' : 'fixture-registry',
+      });
+      try {
+        let finish!: () => void;
+        c.submit.mockImplementationOnce(() => new Promise(resolve => {
+          finish = () => resolve({ txHash: 'finalized' });
+        }));
+        await c.click('编辑资料');
+        const label = crossesRegistry ? '所属注册局' : '居住市';
+        const field = [...c.document.querySelectorAll('.ant-form-item')]
+          .find(item => item.querySelector('label')?.textContent === label)!;
+        await c.act(() => field.querySelector('.ant-select-selector')!.dispatchEvent(
+          new c.window.MouseEvent('mousedown', { bubbles: true }),
+        ));
+        const choice = crossesRegistry ? '属地市注册局' : '新居住市';
+        const option = c.document.querySelector<HTMLElement>(
+          `.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option[title="${choice}"]`,
+        );
+        expect(option).toBeTruthy();
+        await c.act(() => option!.click());
+        const reads = () => c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/binding')).length;
+        const initial = reads();
+        await c.click('保存');
+        expect(c.adminSign.mock.calls.map(([, qr]) => qr)).toEqual(['holder-qr', 'officer-qr']);
+        expect(c.submit).toHaveBeenCalledTimes(1);
+        expect(c.onBack).not.toHaveBeenCalled();
+        expect(reads()).toBe(initial);
+        await c.act(() => finish());
+        await c.flush();
+        expect(c.onBack).toHaveBeenCalledTimes(crossesRegistry ? 1 : 0);
+        expect(reads()).toBe(initial + (crossesRegistry ? 0 : 1));
+      } finally { await c.dispose(); }
+    });
+  }
+
+  browserTest('居民迁出成功后首次列表请求带最终块高度且旧档案行消失', async () => {
+    const cid = 'CN220-NATP1-100000001-2026';
+    const c = await mount({ listView: true, cidNumber: cid, identity: 'real_name',
+      stableWallet: true, registrationTarget: 'GZ019-CREG0-000000001-2026' });
+    try {
+      const row = c.document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!;
+      expect(row.dataset.rowKey).toBe(cid);
+      await c.act(() => row.click());
+      await c.flush();
+      await c.click('编辑资料');
+      const field = [...c.document.querySelectorAll('.ant-form-item')]
+        .find(item => item.querySelector('label')?.textContent === '所属注册局')!;
+      await c.act(() => field.querySelector('.ant-select-selector')!.dispatchEvent(
+        new c.window.MouseEvent('mousedown', { bubbles: true }),
+      ));
+      const option = c.document.querySelector<HTMLElement>('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option[title="属地市注册局"]')!;
+      await c.act(() => option.click());
+      await c.click('保存');
+      await c.flush();
+      expect(c.error.mock.calls.map(([error]) => String(error))).toEqual([]);
+      const requests = c.fetcher.mock.calls.map(([path]) => String(path))
+        .filter(path => path.startsWith('/api/onstate/registry/citizens?'));
+      expect(requests).toHaveLength(2);
+      expect(requests[1]).toContain('minFinalizedBlock=18');
+      expect(c.document.querySelector(`tr[data-row-key="${cid}"]`)).toBeNull();
+    } finally { await c.dispose(); }
+  });
+
+  browserTest('人员翻页期间补建档案仍沿用原链上游标和CID位置', async () => {
+    const ids = ['CN220-CTZN2-198805200-2026', 'CN220-NATP1-100000001-2026', 'GZ018-CTZN1-100000000-2026'];
+    const anchors = [null, `42:${ids[0]}`, `41:${ids[1]}`];
+    const archived = new Set<string>();
+    let delayLastPage = false;
+    let releaseLatePage: (() => void) | undefined;
+    const c = await mount({ listView: true, listResponse: async (cursor, searchCid) => {
+      if (searchCid) {
+        return { items: [{ id: 1, cidNumber: searchCid, familyName: '新建', givenName: '档案' }],
+          hasMore: false, registrars: {}, chainLookup: null, chainUnavailable: false };
+      }
+      if (delayLastPage && cursor === anchors[2]) {
+        await new Promise<void>(resolve => { releaseLatePage = resolve; });
+      }
+      const page = anchors.indexOf(cursor);
+      expect(page).toBeGreaterThanOrEqual(0);
+      const cidNumber = ids[page];
+      const row = archived.has(cidNumber) ? { id: page + 1, cidNumber, familyName: '新建', givenName: '档案' } : { id: null, cidNumber };
+      return { items: [row], nextCursor: anchors[page + 1] ?? null, hasMore: page < 2,
+        registrars: {}, identityLevels: {}, chainLookup: null, chainUnavailable: false };
+    } });
+    try {
+      const current = () => Array.from(c.document.querySelectorAll<HTMLTableRowElement>('tbody tr[data-row-key]'), row => row.dataset.rowKey);
+      const visited = [...current()];
+      expect(visited).toEqual([ids[0]]);
+      archived.add(ids[1]);
+      await c.click('下一页');
+      expect(current()).toEqual([ids[1]]);
+      expect(c.document.body.textContent).toContain('新建档案');
+      visited.push(...current());
+      await c.click('下一页');
+      expect(current()).toEqual([ids[2]]);
+      visited.push(...current());
+      expect(visited).toEqual(ids);
+      await c.click('上一页');
+      expect(current()).toEqual([ids[1]]);
+      archived.add(ids[0]);
+      await c.click('首页');
+      expect(current()).toEqual([ids[0]]);
+      expect(c.document.body.textContent).toContain('新建档案');
+      await c.click('下一页');
+      expect(current()).toEqual([ids[1]]);
+      const cursors = c.fetcher.mock.calls.map(([path]) => String(path))
+        .filter(path => path.startsWith('/api/onstate/registry/citizens?'))
+        .map(path => new URL(path, 'https://test.invalid').searchParams.get('cursor'));
+      expect(cursors).toEqual([null, anchors[1], anchors[2], anchors[1], null, anchors[1]]);
+
+      // 改查完整 CID 后，旧页即使先发出也不能覆盖现在的查询结果。
+      delayLastPage = true;
+      await c.click('下一页');
+      expect(releaseLatePage).toBeDefined();
+      const search = c.document.querySelector('.ant-input-search')!;
+      const input = search.querySelector('input')!;
+      await c.act(() => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, ids[0]);
+        input.dispatchEvent(new c.window.Event('input', { bubbles: true }));
+      });
+      await c.act(() => search.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
+      await c.flush();
+      expect(current()).toEqual([ids[0]]);
+      await c.act(() => releaseLatePage?.());
+      await c.flush();
+      expect(current()).toEqual([ids[0]]);
+    } finally {
+      releaseLatePage?.();
+      await c.dispose();
+    }
+  });
 
   browserTest('公民目录显示已有档案，并使用标准卡头、搜索框和新增按钮', async () => {
     const c = await mount({ listView: true });

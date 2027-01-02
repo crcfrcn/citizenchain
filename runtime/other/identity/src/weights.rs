@@ -19,11 +19,16 @@ pub fn occupancy_overhead<T: frame_system::Config>() -> Weight {
 
 pub fn rebind_overhead<T: frame_system::Config>() -> Weight {
 	Weight::from_parts(100_000_000, 32_768)
-		.saturating_add(T::DbWeight::get().reads_writes(8, 2))
+		.saturating_add(T::DbWeight::get().reads_writes(9, 3))
 }
 
 /// Weight functions for `identity`.
 pub trait WeightInfo {
+	/// 迁居增加归属写入、双向钱包查询和现行辖区审阅，沿用身份更新的验签预算。
+	fn change_residence() -> Weight {
+		Self::update_candidate_identity().saturating_add(Weight::from_parts(250_000_000, 96_000))
+	}
+
 
 
 

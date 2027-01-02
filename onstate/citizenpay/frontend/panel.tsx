@@ -523,7 +523,7 @@ function OrgoutControl({ call, merchant, auth, openOnMount, onClose }: {
             ]} />
             {proposal.state === 0 && proposal.canSign && roleOptions.length > 0 && <OperationAction><Button type="primary" disabled={busy}
                 onClick={() => void run(() => submit({op: 'sign', proposalId: proposal.proposalId}))}>签署出款</Button></OperationAction>}
-            <Button icon={<img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />} onClick={() => setProposal(undefined)}>返回发起出款</Button>
+            <Button icon={<img src={leftArrow} width={12} height={12} alt="" aria-hidden="true" />} onClick={() => setProposal(undefined)}>返回发起出款</Button>
           </>}
           {!proposal && roleOptions.length > 0 && <>
             <RoleSelect label="发起岗位" value={selectedRole} options={roleOptions} onChange={setRole} disabled={busy} />

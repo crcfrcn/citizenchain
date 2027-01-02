@@ -113,7 +113,7 @@ export function Appointments({ auth, overview = false, workbenchActions }: { aut
       ? [decision.change.familyName, decision.change.givenName].filter(Boolean).join('') : '';
     const fieldsStyle = { label:{ whiteSpace:'nowrap' as const }, content:{ overflowWrap:'anywhere' as const } };
     return <DirectoryCard title={<div style={{ display:'grid', gridTemplateColumns:'minmax(0,1fr) minmax(0,2fr) minmax(0,1fr)', alignItems:'center', gap:8 }}>
-      <div><Button type="text" icon={<img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />} style={{ paddingInline:0 }} onClick={() => setDetail(undefined)}>返回列表</Button></div>
+      <div><Button type="text" icon={<img src={leftArrow} width={12} height={12} alt="" aria-hidden="true" />} style={{ paddingInline:0 }} onClick={() => setDetail(undefined)}>返回列表</Button></div>
       <span style={{ textAlign:'center', whiteSpace:'normal' }}>{titles[flow]}</span>
     </div>}>
       <Descriptions bordered size="small" column={{ xs:1, sm:2 }} layout="horizontal" styles={fieldsStyle} items={[

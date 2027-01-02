@@ -8,7 +8,7 @@ import type { PaginationProps } from 'antd';
 import leftArrow from '../../../assets/icons/left.svg?url';
 import rightArrow from '../../../assets/icons/right.svg?url';
 
-const backArrow = <img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />;
+const backArrow = <img src={leftArrow} width={12} height={12} alt="" aria-hidden="true" />;
 // 双向翻页和跳页复用原按钮，只换方向图标。
 const renderPage: PaginationProps['itemRender'] = (_page, type, button) => {
   if (!isValidElement(button)) return button;

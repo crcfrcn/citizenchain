@@ -2364,6 +2364,7 @@ pub mod sql {
                                AND ($2::text IS NULL OR c.city_code = $2)
                                AND ($7::text IS NULL OR c.town_code = $7)
                                AND ($3::text = '' OR c.cid_number = $3)
+                               AND ($8::text[] IS NULL OR c.cid_number = ANY($8))
                                AND (
                                     $4::timestamptz IS NULL
                                     OR c.created_at < $4
@@ -2371,6 +2372,8 @@ pub mod sql {
                                )
                              ORDER BY c.created_at DESC, COALESCE(c.row_id, 0) DESC
                              LIMIT $6";
+        pub const LIST_ARCHIVED_CITIZEN_CIDS_SELECT: &str =
+            "SELECT DISTINCT cid_number FROM citizen WHERE cid_number = ANY($1)";
         pub const INSERT_CITIZEN_ONCHAIN_OPERATION_DELETE: &str =
             "DELETE FROM operation WHERE expires_at <= now()";
         pub const INSERT_CITIZEN_ONCHAIN_OPERATION_INSERT: &str = "INSERT INTO operation

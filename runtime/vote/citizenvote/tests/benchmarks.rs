@@ -9,7 +9,7 @@ fn cleanup_cid(index: u32) -> voteengine::types::CidNumber {
     bytes.try_into().expect("清理基准 CID 键长度")
 }
 
-use voteengine::{CitizenIdentityReader, InternalVoteProvider};
+use voteengine::{CitizenIdentityReader, InternalVoteProvider, PopulationProvider};
 use frame_benchmarking::v2::*;
 use frame_system::RawOrigin;
 use sp_runtime::traits::SaturatedConversion;
@@ -94,7 +94,7 @@ fn setup_election<T: Config>(
     if mode == ElectionMode::Popular {
         <T as voteengine::Config>::CitizenIdentityReader::benchmark_seed_identity(&voter, &scope);
         let mut population_data =
-            <T as voteengine::Config>::CitizenIdentityReader::population_data(&scope)
+            <T as voteengine::Config>::PopulationProvider::population_data(&scope)
                 .expect("benchmark population data is ready");
         // 本用例只压测最后一票终结路径；候选身份不属于本场选民分母。 / This use case only tests the final path of the last vote; the candidate's identity does not belong to the denominator of this voter.
         population_data.eligible_total = 1;
@@ -130,6 +130,23 @@ fn setup_election<T: Config>(
     }
     ElectionTallyStore::<T>::insert(proposal_id, ElectionTally::default());
     (proposal_id, voter, selected)
+}
+
+#[cfg(test)]
+#[test]
+fn popular_election_benchmark_freezes_population_from_provider() {
+    use crate::tests::{Test, new_test_ext};
+    new_test_ext().execute_with(|| {
+        let (proposal, _, _) = setup_election::<Test>(1, ElectionMode::Popular);
+        let snapshot = voteengine::ProposalPopulationSnapshots::<Test>::get(proposal).unwrap();
+        let source = <Test as voteengine::Config>::PopulationProvider::population_data(
+            &voteengine::PopulationScope::Country,
+        ).unwrap();
+        assert_eq!(snapshot.population_data.scope, source.scope);
+        assert_eq!(snapshot.population_data.eligibility_revision, source.eligibility_revision);
+        assert_eq!(snapshot.population_data.eligibility_date, source.eligibility_date);
+        assert_eq!(snapshot.population_data.eligible_total, 1);
+    });
 }
 
 fn setup_referendum<T: Config>(

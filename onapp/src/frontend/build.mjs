@@ -42,8 +42,12 @@ export function requireModuleDelivery(id,base = moduleRoot) {
   ok(feature && hasRecipe(id,base),'模块缺少可交付的后端或构建配方：' + id);
 }
 
+function applicationEntries() {
+  return moduleIds.filter(id => moduleRelease(id).group === 'onapp' && id !== 'onapp');
+}
+
 function applicationModules() {
-  return moduleIds.filter(id => moduleRelease(id).group === 'onapp' && id !== 'onapp' && deliversModule(id));
+  return applicationEntries().filter(id => deliversModule(id));
 }
 
 export function frontendLocks(id) {
@@ -379,16 +383,8 @@ function prepareFrappePython({bench,stage,apps,run},{cache,lock,python},site = f
     join(bench,'sites'),{PYTHONPATH:pythonPaths.join(delimiter),TUYU_POSTGRES_ONLY:'1',PYTHONNOUSERSITE:'1'});
 }
 
-export async function stageApplications({root, node, run, env, local, selected, platform}, source) {
-  if (selected) requireModuleDelivery(selected);
-  const allowed = selected ? [selected] : applicationModules();
-  const directory = join(root, 'onapp'), catalog = [];
-  for (const folder of readdirSync(directory, {withFileTypes:true}).filter(item => item.isDirectory()).map(item => item.name).sort()) {
-    if (!allowed.includes(folder) || (selected && selected !== folder)) continue;
-    const moduleDir = join(directory,folder), manifest = join(moduleDir,'module.toml'), recipe = join(moduleDir,'build.mjs');
-    if (!existsSync(manifest)) continue;
-    const module = await import(pathToFileURL(recipe));
-    if (!module.enabled(env,local)) continue;
+function readApplicationEntry(root, folder) {
+    const manifest = join(root,'onapp',folder,'module.toml');
     const info = Object.fromEntries(readFileSync(manifest,'utf8').trim().split(/\r?\n/u).map(line => {
       const entry = /^(id|name|icon|url|version) = ("[^"]+")$/u.exec(line);
       ok(entry, '应用安装声明无效');
@@ -400,14 +396,34 @@ export async function stageApplications({root, node, run, env, local, selected, 
       && info.icon === (folder === 'offbank' ? 'bank.svg' : info.id + '.png') && info.name.trim()
       && url.protocol === 'https:' && url.port === '' && url.pathname === '/' && !url.search && !url.hash
       && !url.username && !url.password, '应用安装声明无效');
-    ok(!catalog.some(item => new URL(item.url).origin === url.origin), '应用地址重复');
+    return info;
+}
+
+export async function stageApplications({root, node, run, env, local, selected, platform}, source) {
+  if (selected) requireModuleDelivery(selected);
+  const allowed = selected ? [selected] : applicationModules();
+  const catalog = [];
+  const entries = (selected ? [selected] : applicationEntries()).sort().map(id => readApplicationEntry(root,id));
+  ok(new Set(entries.map(({url})=>new URL(url).origin)).size===entries.length, '应用地址重复');
+  mkdirSync(join(source,'icons'),{recursive:true});
+  for (const info of entries) {
+    if (!allowed.includes(info.id)) continue;
+    const moduleDir = join(root,'onapp',info.id), recipe = join(moduleDir,'build.mjs');
+    const module = await import(pathToFileURL(recipe));
+    if (!module.enabled(env,local)) continue;
     run(node,[recipe]);
-    mkdirSync(join(source,'icons'),{recursive:true});
     cpSync(join(moduleDir,module.iconSource),join(source,'icons',info.icon));
     catalog.push(info);
   }
   if (selected) ok(catalog.length === 1 && catalog[0].id === selected, '选定模块运行件未产出');
-  else requireDesktopApplications(platform,catalog);
+  else {
+    requireDesktopApplications(platform,catalog);
+    // 桌面入口和自启偏好读取产品声明，运行清单只记录本包交付的宿主。
+    for (const {id,icon} of entries) {
+      if (!allowed.includes(id)) cpSync(join(root,'assets/icons',icon),join(source,'icons',icon));
+    }
+    writeFileSync(join(source,'entries.json'),JSON.stringify(entries)+'\n');
+  }
   return catalog;
 }
 

@@ -17,7 +17,7 @@ import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, use
 import { tierLabel, voteTypeLabel } from './proposals';
 import leftArrow from '../../../assets/icons/left.svg?url';
 
-const backArrow = <img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />;
+const backArrow = <img src={leftArrow} width={12} height={12} alt="" aria-hidden="true" />;
 
 
 export { tierLabel, voteTypeLabel } from './proposals';

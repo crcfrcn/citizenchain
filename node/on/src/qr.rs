@@ -110,7 +110,7 @@ use std::sync::LazyLock;
 
 pub const QR_V1: &str = "QR_V1";
 
-fn registry_action_code(action_key: &str) -> u16 {
+pub fn registry_action_code(action_key: &str) -> u16 {
     qr_protocol::action_by_key(action_key)
         .unwrap_or_else(|error| panic!("QR action registry 缺少 {action_key}: {error}"))
         .action_code

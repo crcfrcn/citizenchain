@@ -199,6 +199,32 @@ macro_rules! tx_tests {
                 .await.unwrap_err().status(), StatusCode::FORBIDDEN);
             assert_eq!(calls.load(Ordering::SeqCst), 5);
 
+            // 用当前 31:1 金标经过与广播相同的机构、岗位和账户校验。
+            let fixtures: serde_json::Value = serde_json::from_str(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"), "/../../runtime/genesis/gold/call.json"
+            ))).unwrap();
+            let fixture = &fixtures["institution_names"][1];
+            let source = fixture["fields"]["source"].as_str().unwrap();
+            let role = fixture["fields"]["role"].as_str().unwrap();
+            let mut registrar = ctx.clone().with_roles(vec![crate::authentication::login::AdminRole {
+                code: role.into(), province: None, city: None, town: None,
+            }]);
+            registrar.institution_cid_number = source.into();
+            let mut update = chain_session_with_context(serde_json::json!({
+                "origin_role_code": role, "origin_person_cid": registrar.person_cid,
+                "origin_wallet_epoch": registrar.wallet_epoch, "origin_institution_cid": source,
+            }));
+            update.purpose = "FIXTURE_SUBMIT".into();
+            let raw = fixture["expected_call_data_hex"].as_str().unwrap();
+            update.call_data = hex::decode(raw.trim_start_matches("0x")).unwrap();
+            *state.db.role_snapshot.lock().unwrap() = Some(registrar.clone());
+            assert!(recheck_chain_submit_authorization(&state, &registrar, &update).await.is_ok());
+            assert_eq!(recheck_chain_submit_authorization(&state, &ctx, &update)
+                .await.unwrap_err().status(), StatusCode::FORBIDDEN);
+            update.context["origin_role_code"] = serde_json::json!("LR");
+            assert_eq!(recheck_chain_submit_authorization(&state, &registrar, &update)
+                .await.unwrap_err().status(), StatusCode::FORBIDDEN);
+
             let mut unknown = chain_session_with_context(serde_json::json!({}));
             unknown.purpose = "MISSING_MODULE".into();
             assert_eq!(
@@ -428,6 +454,31 @@ macro_rules! tx_tests {
                 assert!(validate_institution_write(&call).is_err());
             }
             assert_eq!(validate_institution_write(&[48, 4, 0]).unwrap(), None);
+        }
+
+        #[test]
+        fn registration_writes_validate_both_current_call_layouts() {
+            use codec::Encode;
+
+            let fixtures: serde_json::Value = serde_json::from_str(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"), "/../../runtime/genesis/gold/call.json"
+            ))).unwrap();
+            for (index, actor_field, role_field) in [(0, "actor_cid_number", "actor_role_code"), (1, "source", "role")] {
+                let fixture = &fixtures["institution_names"][index];
+                let raw = fixture["expected_call_data_hex"].as_str().unwrap();
+                let call = hex::decode(raw.trim_start_matches("0x")).unwrap();
+                let fields = &fixture["fields"];
+                let actor = fields[actor_field].as_str().unwrap().as_bytes().to_vec();
+                let role = fields[role_field].as_str().unwrap().as_bytes().to_vec();
+                assert_eq!(validate_institution_write(&call).unwrap(), Some((actor, role)));
+                assert!(validate_institution_write(&[call.as_slice(), &[0]].concat()).is_err());
+                assert!(validate_institution_write(&call[..call.len() - 1]).is_err());
+            }
+
+            let mut old_private_call = vec![31, 1];
+            old_private_call.extend((b"target".as_slice(), [b"name".as_slice(); 6],
+                b"registry".as_slice(), b"LR".as_slice()).encode());
+            assert!(validate_institution_write(&old_private_call).is_err());
         }
 
         #[test]

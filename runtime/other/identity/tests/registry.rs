@@ -403,6 +403,7 @@ fn person_queries_require_active_registry_and_matching_indexes() {
 
 #[test]
 fn person_queries_read_an_explicit_snapshot_without_writing_or_hiding_corruption() {
+    use entitybase::institution::closing::{Job, Jobs};
     new_test_ext().execute_with(|| {
         let person = cid(&citizen_cid_number("person-snapshot"));
         assert_ok!(self_occupy(RuntimeOrigin::signed(1), person.clone()));
@@ -419,15 +420,41 @@ fn person_queries_read_an_explicit_snapshot_without_writing_or_hiding_corruption
             })
             .collect();
         let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
-        let reads = core::cell::Cell::new(0);
+        let stop_key = Jobs::hashed_key_for(&person);
+        let expected = [
+            CidByAccountId::<Test>::hashed_key_for(1),
+            AccountIdByCid::<Test>::hashed_key_for(&person),
+            stop_key.clone(),
+            CidRegistry::<Test>::hashed_key_for(&person),
+        ];
+        let reads = core::cell::RefCell::new(Vec::new());
         assert_eq!(
             Identity::person_cid_at(&1, |k| {
-                reads.set(reads.get() + 1);
+                reads.borrow_mut().push(k.to_vec());
                 Ok(state.get(k).cloned())
             }),
             Ok(Some(person.clone()))
         );
-        assert_eq!(reads.get(), 3, "原查询仍为双向索引与登记各一次读取");
+        assert_eq!(*reads.borrow(), expected, "主钱包读取双向索引、停办键及登记记录");
+        let backup = test_accounts(1)[1];
+        let backup_key = CidByAccountId::<Test>::hashed_key_for(backup);
+        let backups_key = BackupAccountsByCid::<Test>::hashed_key_for(&person);
+        let mut backup_state = state.clone();
+        for key in [&backup_key, &backups_key] {
+            backup_state.insert(key.clone(), sp_io::storage::get(key).unwrap().to_vec());
+        }
+        reads.borrow_mut().clear();
+        assert_eq!(Identity::person_cid_at(&backup, |key| {
+            reads.borrow_mut().push(key.to_vec());
+            Ok(backup_state.get(key).cloned())
+        }), Ok(Some(person.clone())));
+        assert_eq!(*reads.borrow(), [
+            backup_key, expected[1].clone(), backups_key, stop_key.clone(), expected[3].clone(),
+        ]);
+        let mut stopped = state.clone();
+        stopped.insert(stop_key, Job { started: 1 }.encode());
+        assert_eq!(Identity::person_cid_at(&1, |key| Ok(stopped.get(key).cloned())), Ok(None));
+        assert_eq!(Identity::person_account_at(&person, |key| Ok(stopped.get(key).cloned())), Ok(None));
         assert_eq!(
             Identity::person_account_at(&person, |k| Ok(state.get(k).cloned())),
             Ok(Some(1))

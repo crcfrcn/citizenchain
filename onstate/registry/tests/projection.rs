@@ -77,7 +77,7 @@ macro_rules! registry_projection_tests {
         }
 
         #[test]
-        #[ignore = "由控制台交付本机 onstate_test 数据库后执行隔离 PostgreSQL 集成回归"]
+        #[ignore = "由控制台交付本机 onpsql_test 数据库后执行隔离 PostgreSQL 集成回归"]
         fn entity_failure_rolls_back_rows_and_cursor_and_old_binding_cannot_write() {
             use nodeon::authentication::{login::NodeInstitutionBinding, repo};
             let sandbox = nodeon::institutions::IsolatedTestDb::new();

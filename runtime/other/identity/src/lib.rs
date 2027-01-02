@@ -155,7 +155,7 @@ pub enum ResidentArea {
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
 pub struct CidRecord<BlockNumber> {
-    /// 首次成功办理占号或身份登记的注册局机构 CID；自助占号尚未归属时为 SELF。 / Registry CID of the first successful number or identity registration, or SELF while unassigned.
+    /// 当前归属注册局；自助占号尚未归属时为 SELF。
     pub registrar_cid_number: CidNumberBound,
     pub commitment: [u8; 32],
     pub residence_province_code: AreaCodeBound,
@@ -299,6 +299,24 @@ pub struct RealNameIdentityPayload<AccountId> {
     pub residence_city_code: AreaCodeBound,
 }
 
+/// 本人签署的迁居资料。原归属局以交易签名办理迁出。
+#[derive(Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo)]
+pub struct ResidenceChange<AccountId> {
+    pub cid: CidNumberBound,
+    pub signer: AccountId,
+    pub registrar: CidNumberBound,
+    pub area: [u8; 5],
+    pub town: Option<[u8; 3]>,
+    pub expected: [u8; 32],
+    pub expires_at: u64,
+}
+
+impl<AccountId: Encode> ResidenceChange<AccountId> {
+    pub fn authorization(&self, genesis: &impl Encode, source: &CidNumberBound) -> Vec<u8> {
+        (b"CID_RESIDENCE_V1", genesis, source, self).encode()
+    }
+}
+
 #[derive(
     Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
 )]
@@ -423,6 +441,12 @@ pub trait BenchmarkHelper<AccountId, Signature> {
 }
 
 pub trait CitizenIdentityAuthority<AccountId, Signature> {
+    fn can_change_residence(
+        _who: &AccountId, _source: &[u8], _role: &[u8], _destination: &[u8], _area: &[u8; 5],
+    ) -> bool {
+        false
+    }
+
     fn can_manage_voting_identity(
         registrar: &AccountId,
         actor_cid_number: &[u8],
@@ -756,6 +780,16 @@ pub mod pallet {
     pub type SeatResidenceReview<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberBound, (), OptionQuery>;
 
+    /// 每次迁居或转局递增，实名档案也能拒绝旧授权重放。
+    #[pallet::storage]
+    pub type ResidenceRevision<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberBound, u64, ValueQuery>;
+
+    /// 绑定或更换钱包后递增。换回原钱包也不会恢复旧授权的版本。
+    #[pallet::storage]
+    pub type WalletBindingRevision<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberBound, u64, ValueQuery>;
+
     /// 市、镇人口及缺少辖区的登记人数。市人口包含只有市级居住信息的人。
     #[pallet::storage]
     pub type SeatPopulation<T: Config> =
@@ -931,6 +965,14 @@ pub mod pallet {
         CidDeregistered {
             cid_number: CidNumberBound,
         },
+        #[codec(index = 14)]
+        ResidenceChanged {
+            cid_number: CidNumberBound,
+            previous_registrar: CidNumberBound,
+            registrar: CidNumberBound,
+            area: [u8; 5],
+            town: Option<[u8; 3]>,
+        },
     }
 
     #[pallet::error]
@@ -995,6 +1037,10 @@ pub mod pallet {
         CandidateIdentityAlreadyExists,
         #[codec(index = 42)]
         CandidateIdentityNotFound,
+        #[codec(index = 43)]
+        InvalidResidenceArea,
+        #[codec(index = 44)]
+        WalletBindingRevisionOverflow,
     }
 
     #[pallet::hooks]
@@ -1360,7 +1406,7 @@ pub mod pallet {
 
         /// 已有主账户的 CID 一次绑定两个副账户。 / A CID with a main account binds both backups in one call.
         #[pallet::call_index(11)]
-        #[pallet::weight(<T as Config>::WeightInfo::bind_backups().saturating_add(crate::weights::occupancy_overhead::<T>()).saturating_add(<T::OnAccountRegistered as Get<Weight>>::get().saturating_mul(2)))]
+        #[pallet::weight(<T as Config>::WeightInfo::bind_backups().saturating_add(crate::weights::occupancy_overhead::<T>()).saturating_add(T::DbWeight::get().reads_writes(1, 1)).saturating_add(<T::OnAccountRegistered as Get<Weight>>::get().saturating_mul(2)))]
         pub fn bind_backups(
             origin: OriginFor<T>,
             cid_number: CidNumberBound,
@@ -1384,6 +1430,7 @@ pub mod pallet {
                 Self::ensure_occupy_signature(backup, &payload, signature)?;
             }
             let [_, first, second] = accounts;
+            Self::advance_wallet_binding(&cid_number)?;
             Self::register_backups(&cid_number, [first, second]);
 
             Self::deposit_event(Event::<T>::CidBackupsBound {
@@ -1612,9 +1659,101 @@ pub mod pallet {
             });
             Ok(())
         }
+
+        #[pallet::call_index(13)]
+        #[pallet::weight(T::WeightInfo::change_residence()
+            .saturating_add(T::DbWeight::get().reads_writes(28, 10)))]
+        #[frame_support::transactional]
+        pub fn change_residence(
+            origin: OriginFor<T>,
+            source: CidNumberBound,
+            role: RoleCodeBound,
+            change: ResidenceChange<T::AccountId>,
+            signature: SignatureOf<T>,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            let cid = &change.cid;
+            let mut record = Self::cid_for_registrar(cid, &source, false)?;
+            ensure!(
+                T::CitizenIdentityAuthority::can_change_residence(
+                    &who, &source, &role, &change.registrar, &change.area,
+                ),
+                Error::<T>::UnauthorizedRegistrar
+            );
+            let mut voting = VotingIdentityByCid::<T>::get(cid);
+            ensure!(
+                voting.as_ref().is_some_and(|identity| identity.citizen_status == CitizenStatus::Normal)
+                    || (voting.is_none() && RealNameIdentityByCid::<T>::contains_key(cid)),
+                Error::<T>::VotingIdentityNotFound
+            );
+            ensure!(
+                genesis::cid::country::area::city_area(&change.area).is_some()
+                    && match change.town {
+                        Some(town) => voting.is_some()
+                            && genesis::cid::country::area::town_belongs_to_city(&change.area, &town),
+                        None => voting.is_none(),
+                    },
+                Error::<T>::InvalidResidenceArea
+            );
+            Self::ensure_cid_authorization_window(change.expires_at)?;
+            ensure!(Self::residence_state(cid) == Some(change.expected), Error::<T>::IdentityVersionMismatch);
+            ensure!(Self::person_cid(&change.signer).as_ref() == Some(cid), Error::<T>::CidAccountIdBindingMismatch);
+            let genesis = frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default());
+            ensure!(
+                T::CitizenIdentityAuthority::verify_registration_signature(
+                    &change.signer, &change.authorization(&genesis, &source), &signature,
+                ),
+                Error::<T>::InvalidCitizenSignature
+            );
+            let revision = ResidenceRevision::<T>::get(cid).checked_add(1)
+                .ok_or(Error::<T>::EligibilityVersionOverflow)?;
+            let province = AreaCodeBound::truncate_from(change.area[..2].to_vec());
+            let city = AreaCodeBound::truncate_from(change.area[2..].to_vec());
+            if let (Some(identity), Some(town)) = (voting.as_mut(), change.town) {
+                identity.residence_province_code = province;
+                identity.residence_city_code = city;
+                identity.residence_town_code = AreaCodeBound::truncate_from(town.to_vec());
+                identity.updated_at = frame_system::Pallet::<T>::block_number();
+                Self::replace_voting_identity(cid.clone(), identity.clone())?;
+            } else {
+                record.residence_province_code = province;
+                record.residence_city_code = city;
+                Self::queue_seat_residence(cid);
+            }
+            // 迁出局提交的这一笔交易同时确立目的地和新归属。
+            record.registrar_cid_number = change.registrar.clone();
+            CidRegistry::<T>::insert(cid, record);
+            ResidenceRevision::<T>::insert(cid, revision);
+            SeatResidenceReview::<T>::remove(cid);
+            Self::deposit_event(Event::<T>::ResidenceChanged {
+                cid_number: change.cid, previous_registrar: source, registrar: change.registrar,
+                area: change.area, town: change.town,
+            });
+            Ok(())
+        }
     }
 
     impl<T: Config> Pallet<T> {
+        /// 读取迁居授权绑定的原资料、当前钱包和身份版本。
+        pub fn residence_state(cid: &CidNumberBound) -> Option<[u8; 32]> {
+            let record = CidRegistry::<T>::get(cid)?;
+            let main = AccountIdByCid::<T>::get(cid)?;
+            Some(blake2_256(&(
+                cid, record, main, BackupAccountsByCid::<T>::get(cid),
+                ResidenceRevision::<T>::get(cid), VotingEligibilityVersionCount::<T>::get(cid),
+                RealNameIdentityByCid::<T>::get(cid), WalletBindingRevision::<T>::get(cid),
+            ).encode()))
+        }
+
+        /// 机构资料授权绑定实际签署人的当前身份和钱包版本。
+        pub fn wallet_binding_state(wallet: &T::AccountId) -> Option<[u8; 32]> {
+            let cid = Self::person_cid(wallet)?;
+            let record = CidRegistry::<T>::get(&cid)?;
+            Some(blake2_256(&(
+                &cid, record.registered_at, WalletBindingRevision::<T>::get(&cid),
+            ).encode()))
+        }
+
         /// 自动注销同时释放占号和全部钱包绑定，居民和公民沿用同一清理入口。
         #[frame_support::transactional]
         pub fn deregister(cid: &CidNumberBound, limit: u32) -> Result<bool, DispatchError> {
@@ -1643,6 +1782,8 @@ pub mod pallet {
             CandidateIdentityByCid::<T>::remove(cid);
             RealNameIdentityByCid::<T>::remove(cid);
             VotingEligibilityVersionCount::<T>::remove(cid);
+            ResidenceRevision::<T>::remove(cid);
+            WalletBindingRevision::<T>::remove(cid);
             SeatResidenceReview::<T>::remove(cid);
             Self::queue_seat_residence(cid);
             Self::deposit_event(Event::CidDeregistered { cid_number: cid.clone() });
@@ -2149,6 +2290,8 @@ pub mod pallet {
         ) -> DispatchResult {
             let previous_account_id = accounts[slot.index()].replace(new_account_id.clone())
                 .ok_or(Error::<T>::CidAccountIdBindingMismatch)?;
+            // 先校验版本还能递增，再替换绑定及反向索引。
+            let revision = Self::next_wallet_binding(&cid_number)?;
             match slot {
                 CidSlot::Main => AccountIdByCid::<T>::insert(&cid_number, &new_account_id),
                 CidSlot::First | CidSlot::Second => {
@@ -2160,6 +2303,7 @@ pub mod pallet {
             }
             CidByAccountId::<T>::remove(&previous_account_id);
             Self::register_binding_account(&cid_number, &new_account_id);
+            WalletBindingRevision::<T>::insert(&cid_number, revision);
 
             let (bucket, digest) = proof;
             ConsumedRebindProofs::<T>::insert(bucket, digest, ());
@@ -2173,6 +2317,16 @@ pub mod pallet {
                 new_account_id,
 
             });
+            Ok(())
+        }
+
+        fn next_wallet_binding(cid: &CidNumberBound) -> Result<u64, DispatchError> {
+            WalletBindingRevision::<T>::get(cid).checked_add(1)
+                .ok_or_else(|| Error::<T>::WalletBindingRevisionOverflow.into())
+        }
+
+        fn advance_wallet_binding(cid: &CidNumberBound) -> DispatchResult {
+            WalletBindingRevision::<T>::insert(cid, Self::next_wallet_binding(cid)?);
             Ok(())
         }
 

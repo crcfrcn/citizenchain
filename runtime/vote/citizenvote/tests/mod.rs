@@ -256,7 +256,7 @@ impl crate::pallet::Config for Test {
     type WeightInfo = ();
 }
 
-fn new_test_ext() -> sp_io::TestExternalities {
+pub(super) fn new_test_ext() -> sp_io::TestExternalities {
     POPULATION_COUNT.with(|count| *count.borrow_mut() = 3);
     POPULATION_READY.with(|ready| *ready.borrow_mut() = true);
     POPULATION_TIME.with(|time| time.set(1_782_864_000));

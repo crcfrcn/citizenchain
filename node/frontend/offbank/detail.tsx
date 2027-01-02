@@ -148,7 +148,7 @@ export function OffbankInstitutionDetailPage({
         <div className="institution-overview-heading">
           <h2>{detail.fullName}</h2>
           <div className="offbank-overview-actions">
-            <button type="button" className="institution-overview-role-button" onClick={()=>onOpenAssignments(detail)}>{t("人员管理")}<InstitutionArrow direction="right"/></button>
+            <button type="button" className="institution-overview-role-button offbank-personnel-button" onClick={()=>onOpenAssignments(detail)}>{t("人员管理")}<InstitutionArrow direction="right"/></button>
             <button type="button" className="institution-overview-role-button" onClick={onSettings}>设置<InstitutionArrow direction="right"/></button>
           </div>
         </div>

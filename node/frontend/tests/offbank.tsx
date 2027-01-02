@@ -863,10 +863,12 @@ it('已登记清算行显示三个岗位的有效人员，人员管理和设置�
       expect(button.classList.contains('institution-overview-role-button')).toBe(true);
       expect(getComputedStyle(button.querySelector('.institution-arrow[data-direction="right"]')!).maskImage).toContain('right.svg');
       const computed=getComputedStyle(button);
-      expect(computed.width).toBe('90px');
       expect(computed.minHeight).toBe('36px');
       expect(computed.fontSize).toBe('13px');
     }
+    expect(getComputedStyle(manage).minWidth).toBe('130px');
+    expect(getComputedStyle(manage).whiteSpace).toBe('nowrap');
+    expect(getComputedStyle(settings).width).toBe('90px');
     expect(settings.parentElement?.lastElementChild).toBe(settings);
     expect(getComputedStyle(settings.parentElement!).marginInlineStart).toBe('auto');
     expect(screen.queryByRole('button',{name:'添加清算行'})).toBeNull();

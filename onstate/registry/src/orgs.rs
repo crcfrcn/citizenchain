@@ -134,6 +134,7 @@ pub(crate) mod government {
                         q: query.q,
                         cursor: query.cursor,
                         page_size: query.page_size,
+                        min_finalized_block: None,
                     },
                     false,
                 ).await.into_response();
@@ -1311,9 +1312,10 @@ pub(crate) mod registration {
         use nodeon::institutions::{LegalRepresentativePhoto, MAX_LEGAL_REP_PHOTO_BYTES};
         use onpsql::db::SqlConnection;
         use serde::{Deserialize, Serialize};
+        use chrono::Utc;
         use nodeon::authentication::{actions::require_admin_security_grant, operation_auth::AdminActionType};
         use nodeon::institutions::{
-            build_chain_sign_output, chain_action_code, InstitutionChainSignRequest, PrepareInstitutionChainOutput,
+            build_chain_sign_output, chain_action_code, InstitutionChainSignRequest,
         };
 
         /// 所属法人选择器使用的机构信息。
@@ -1554,6 +1556,356 @@ pub(crate) mod registration {
         }
 
         pub(crate) const PURPOSE_INSTITUTION_NAMES: &str = "institution_names";
+        pub(crate) const PURPOSE_DETAILS: &str = "registry_details";
+        const PURPOSE_DETAILS_PENDING: &str = "registry_details_pending";
+
+        #[derive(Clone, Debug, Deserialize, Serialize)]
+        #[serde(deny_unknown_fields, rename_all = "camelCase")]
+        pub(crate) struct DetailsDraft {
+            signer: String,
+            area: String,
+            town: Option<String>,
+            /// 市局由目标辖区派生，避免提交自然语言名称或旧 CID 地域。
+            federal: bool,
+            names: Option<[String; 6]>,
+            trade_name: Option<String>,
+        }
+
+        #[derive(Debug, Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "camelCase")]
+        pub(crate) struct DetailsReply {
+            sign_response: String,
+        }
+
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        pub(crate) enum InstitutionSave {
+            Names(InstitutionNamesInput),
+            Details(DetailsDraft),
+            Reply(DetailsReply),
+        }
+
+        #[derive(Serialize)]
+        #[serde(rename_all = "camelCase")]
+        pub(crate) struct DetailsQr {
+            request_id: String,
+            sign_request: String,
+            account_id: String,
+            expires_at: i64,
+            registrar_cid_number: String,
+        }
+
+        type PrivateChange = privateentity::RegistrationChange<
+            identity::CidNumberBound,
+            Vec<u8>,
+            sp_core::crypto::AccountId32,
+        >;
+
+        enum DetailsChange {
+            Person(identity::ResidenceChange<sp_core::crypto::AccountId32>),
+            Institution(PrivateChange),
+        }
+
+        impl DetailsChange {
+            fn registrar(&self) -> String {
+                let cid = match self {
+                    Self::Person(change) => &change.registrar,
+                    Self::Institution(change) => &change.registrar,
+                };
+                String::from_utf8_lossy(cid).into_owned()
+            }
+
+            fn approval(&self, chain: &[u8; 32], cid: &identity::CidNumberBound,
+                source: &identity::CidNumberBound) -> (u16, Vec<u8>, [u8; 32]) {
+                use codec::Encode;
+                match self {
+                    Self::Person(change) => {
+                        let raw = change.authorization(chain, source);
+                        let digest = genesis::sign::signing_message(genesis::sign::OP_SIGN_CITIZEN_IDENTITY, &raw);
+                        (nodeon::qr::registry_action_code("residence_approval"), raw, digest)
+                    }
+                    Self::Institution(change) => {
+                        let raw = (b"PRIVATE_REGISTRATION_V1", chain, cid, source, change).encode();
+                        (nodeon::qr::registry_action_code("registration_approval"), raw, change.authorization(chain, cid, source))
+                    }
+                }
+            }
+
+            fn call(&self, cid: &identity::CidNumberBound, source: &identity::CidNumberBound,
+                role: &identity::RoleCodeBound, signature: &[u8]) -> (u16, Vec<u8>) {
+                use codec::Encode;
+                match self {
+                    Self::Person(change) => (0x0a0d, (10u8, 13u8, source, role, change, signature).encode()),
+                    Self::Institution(change) => (0x1f01, (31u8, 1u8, cid, source, role, change, signature).encode()),
+                }
+            }
+        }
+
+        fn details_error(message: &str) -> axum::response::Response {
+            api_error(StatusCode::CONFLICT, 1005, message)
+        }
+
+        fn normalized_wallet(raw: &str) -> Result<[u8; 32], axum::response::Response> {
+            nodeon::authentication::login::parse_account_id_bytes(raw)
+                .ok_or_else(|| details_error("签名钱包地址无效"))
+        }
+
+        pub(crate) async fn private_registration_at(
+            view: &nodeon::chain_runtime::FinalizedChainView, cid: &str,
+        ) -> Result<Option<(privateentity::InstitutionAreaStatus, Vec<u8>, Option<[u8; 32]>)>, String> {
+            use codec::{DecodeAll, Encode};
+            let data = view.runtime_call("InstitutionApi_private_registration", &cid.as_bytes().encode()).await?;
+            Option::decode_all(&mut data.as_slice()).map_err(|e| e.to_string())
+        }
+
+        async fn build_details_change(
+            view: &nodeon::chain_runtime::FinalizedChainView,
+            ctx: &nodeon::authentication::login::AdminAuthContext,
+            cid: &str, institution: bool, draft: &DetailsDraft, expires_at: u64,
+        ) -> Result<DetailsChange, axum::response::Response> {
+            use codec::{DecodeAll, Encode};
+            use nodeon::chain_runtime;
+            use genesis::cid::{country::{area, country_zf::FEDERAL_REGISTRY_CID}, official::city_registry_cid};
+            let unavailable = |_| details_error("当前链上无法办理资料变更");
+            let invalid = || details_error("登记地或居住地无效");
+            let area: [u8; 5] = draft.area.as_bytes().try_into().map_err(|_| invalid())?;
+            area::city_area(&area).ok_or_else(invalid)?;
+            let town: Option<[u8; 3]> = draft.town.as_deref().map(|town| {
+                let town = <[u8; 3]>::try_from(town.as_bytes()).map_err(|_| invalid())?;
+                area::town_belongs_to_city(&area, &town).then_some(town).ok_or_else(invalid)
+            }).transpose()?;
+            let destination = if draft.federal { FEDERAL_REGISTRY_CID.to_owned() }
+                else { city_registry_cid(&area).ok_or_else(invalid)? };
+            chain_runtime::read_institution_directory_entry_at(&destination, view).await
+                .map_err(unavailable)?
+                .filter(|entry| !entry.is_private && matches!(entry.code.as_str(), "FRG" | "CREG"))
+                .ok_or_else(|| details_error("目标注册局尚未登记"))?;
+            let registrar = identity::CidNumberBound::try_from(destination.into_bytes()).map_err(|_| invalid())?;
+            let wallet = normalized_wallet(&draft.signer)?;
+            let signer = sp_core::crypto::AccountId32::new(wallet);
+            let owner = ctx.institution_cid_number.as_bytes();
+            let cid_bytes = cid.as_bytes().to_vec();
+            if !institution {
+                let snapshot = nodeon::chain_identity::read_citizen_identity_in_view(cid, view).await
+                    .map_err(unavailable)?;
+                if snapshot.registrar_cid_number.as_deref() != Some(owner) {
+                    return Err(details_error("只能由当前归属注册局提交"));
+                }
+                if !(0..3).any(|slot| snapshot.account_at_slot(slot) == Some(wallet)) {
+                    return Err(details_error("签名钱包不属于该人员"));
+                }
+                if snapshot.voting.is_some() != town.is_some() || (snapshot.real_name.is_none() && snapshot.voting.is_none()) {
+                    return Err(details_error("当前身份与居住地字段不符"));
+                }
+                let data = view.runtime_call("InstitutionApi_residence_state", &cid_bytes.encode()).await.map_err(unavailable)?;
+                let expected = Option::<[u8; 32]>::decode_all(&mut data.as_slice()).map_err(|e| unavailable(e.to_string()))?
+                    .ok_or_else(|| details_error("当前身份暂不能迁居"))?;
+                return Ok(DetailsChange::Person(identity::ResidenceChange {
+                    cid: cid_bytes.try_into().map_err(|_| invalid())?, signer, registrar, area, town, expected, expires_at,
+                }));
+            }
+
+            let (_, source, expected) = private_registration_at(view, cid).await.map_err(unavailable)?
+                .ok_or_else(|| details_error("私权机构登记资料不存在"))?;
+            if source != owner { return Err(details_error("只能由当前归属注册局提交")); }
+            let expected = expected.ok_or_else(|| details_error("机构注册地正在回填，请稍后重试"))?;
+            let target = chain_runtime::read_institution_directory_entry_at(cid, view).await.map_err(unavailable)?
+                .filter(|entry| entry.is_private).ok_or_else(|| details_error("私权机构不存在"))?;
+            let node = chain_runtime::identity_from_binding_parts(&target.code, Some(cid)).map_err(unavailable)?;
+            let assignments = nodeon::institutions::fetch_active_assignments_at(&node, view, Some(&draft.signer))
+                .await.map_err(unavailable)?;
+            let role = aliases_role(&assignments).ok_or_else(|| details_error("签名钱包须属于在任法定代表人或系统管理员"))?;
+            let binding = view.runtime_call("InstitutionApi_wallet_binding_state", &signer.encode()).await.map_err(unavailable)?;
+            let signer_binding = Option::<[u8; 32]>::decode_all(&mut binding.as_slice())
+                .map_err(|e| unavailable(e.to_string()))?.ok_or_else(|| details_error("签名钱包绑定已失效"))?;
+            use entitybase::institution_name::{TradeArea, TradeName, trade_full_name_at};
+            let old_trade = chain_runtime::institution_trade_name(view, cid).await.map_err(unavailable)?;
+            let trade = draft.trade_name.as_ref().filter(|name| !name.trim().is_empty()).map(|name| {
+                let mut trade = TradeName::unregistered(old_trade.as_ref().map_or(TradeArea::City, |trade| trade.area),
+                    name.trim().as_bytes()).map_err(|_| details_error("商号无效"))?;
+                // 已注册商号沿用原证明，由 Runtime 核对名称和证明的对应关系。
+                trade.proof = old_trade.as_ref().and_then(|old| old.proof.clone());
+                Ok::<_, axum::response::Response>(trade)
+            }).transpose()?.filter(|trade| old_trade.as_ref().is_none_or(|old| old.name != trade.name));
+            let mut names = draft.names.clone().unwrap_or(target.names).map(|name| name.trim().as_bytes().to_vec());
+            if let Some(effective) = trade.as_ref().or(old_trade.as_ref()) {
+                let code = genesis::cid::code::institution_code_from_str(&target.code).ok_or_else(invalid)?;
+                let full = trade_full_name_at(&area, &code, effective).map_err(|_| invalid())?.into_bytes();
+                for i in [0, 2, 4] { names[i] = full.clone(); }
+            }
+            if !valid_institution_names(&names) { return Err(details_error("机构名称无效")); }
+            // 六个名称由登记变更类型统一编码，完整显示在钱包审阅中。
+            Ok(DetailsChange::Institution(privateentity::RegistrationChange {
+                registrar, area, names: Some(names), trade, signer, signer_binding, role, expected, expires_at,
+            }))
+        }
+
+        fn aliases_role(assignments: &[nodeon::institutions::InstitutionAssignmentView]) -> Option<identity::RoleCodeBound> {
+            use entitybase::roles::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
+            assignments.iter().find_map(|row| {
+                let code = row.role_code.as_bytes();
+                matches!(code, ROLE_CODE_LEGAL_REPRESENTATIVE | ROLE_CODE_SYSTEM_ADMINISTRATOR)
+                    .then(|| code.to_vec().try_into().ok()).flatten()
+            })
+        }
+
+        pub(crate) async fn prepare_details(
+            state: AppState, headers: HeaderMap, cid: String, institution: bool, draft: DetailsDraft,
+        ) -> Result<Json<ApiResponse<DetailsQr>>, axum::response::Response> {
+            let ctx = require_admin_any(&state, &headers)?;
+            let ctx = onstate::access::registry_business_context(&state, &ctx, None).await?;
+            let role = ctx.roles.first().ok_or_else(|| details_error("请选择登记业务岗位"))?;
+            let source = identity::CidNumberBound::try_from(ctx.institution_cid_number.as_bytes().to_vec())
+                .map_err(|_| details_error("经办注册局无效"))?;
+            let subject = identity::CidNumberBound::try_from(cid.as_bytes().to_vec())
+                .map_err(|_| details_error("主体 CID 无效"))?;
+            let view = nodeon::chain_runtime::FinalizedChainView::connect().await.map_err(|_| details_error("最终块读取失败"))?;
+            let (pallet, call, fields): (u8, u8, &[&str]) = if institution {
+                (31, 1, &["cid_number", "source", "role", "change", "signature"])
+            } else {
+                (10, 13, &["source", "role", "change", "signature"])
+            };
+            let metadata = view.metadata();
+            let call = metadata.pallet_by_index(pallet).and_then(|pallet| pallet.call_variant_by_index(call));
+            if !call.is_some_and(|call| call.fields.iter().map(|field| field.name.as_deref()).eq(fields.iter().copied().map(Some))) {
+                return Err(details_error("当前 Runtime 未启用资料变更"));
+            }
+            let issued = Utc::now();
+            let expires = issued + chrono::Duration::seconds(genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64);
+            let change = build_details_change(&view, &ctx, &cid, institution, &draft, expires.timestamp() as u64).await?;
+            let (action, bytes, _) = change.approval(&view.genesis(), &subject, &source);
+            let signer = format!("0x{}", hex::encode(normalized_wallet(&draft.signer)?));
+            let id = format!("registry-details-{}", uuid::Uuid::new_v4());
+            let sign_request = nodeon::qr::build_sign_request_bytes(
+                &id, issued.timestamp(), expires.timestamp(), &signer, &bytes, action,
+            )?;
+            let passkey = nodeon::authentication::passkey::require_passkey_assertion(&state, &headers, &ctx.account_id)?;
+            let session = nodeon::transactions::session::ChainSignSession {
+                request_id: id.clone(), purpose: PURPOSE_DETAILS_PENDING.into(), account_id: ctx.account_id.clone(),
+                call_data: Vec::new(), nonce: 0, signing_hash: String::new(),
+                context: serde_json::json!({ "cid_number": cid, "institution": institution, "draft": draft,
+                    "actor_role_code": role.code, "approval": hex::encode(bytes), "source": ctx.institution_cid_number }),
+                expires_at: expires, consumed_at: None,
+            };
+            state.db.insert_chain_sign_session(&session, &passkey, &ctx.institution_cid_number)
+                .map_err(|_| details_error("保存会话创建失败"))?;
+            Ok(Json(ApiResponse { code: 0, message: "ok".into(), data: DetailsQr {
+                request_id: id, sign_request, account_id: signer, expires_at: expires.timestamp(),
+                registrar_cid_number: change.registrar(),
+            } }))
+        }
+
+        pub(crate) async fn complete_details(
+            state: AppState, headers: HeaderMap, cid: String, institution: bool, reply: DetailsReply,
+        ) -> Result<Json<ApiResponse<DetailsQr>>, axum::response::Response> {
+            let ctx = require_admin_any(&state, &headers)?;
+            let response = nodeon::qr::parse_sign_response(&reply.sign_response).map_err(|_| details_error("签名回执无效"))?;
+            let id = response.id.as_deref().ok_or_else(|| details_error("签名回执缺少会话编号"))?;
+            let _lease = nodeon::transactions::session::SessionLease::acquire(&state.db, id)
+                .map_err(|_| details_error("保存会话读取失败"))?.ok_or_else(|| details_error("保存会话正在处理"))?;
+            let session = state.db.find_chain_sign_session(id).map_err(|_| details_error("保存会话读取失败"))?
+                .filter(|session| session.purpose == PURPOSE_DETAILS_PENDING && session.consumed_at.is_none())
+                .ok_or_else(|| details_error("保存会话已失效"))?;
+            if session.context["cid_number"].as_str() != Some(&cid) || session.context["institution"].as_bool() != Some(institution)
+                || response.expires_at != Some(session.expires_at.timestamp()) {
+                return Err(details_error("签名回执与保存资料不符"));
+            }
+            let (change, source, subject, actor_role, digest) = recheck_details(&state, &ctx, &session).await?;
+            let draft: DetailsDraft = serde_json::from_value(session.context["draft"].clone())
+                .map_err(|_| details_error("保存会话资料无效"))?;
+            let signer = format!("0x{}", hex::encode(normalized_wallet(&draft.signer)?));
+            if !nodeon::crypto::pubkey::same_account_id(&response.body.account_id, &signer)
+                || !nodeon::authentication::login::verify_admin_signature_bytes(&signer, &digest, &response.body.signature) {
+                return Err(details_error("用户钱包签名校验失败"));
+            }
+            let signature = hex::decode(response.body.signature.trim_start_matches("0x")).map_err(|_| details_error("签名格式错误"))?;
+            let (action, call) = change.call(&subject, &source, &actor_role, &signature);
+            let prepared = nodeon::chain_submit::prepare_signing(&call, &ctx.account_id).await
+                .map_err(|_| details_error("链交易准备失败"))?;
+            let sign_request = nodeon::qr::build_sign_request_bytes(
+                id, Utc::now().timestamp(), session.expires_at.timestamp(), &ctx.account_id, &prepared.payload, action,
+            )?;
+            let affected = state.db.promote_chain_sign_session(id, PURPOSE_DETAILS, &call, prepared.nonce,
+                &prepared.signing_hash_hex, &session.context).map_err(|_| details_error("保存会话提交失败"))?;
+            if affected != 1 { return Err(details_error("保存会话已失效")); }
+            Ok(Json(ApiResponse { code: 0, message: "ok".into(), data: DetailsQr {
+                request_id: id.into(), sign_request, account_id: ctx.account_id, expires_at: session.expires_at.timestamp(),
+                registrar_cid_number: change.registrar(),
+            } }))
+        }
+
+        async fn recheck_details(
+            state: &AppState, ctx: &nodeon::authentication::login::AdminAuthContext,
+            session: &nodeon::transactions::session::ChainSignSession,
+        ) -> Result<(DetailsChange, identity::CidNumberBound, identity::CidNumberBound, identity::RoleCodeBound, [u8; 32]), axum::response::Response> {
+            let invalid = || details_error("保存会话资料无效");
+            if !nodeon::crypto::pubkey::same_account_id(&session.account_id, &ctx.account_id)
+                || session.context["source"].as_str() != Some(&ctx.institution_cid_number)
+                || session.expires_at <= Utc::now() {
+                return Err(details_error("保存会话已失效或经办人已变化"));
+            }
+            let role = session.context["actor_role_code"].as_str().ok_or_else(invalid)?;
+            let current = onstate::access::registry_business_context(state, ctx, Some(role)).await?;
+            let cid = session.context["cid_number"].as_str().ok_or_else(invalid)?;
+            let institution = session.context["institution"].as_bool().ok_or_else(invalid)?;
+            let draft = serde_json::from_value(session.context["draft"].clone()).map_err(|_| invalid())?;
+            let view = nodeon::chain_runtime::FinalizedChainView::connect().await.map_err(|_| details_error("最终块读取失败"))?;
+            let source = current.institution_cid_number.as_bytes().to_vec().try_into().map_err(|_| invalid())?;
+            let subject = cid.as_bytes().to_vec().try_into().map_err(|_| invalid())?;
+            let actor_role = role.as_bytes().to_vec().try_into().map_err(|_| invalid())?;
+            let change = build_details_change(&view, &current, cid, institution, &draft, session.expires_at.timestamp() as u64).await?;
+            let (_, bytes, digest) = change.approval(&view.genesis(), &subject, &source);
+            if session.context["approval"].as_str() != Some(&hex::encode(bytes)) {
+                return Err(details_error("链上资料、任职或钱包已变化，请重新保存"));
+            }
+            Ok((change, source, subject, actor_role, digest))
+        }
+
+        pub(crate) async fn recheck_details_submit(
+            state: &AppState, ctx: &nodeon::authentication::login::AdminAuthContext,
+            session: &nodeon::transactions::session::ChainSignSession,
+        ) -> Result<(), axum::response::Response> {
+            recheck_details(state, ctx, session).await.map(|_| ())
+        }
+
+        pub(crate) async fn commit_details(
+            db: &Db,
+            session: &nodeon::transactions::session::ChainSignSession,
+            lease: &nodeon::transactions::session::SessionLease,
+            finalized: &nodeon::chain_submit::FinalizedChainSubmit,
+        ) -> Result<Option<serde_json::Value>, axum::response::Response> {
+            use nodeon::{chain_runtime::FinalizedChainView, transactions};
+            let invalid = || details_error("链上变更结果与保存资料不符");
+            let cid = session.context["cid_number"].as_str().ok_or_else(invalid)?;
+            let draft: DetailsDraft = serde_json::from_value(session.context["draft"].clone()).map_err(|_| invalid())?;
+            let area: [u8; 5] = draft.area.as_bytes().try_into().map_err(|_| invalid())?;
+            let registrar = if draft.federal {
+                genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.to_owned()
+            } else {
+                genesis::cid::official::city_registry_cid(&area).ok_or_else(invalid)?
+            };
+            let view = FinalizedChainView::connect_at(Some(finalized.block_hash)).await.map_err(|_| invalid())?;
+            if session.context["institution"].as_bool() == Some(true) {
+                let (registration, owner, _) = private_registration_at(&view, cid).await.map_err(|_| invalid())?
+                    .ok_or_else(invalid)?;
+                if registration != privateentity::InstitutionAreaStatus::Ready(area) || owner != registrar.as_bytes() {
+                    return Err(invalid());
+                }
+            } else {
+                let person = nodeon::chain_identity::read_citizen_identity_in_view(cid, &view).await.map_err(|_| invalid())?;
+                let (province, city, town) = match &person.voting {
+                    Some(vote) => (vote.residence_province_code.as_slice(), vote.residence_city_code.as_slice(), Some(vote.residence_town_code.as_slice())),
+                    None => (person.residence_province_code.as_slice(), person.residence_city_code.as_slice(), None),
+                };
+                if person.registrar_cid_number.as_deref() != Some(registrar.as_bytes())
+                    || province != &area[..2] || city != &area[2..]
+                    || town != draft.town.as_deref().map(str::as_bytes) {
+                    return Err(invalid());
+                }
+            }
+            transactions::handler::commit_projection(db, session, lease, &finalized.tx_hash, |_| Ok(None))
+                .map_err(|_| details_error("链上交易已完成，保存回执尚未记录"))
+        }
 
         fn valid_institution_names(names: &[Vec<u8>; 6]) -> bool {
             use entitybase::registration::{valid_names, INSTITUTION_NAME_MAX_BYTES};
@@ -1587,7 +1939,7 @@ pub(crate) mod registration {
         ) -> Result<(), axum::response::Response> {
             use codec::DecodeAll;
             let call = &session.call_data;
-            if !matches!(call.get(..2), Some([30 | 31, 1])) {
+            if !matches!(call.get(..2), Some([30, 1])) {
                 return Err(api_error(StatusCode::BAD_REQUEST, 1001, "机构名称调用无效"));
             }
             let (cid, names, actor, role) = <(Vec<u8>, [Vec<u8>; 6], Vec<u8>, Vec<u8>)>::decode_all(&mut &call[2..])
@@ -1606,9 +1958,14 @@ pub(crate) mod registration {
 
         pub(crate) async fn prepare_institution_names(
             State(state): State<AppState>, headers: HeaderMap, Path(cid): Path<String>,
-            Json(input): Json<InstitutionNamesInput>,
-        ) -> Result<Json<ApiResponse<PrepareInstitutionChainOutput>>, axum::response::Response> {
+            Json(input): Json<InstitutionSave>,
+        ) -> Result<axum::response::Response, axum::response::Response> {
             use codec::Encode;
+            let input = match input {
+                InstitutionSave::Details(draft) => return Ok(prepare_details(state, headers, cid, true, draft).await?.into_response()),
+                InstitutionSave::Reply(reply) => return Ok(complete_details(state, headers, cid, true, reply).await?.into_response()),
+                InstitutionSave::Names(input) => input,
+            };
             let ctx = require_admin_any(&state, &headers)?;
             let ctx = onstate::access::registry_business_context(&state, &ctx, None).await?;
             let role = ctx.roles.first()
@@ -1619,21 +1976,12 @@ pub(crate) mod registration {
                 .map_err(|_| api_error(StatusCode::BAD_GATEWAY, 5002, "链上机构资料查询失败"))?
                 .ok_or_else(|| api_error(StatusCode::NOT_FOUND, 1004, "机构不存在"))?;
             let names = input.names.map(|name| name.trim().as_bytes().to_vec());
-            let pallet = if target.is_private { 31 } else { 30 };
+            if target.is_private {
+                return Err(details_error("请从机构详情保存"));
+            }
+            let pallet = 30;
             if !valid_institution_names(&names) {
                 return Err(api_error(StatusCode::BAD_REQUEST, 1001, "机构名称六项均须填写有效值"));
-            }
-            if target.is_private {
-                use nodeon::chain_runtime::{FinalizedChainView, institution_trade_name};
-                let read_error = |_| api_error(StatusCode::BAD_GATEWAY, 5002, "链上机构商号查询失败");
-                let view = FinalizedChainView::connect().await.map_err(read_error)?;
-                if let Some(trade) = institution_trade_name(&view, &cid).await.map_err(read_error)? {
-                    let canonical = entitybase::institution_name::trade_full_name(cid.as_bytes(), &trade)
-                        .map_err(|_| api_error(StatusCode::BAD_GATEWAY, 5002, "链上机构商号无效"))?;
-                    if [0, 2, 4].iter().any(|&index| names[index] != canonical.as_bytes()) {
-                        return Err(api_error(StatusCode::BAD_REQUEST, 1001, "机构全称由行政区、商号和类型组成，只可维护简称"));
-                    }
-                }
             }
             let mut call_data = vec![pallet, 1];
             call_data.extend((cid.as_bytes(), names, ctx.institution_cid_number.as_bytes(), role.as_bytes()).encode());
@@ -1643,7 +1991,7 @@ pub(crate) mod registration {
                 call_data, chain_action: chain_action_code(pallet, 1),
                 context: serde_json::json!({"cid_number": cid, "actor_cid_number": ctx.institution_cid_number, "actor_role_code": role}),
             }, &passkey).await?;
-            Ok(Json(ApiResponse { code: 0, message: "ok".into(), data: output }))
+            Ok(Json(ApiResponse { code: 0, message: "ok".into(), data: output }).into_response())
         }
 
         pub(crate) async fn update_institution(
@@ -3098,6 +3446,7 @@ pub(crate) mod registration {
         pub q: Option<String>,
         pub cursor: Option<String>,
         pub page_size: Option<usize>,
+        pub min_finalized_block: Option<u32>,
     }
 
     pub(crate) async fn list_institutions(
@@ -3210,9 +3559,20 @@ pub(crate) mod registration {
             return api_error(StatusCode::BAD_REQUEST, 1001, "invalid page cursor");
         }
         let keyword = query.q.as_deref().unwrap_or_default().trim();
-        let (snapshot, mut chain_available) = super::directory::snapshot();
-        let exact = if !keyword.is_empty() && nodeon::cid::validate_cid_number_format(keyword).is_ok() {
-            match nodeon::chain_runtime::read_institution_directory_entry(keyword).await {
+        let require_current = matches!(filter, InstitutionListFilter::Private | InstitutionListFilter::Education);
+        let (snapshot, mut chain_available) = if require_current {
+            match super::directory::current(query.min_finalized_block).await {
+                Ok(directory) => (directory, true),
+                Err(error) => {
+                    tracing::warn!(%error, "registry finalized institution directory unavailable");
+                    return api_error(StatusCode::SERVICE_UNAVAILABLE, 5002, "链上机构目录暂不可读取");
+                }
+            }
+        } else {
+            super::directory::snapshot()
+        };
+        let exact = if !require_current && !keyword.is_empty() && nodeon::cid::validate_cid_number_format(keyword).is_ok() {
+            match super::directory::finalized::read_registration_entry(keyword).await {
                 Ok(entry) => {
                     chain_available = true;
                     Some(entry)
@@ -3254,12 +3614,19 @@ pub(crate) mod registration {
             };
             for item in page.items {
                 let cid = item.cid_number.as_str();
+                if matches!(filter, InstitutionListFilter::Private) && !items.contains_key(cid) {
+                    continue;
+                }
                 let entry = match &exact {
                     Some(entry) if cid == keyword => entry.as_ref(),
                     _ => snapshot.entry(cid),
                 };
                 let registered_to = entry.and_then(|entry| entry.registrar.as_deref());
-                if !local_listing_owner(item.registrar_cid_number.as_deref(), registered_to, registrar) {
+                if entry.is_some_and(|entry| entry.is_private) {
+                    // 同步后的链上目录已经按现行注册地和归属筛过一遍，旧档案只补充已匹配的行。
+                    if !items.contains_key(cid) { continue; }
+                } else if (require_current && item.category == nodeon::cid::InstitutionCategory::PrivateInstitution)
+                    || !local_listing_owner(item.registrar_cid_number.as_deref(), registered_to, registrar) {
                     continue;
                 }
                 let Ok(mut value) = serde_json::to_value(&item) else {
@@ -3317,7 +3684,7 @@ pub(crate) mod registration {
                 || cursor.is_some_and(|last| entry.cid.as_str() <= last) {
                 return false;
             }
-            let Ok((province, city)) = genesis::cid::number::cid_scope_codes(entry.cid.as_bytes()) else {
+            let Some((province, city)) = registration_codes(entry) else {
                 return false;
             };
             province_codes.iter().any(|code| code.as_bytes() == province)
@@ -3370,17 +3737,28 @@ pub(crate) mod registration {
         };
         let mut item = public_institution(entry)?;
         item["category"] = category.into();
+        if entry.is_private {
+            // 归属、现行注册地均已由链上列表的筛选条件验证。
+            item["canManageRegistration"] = true.into();
+        }
         Some(item)
     }
 
+    fn registration_codes(entry: &nodeon::chain_runtime::InstitutionDirectoryEntry) -> Option<([u8; 2], [u8; 3])> {
+        if entry.is_private {
+            let area = entry.registration_area?;
+            return Some(([area[0], area[1]], [area[2], area[3], area[4]]));
+        }
+        number::cid_scope_codes(entry.cid.as_bytes()).ok()
+    }
+
     fn public_institution(entry: &nodeon::chain_runtime::InstitutionDirectoryEntry) -> Option<serde_json::Value> {
-        let (province, city) = number::cid_scope_codes(entry.cid.as_bytes()).ok()?;
         let parts = number::parse_cid_number_parts(&entry.cid).ok()?;
-        let (province_name, city_name, _) = nodeon::cid::china::area_display_names(
-            std::str::from_utf8(&province).ok()?,
-            Some(std::str::from_utf8(&city).ok()?),
-            None,
-        );
+        let (province_name, city_name, _) = registration_codes(entry)
+            .map(|(province, city)| nodeon::cid::china::area_display_names(
+                &String::from_utf8_lossy(&province), Some(&String::from_utf8_lossy(&city)), None,
+            ))
+            .unwrap_or_default();
         let subject = nodeon::institutions::Institution::subject_property_for_code(&entry.code).ok()?;
         let mut item = serde_json::json!({
             "cidNumber": entry.cid,
@@ -3412,7 +3790,7 @@ pub(crate) mod registration {
         }
         let item = public_institution(entry)
             .ok_or_else(|| api_error(StatusCode::BAD_GATEWAY, 5002, "链上机构资料无效"))?;
-        if !scope.includes_institution(
+        if !(entry.is_private && entry.registration_area.is_none()) && !scope.includes_institution(
             &entry.cid, item["provinceName"].as_str().unwrap_or_default(),
             item["cityName"].as_str().unwrap_or_default(), "",
         ) {
@@ -3444,10 +3822,12 @@ pub(crate) mod registration {
             tracing::warn!(%error, "registry institution detail query failed");
             api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, "机构详情读取失败")
         })?;
-        // 已有档案优先沿用原详情的可见范围和改名资格。
+        // 公权详情仍走原档案路径，私权详情先核验当前链上归属和注册地。
         if let Some(inst) = &local {
-            if let Some(detail) = nodeon::institutions::institution_detail_if_visible(&state, &ctx, inst.clone()).await {
-                return Ok(detail);
+            if inst.category != nodeon::cid::InstitutionCategory::PrivateInstitution {
+                if let Some(detail) = nodeon::institutions::institution_detail_if_visible(&state, &ctx, inst.clone()).await {
+                    return Ok(detail);
+                }
             }
         }
 
@@ -3460,13 +3840,34 @@ pub(crate) mod registration {
             api_error(StatusCode::BAD_GATEWAY, 5002, "链上机构资料查询失败")
         };
         let view = nodeon::chain_runtime::FinalizedChainView::connect().await.map_err(chain_error)?;
-        let entry = nodeon::chain_runtime::read_institution_directory_entry_at(&cid, &view)
+        let entry = super::directory::finalized::registration_entry_at(&cid, &view)
             .await.map_err(chain_error)?;
         let out_of_scope = || api_error(StatusCode::FORBIDDEN, 1003, "机构不属于本局查询范围");
         let mut chain_detail = None;
+        let mut chain_registration = None;
         let summary = if let Some(entry) = &entry {
             let item = scoped_chain_summary(registrar, local_owner, entry, &scope)?;
+            let (province_code, city_code) = registration_codes(entry)
+                .map(|(province, city)| (String::from_utf8_lossy(&province).into_owned(), String::from_utf8_lossy(&city).into_owned()))
+                .unwrap_or_default();
+            if let Some(mut inst) = local.clone().filter(|_| entry.is_private) {
+                inst.province_code = province_code;
+                inst.city_code = city_code;
+                inst.province_name = item["provinceName"].as_str().unwrap_or_default().to_owned();
+                inst.city_name = item["cityName"].as_str().unwrap_or_default().to_owned();
+                inst.chain_status = Some("ACTIVE_ON_CHAIN".into());
+                return Ok(nodeon::institutions::institution_detail_response(&state, &ctx, inst).await);
+            }
             if local.is_none() {
+                // 跨局后新归属局即使尚无本地档案，也可复用详情编辑链上登记资料。
+                if entry.is_private {
+                    let trade = nodeon::chain_runtime::institution_trade_name(&view, &cid).await.map_err(chain_error)?;
+                    chain_registration = Some(serde_json::json!({
+                        "provinceCode": province_code,
+                        "cityCode": city_code,
+                        "structuredTradeName": trade.is_some(),
+                    }));
+                }
                 chain_detail = Some(nodeon::institutions::read_chain_institution_detail_at(&cid, &view)
                     .await.map_err(chain_error)?);
             }
@@ -3491,9 +3892,12 @@ pub(crate) mod registration {
             return Err(api_error(StatusCode::NOT_FOUND, 1004, "机构不存在"));
         };
 
-        let data = match chain_detail {
-            Some(detail) => serde_json::json!({"publicInstitution": summary, "chainDetail": detail}),
-            None => serde_json::json!({"publicInstitution": summary}),
+        let data = match (chain_detail, chain_registration) {
+            (Some(detail), Some(registration)) => serde_json::json!({
+                "publicInstitution": summary, "chainDetail": detail, "chainRegistration": registration,
+            }),
+            (Some(detail), None) => serde_json::json!({"publicInstitution": summary, "chainDetail": detail}),
+            (None, _) => serde_json::json!({"publicInstitution": summary}),
         };
         Ok(Json(ApiResponse {
             code: 0,
@@ -3565,6 +3969,29 @@ pub(crate) mod directory {
         use subxt::dynamic;
 
         const INSTITUTION_REGISTRAR_STORAGE: &str = "InstitutionRegistrarByCid";
+        const INSTITUTION_AREA_STORAGE: &str = "InstitutionAreas";
+
+        pub(in crate::institutions) async fn read_registration_entry(cid: &str) -> Result<Option<InstitutionDirectoryEntry>, String> {
+            registration_entry_at(cid, &FinalizedChainView::connect().await?).await
+        }
+
+        pub(in crate::institutions) async fn registration_entry_at(
+            cid: &str, view: &FinalizedChainView,
+        ) -> Result<Option<InstitutionDirectoryEntry>, String> {
+            let mut entry = nodeon::chain_runtime::read_institution_directory_entry_at(cid, view).await?;
+            let metadata = view.metadata();
+            let has_area = metadata.pallet_by_index(31).and_then(|pallet| pallet.storage())
+                .and_then(|storage| storage.entry_by_name(INSTITUTION_AREA_STORAGE)).is_some();
+            if let Some(entry) = entry.as_mut().filter(|entry| entry.is_private && has_area) {
+                let query = dynamic::storage(view.storage().pallet_name(31)?, INSTITUTION_AREA_STORAGE,
+                    vec![dynamic::Value::from_bytes(cid.as_bytes())]);
+                if let Some(value) = view.storage().fetch(&query).await.map_err(|error| error.to_string())? {
+                    entry.registration_area = privateentity::InstitutionArea::decode_all(&mut value.encoded())
+                        .map_err(|error| error.to_string())?.area;
+                }
+            }
+            Ok(entry)
+        }
 
         fn directory_cid_key(key: &[u8]) -> Result<String, String> {
             let mut suffix = key.get(48..).ok_or("institution directory key too short")?;
@@ -3586,7 +4013,7 @@ pub(crate) mod directory {
             .await
         }
 
-        async fn read_institution_directory_at(
+        pub(super) async fn read_institution_directory_at(
             view: &FinalizedChainView,
             include_registrar: bool,
         ) -> Result<Vec<InstitutionDirectoryEntry>, String> {
@@ -3619,13 +4046,30 @@ pub(crate) mod directory {
                         registrars.insert(cid, String::from_utf8(registrar).map_err(|error| error.to_string())?);
                     }
                 }
+                let mut areas = std::collections::HashMap::new();
+                if include_registrar && index == 31 && pallet.storage()
+                    .and_then(|storage| storage.entry_by_name(INSTITUTION_AREA_STORAGE)).is_some()
+                {
+                    let query = dynamic::storage(pallet.name(), INSTITUTION_AREA_STORAGE, Vec::<dynamic::Value>::new());
+                    let mut entries = storage.iter(query).await.map_err(|error| error.to_string())?;
+                    while let Some(entry) = entries.next().await {
+                        let entry = entry.map_err(|error| error.to_string())?;
+                        let cid = directory_cid_key(&entry.key_bytes)?;
+                        let row = privateentity::InstitutionArea::decode_all(&mut entry.value.encoded())
+                            .map_err(|error| error.to_string())?;
+                        if let Some(area) = row.area { areas.insert(cid, area); }
+                    }
+                }
                 let query = dynamic::storage(pallet.name(), "Institutions", Vec::<dynamic::Value>::new());
                 let mut entries = storage.iter(query).await.map_err(|error| error.to_string())?;
                 while let Some(entry) = entries.next().await {
                     let entry = entry.map_err(|error| error.to_string())?;
                     let cid = directory_cid_key(&entry.key_bytes)?;
                     let registrar = registrars.remove(&cid);
-                    directory.push(decode_institution_directory_entry(cid, index == 31, &entry.value.encoded(), registrar)?);
+                    let area = areas.remove(&cid);
+                    let mut item = decode_institution_directory_entry(cid, index == 31, &entry.value.encoded(), registrar)?;
+                    item.registration_area = area;
+                    directory.push(item);
                 }
             }
             Ok(directory)
@@ -3634,13 +4078,15 @@ pub(crate) mod directory {
 
     }
 
+    use crate::projection::{DirectoryHead, directory_changes};
     use entitybase::institution_name::{Field, Scope};
+    use nodeon::chain_runtime::FinalizedChainView;
     use nodeon::chain_runtime::InstitutionDirectoryEntry;
     use std::collections::{BTreeMap, BTreeSet, HashMap};
     use std::sync::{Arc, LazyLock, RwLock};
     use std::time::Duration;
 
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     pub(crate) struct Directory {
         entries: BTreeMap<String, InstitutionDirectoryEntry>,
         names: HashMap<String, BTreeSet<String>>,
@@ -3650,17 +4096,29 @@ pub(crate) mod directory {
         fn new(entries: Vec<InstitutionDirectoryEntry>) -> Self {
             let mut result = Self::default();
             for entry in entries {
-                for name in entry.names.iter().filter(|name| !name.is_empty()) {
-                    result
-                        .names
-                        .entry(name.to_lowercase())
-                        .or_default()
-                        .insert(entry.cid.clone());
-                }
-                result.entries.insert(entry.cid.clone(), entry);
+                let cid = entry.cid.clone();
+                result.replace(&cid, Some(entry));
             }
             result
         }
+
+        fn replace(&mut self, cid: &str, entry: Option<InstitutionDirectoryEntry>) {
+            if let Some(previous) = self.entries.remove(cid) {
+                for name in previous.names.iter().map(|name| name.to_lowercase()) {
+                    if let Some(cids) = self.names.get_mut(&name) {
+                        cids.remove(cid);
+                        if cids.is_empty() { self.names.remove(&name); }
+                    }
+                }
+            }
+            if let Some(entry) = entry {
+                for name in entry.names.iter().filter(|name| !name.is_empty()) {
+                    self.names.entry(name.to_lowercase()).or_default().insert(entry.cid.clone());
+                }
+                self.entries.insert(entry.cid.clone(), entry);
+            }
+        }
+
         pub(crate) fn entry(&self, cid: &str) -> Option<&InstitutionDirectoryEntry> {
             self.entries.get(cid)
         }
@@ -3681,43 +4139,79 @@ pub(crate) mod directory {
         }
     }
 
-    #[derive(Default)]
+    #[derive(Clone, Default)]
     struct Snapshot {
         directory: Arc<Directory>,
-        available: bool,
+        head: Option<DirectoryHead>,
+    }
+
+    impl Snapshot {
+        fn publish_warm(&mut self, head: DirectoryHead, directory: Arc<Directory>) {
+            if self.head.is_some_and(|current| current.genesis != head.genesis || head.check_after(current).is_err()) {
+                return;
+            }
+            *self = Self { directory, head: Some(head) };
+        }
     }
 
     static SNAPSHOT: LazyLock<RwLock<Snapshot>> = LazyLock::new(RwLock::default);
+    static REFRESH: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+    pub(super) async fn current(min_block: Option<u32>) -> Result<Arc<Directory>, String> {
+        // 锁内选取最终块。后台预热与前台查询共用快照并按块推进。
+        let _refresh = REFRESH.lock().await;
+        let view = FinalizedChainView::connect().await?;
+        let target = DirectoryHead::at(&view);
+        if min_block.is_some_and(|block| target.height < block) {
+            return Err("机构目录尚未达到交易确认块".into());
+        }
+        let previous = SNAPSHOT.read().map_err(|error| error.to_string())?.clone();
+        let changes = if let Some(head) = previous.head {
+            target.check_after(head)?;
+            if head == target {
+                return Ok(previous.directory);
+            }
+            directory_changes(head, target).await?
+        } else {
+            None
+        };
+        let directory = if let Some((_, changes)) = changes {
+            if changes.is_empty() {
+                previous.directory
+            } else {
+                let mut directory = previous.directory.as_ref().clone();
+                for cid in changes {
+                    let entry = finalized::registration_entry_at(&cid, &view).await?;
+                    directory.replace(&cid, entry);
+                }
+                Arc::new(directory)
+            }
+        } else {
+            Arc::new(Directory::new(finalized::read_institution_directory_at(&view, true).await?))
+        };
+        *SNAPSHOT.write().map_err(|error| error.to_string())? = Snapshot {
+            directory: directory.clone(), head: Some(target),
+        };
+        Ok(directory)
+    }
+
+    async fn warm() -> Result<(), String> {
+        let view = FinalizedChainView::connect().await?;
+        let head = DirectoryHead::at(&view);
+        let directory = Arc::new(Directory::new(finalized::read_institution_directory_at(&view, true).await?));
+        // 全量预热可与前台并行完成，但较旧读取不能覆盖前台已经推进的目录。
+        let _refresh = REFRESH.lock().await;
+        let mut snapshot = SNAPSHOT.write().map_err(|error| error.to_string())?;
+        snapshot.publish_warm(head, directory);
+        Ok(())
+    }
 
     pub(crate) async fn sync() {
         loop {
-            match tokio::time::timeout(
-                Duration::from_secs(60),
-                crate::institutions::directory::finalized::read_institution_directory(),
-            )
-            .await
-            {
-                Ok(Ok(entries)) => {
-                    let directory = Arc::new(Directory::new(entries));
-                    if let Ok(mut snapshot) = SNAPSHOT.write() {
-                        *snapshot = Snapshot {
-                            directory,
-                            available: true,
-                        };
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(%error, "public institution directory synchronization timed out");
-                    if let Ok(mut snapshot) = SNAPSHOT.write() {
-                        snapshot.available = false;
-                    }
-                }
-                Ok(Err(error)) => {
-                    tracing::warn!(%error, "public institution directory synchronization failed");
-                    if let Ok(mut snapshot) = SNAPSHOT.write() {
-                        snapshot.available = false;
-                    }
-                }
+            match tokio::time::timeout(Duration::from_secs(60), warm()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => tracing::warn!(%error, "public institution directory synchronization failed"),
+                Err(_) => tracing::warn!("public institution directory synchronization timed out"),
             }
             tokio::time::sleep(Duration::from_secs(90)).await;
         }
@@ -3727,12 +4221,12 @@ pub(crate) mod directory {
         let Ok(snapshot) = SNAPSHOT.read() else {
             return (Vec::new(), false);
         };
-        (snapshot.directory.lookup(query), snapshot.available)
+        (snapshot.directory.lookup(query), snapshot.head.is_some())
     }
 
     pub(crate) fn snapshot() -> (Arc<Directory>, bool) {
         SNAPSHOT.read().map_or_else(|_| (Arc::default(), false), |snapshot| {
-            (snapshot.directory.clone(), snapshot.available)
+            (snapshot.directory.clone(), snapshot.head.is_some())
         })
     }
 
@@ -3762,6 +4256,13 @@ pub(crate) mod directory {
         .zip(&entry.names)
         {
             row[field] = serde_json::json!(name);
+        }
+        if let Some(area) = entry.registration_area {
+            let province = String::from_utf8_lossy(&area[..2]);
+            let city = String::from_utf8_lossy(&area[2..]);
+            let (province_name, city_name, _) = nodeon::cid::china::area_display_names(&province, Some(&city), None);
+            row["provinceName"] = province_name.into();
+            row["cityName"] = city_name.into();
         }
         row["registrarCidNumber"] = serde_json::json!(entry.registrar);
         row["registrarName"] = serde_json::json!(entry.registrar.as_deref().and_then(registrar_name));

@@ -54,7 +54,7 @@ pub(crate) fn settings(path: &Path) -> Result<Settings, String> {
 pub fn module_autostart(app: &AppHandle, node_enabled: impl FnOnce() -> bool) -> Result<Vec<ModuleAutostart>, String> {
     let preferences = settings(&national_data_dir(app)?.join("onapp.json"))?;
     let node_enabled = node_enabled();
-    Ok(autostart_options(crate::onapp::catalog(&crate::onapp::bundled(app)?)?, &preferences, node_enabled))
+    Ok(autostart_options(crate::onapp::entries(&crate::onapp::bundled(app)?)?, &preferences, node_enabled))
 }
 
 pub(crate) fn autostart_options(
@@ -97,7 +97,10 @@ pub fn set_module_autostart(app: &AppHandle, module_id: String, enabled: bool) -
         Some((_, _, true)) => return Err("公民付随节点启停".into()),
         Some(_) => {}
         None => {
-            crate::onapp::module(&crate::onapp::bundled(app)?, &module_id)?;
+            let root = crate::onapp::bundled(app)?;
+            if !crate::onapp::entries(&root)?.iter().any(|entry| entry.id == module_id) {
+                return Err("链上应用模块未声明".into());
+            }
         }
     }
     let path = national_data_dir(app)?.join("onapp.json");

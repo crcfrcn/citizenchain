@@ -110,23 +110,32 @@ describe('机构信息通用字段与法代分离', () => {
     vi.doMock('@citizenchain/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({ UNIN: '非法人组织' }) }));
     const signChain = vi.fn().mockResolvedValue({ accountId: regAccount(8), signature: 'fixture-signature' });
     const submitChainSign = vi.fn().mockResolvedValue({});
+    let registrarCidNumber = regIdentity.actorInstitutionCid;
     vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(), useChainSign: () => ({ signChain, chainSignModal: null }), submitChainSign }));
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       if (String(url).includes('search-parents')) return new Response(JSON.stringify({ code: 0, data: [] }));
       if (String(url).endsWith('/governance')) return new Response(JSON.stringify({ code: 0, data: {
         ...registrationState(), cidNumber: detail().institution.cidNumber,
       } }));
-      if (String(url).endsWith('/names/prepare')) return new Response(JSON.stringify({ code: 0, data: { requestId: 'names', signRequest: 'fixture-qr' } }));
+      if (String(url).endsWith('/cid/meta')) return new Response(JSON.stringify({ code: 0, data: { allProvinces: [], provinces: [] } }));
+      if (String(url).endsWith('/names/prepare')) {
+        const body = JSON.parse(String(init?.body));
+        return new Response(JSON.stringify({ code: 0, data: {
+          requestId: 'names', signRequest: body.signResponse ? 'officer-qr' : 'holder-qr',
+          accountId: regAccount(8), expiresAt: Math.floor(Date.now() / 1000) + 120, registrarCidNumber,
+        } }));
+      }
       if (init?.method === 'PATCH') return new Response(JSON.stringify({ code: 0, data: detail().institution }));
       throw new Error('unexpected request: ' + String(url));
     });
     const onReload = vi.fn();
+    const onBack = vi.fn();
     const { PrivateDetailLayout } = await import('../frontend/orgs');
     const { createRoot } = await import('react-dom/client');
     const root = createRoot(document.getElementById('root')!);
-    const auth = { ...regIdentity, setupRequired: false, accessToken: 'fixture-session', institutionCode: 'FRG' };
+    const auth = { ...regIdentity, setupRequired: false, accessToken: 'fixture-session', institutionCode: 'FRG', institutionCidNumber: regIdentity.actorInstitutionCid };
     const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
-    const render = (canWrite = true, patch: Record<string, unknown> = {}, canUpdateNames = false, structuredTradeName = false) => React.act(async () => root.render(React.createElement(PrivateDetailLayout, { auth: auth as never, detail: { ...detail(patch), canUpdateNames, structuredTradeName } as never, canWrite, loading: false, onReload })));
+    const render = (canWrite = true, patch: Record<string, unknown> = {}, canUpdateNames = false, structuredTradeName = false) => React.act(async () => root.render(React.createElement(PrivateDetailLayout, { auth: auth as never, detail: { ...detail(patch), canUpdateNames, structuredTradeName } as never, canWrite, loading: false, onReload, onBack })));
     const button = (text: string) => [...document.querySelectorAll('button')].find(node => node.textContent?.replace(/\s/g, '') === text)!;
     const click = async (text: string) => { expect(button(text)).toBeTruthy(); await React.act(async () => button(text).click()); await flush(); };
     try {
@@ -146,31 +155,59 @@ describe('机构信息通用字段与法代分离', () => {
       const writes = fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH');
       expect(writes).toHaveLength(1);
       expect(JSON.parse(String(writes[0][1]?.body))).toEqual({ parentCidNumber: 'fixture-parent' });
-      expect(assertion).toHaveBeenCalledTimes(1); expect(onReload).toHaveBeenCalledTimes(1);
+      expect(new Headers(writes[0][1]?.headers).get(PASSKEY_ASSERTION_HEADER)).toBe('fake-passkey-assertion');
+      expect(onReload).toHaveBeenCalledTimes(1);
       await render(false); await flush(); expect(button('编辑')).toBeUndefined();
       await render(true, { institutionCode: 'SFGT' }); await flush(); expect(button('编辑')).toBeUndefined();
       expect(button('修改名称')).toBeUndefined();
       await render(true, { institutionCode: 'SFGT' }, true); await flush();
-      await click('修改名称');
-      const input = document.querySelector<HTMLInputElement>('input[aria-label="全称"]')!;
-      await React.act(async () => {
-        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, '更新全称');
-        input.dispatchEvent(new window.Event('input', { bubbles: true }));
-      });
-      await click('签名提交');
-      const prepared = fetcher.mock.calls.find(([url]) => String(url).endsWith('/names/prepare'))!;
-      expect(JSON.parse(String(prepared[1]?.body))).toEqual({ names: ['更新全称', '合成简称', '合成中文全称', '合成中文简称', 'Synthetic Full', 'Synthetic'] });
-      expect(assertion).toHaveBeenCalledTimes(2);
-      expect(signChain).toHaveBeenCalledWith('names', 'fixture-qr');
-      expect(submitChainSign).toHaveBeenCalledWith(auth, 'names', regAccount(8), 'fixture-signature');
-      expect(onReload).toHaveBeenCalledTimes(2);
+      expect(button('修改名称')).toBeUndefined();
+      await click('编辑');
+      expect(document.querySelector<HTMLInputElement>('input[aria-label="全称"]')?.value).toBe(detail().institution.fullName);
+      expect(document.body.textContent).toContain('所属注册局');
+      expect(document.body.textContent).toContain('注册省');
+      expect(document.body.textContent).toContain('注册市');
+      await click('取消');
+      expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/names/prepare'))).toHaveLength(0);
+      expect(signChain).not.toHaveBeenCalled();
+      expect(submitChainSign).not.toHaveBeenCalled();
+      expect(onReload).toHaveBeenCalledTimes(1);
       await render(true, { institutionCode: 'SFGT' }, true, true); await flush();
-      await click('修改名称');
+      await click('编辑');
       for (const label of ['全称', '中文全称', '英文全称']) {
         expect(document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.readOnly).toBe(true);
       }
       for (const label of ['简称', '中文简称', '英文简称']) {
         expect(document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.readOnly).toBe(false);
+      }
+      await click('取消');
+
+      const draft = { institutionCode: 'SFGT', provinceCode: 'GZ', cityCode: '018',
+        legalRepresentative: { account_id: regAccount(8), cid_number: regPerson(8) } };
+      for (const outcome of ['failed', 'same', 'cross'] as const) {
+        onReload.mockClear(); onBack.mockClear(); signChain.mockClear(); submitChainSign.mockClear();
+        registrarCidNumber = outcome === 'cross' ? 'GD001-CREGB-537639153-2026' : auth.institutionCidNumber;
+        signChain.mockResolvedValueOnce({ accountId: regAccount(8), signature: 'holder', response: 'holder-response' });
+        let finish!: () => void;
+        submitChainSign.mockImplementationOnce(() => new Promise((resolve, reject) => {
+          finish = () => outcome === 'failed' ? reject(new Error('未最终确认')) : resolve({ txHash: 'fixture-finalized' });
+        }));
+        await render(true, draft, true); await flush();
+        if (!button('保存')) await click('编辑');
+        const name = document.querySelector<HTMLInputElement>('input[aria-label="全称"]')!;
+        await React.act(async () => {
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(name), 'value')!.set!.call(name, '修改后的名称');
+          name.dispatchEvent(new window.Event('input', { bubbles: true }));
+        });
+        await click('保存');
+        expect(signChain.mock.calls.map(([, qr]) => qr)).toEqual(['holder-qr', 'officer-qr']);
+        expect(onReload).not.toHaveBeenCalled();
+        expect(onBack).not.toHaveBeenCalled();
+        await React.act(async () => finish());
+        await flush();
+        expect(onReload).toHaveBeenCalledTimes(outcome === 'same' ? 1 : 0);
+        expect(onBack).toHaveBeenCalledTimes(outcome === 'cross' ? 1 : 0);
+        if (outcome === 'failed') await click('取消');
       }
 
     } finally {
@@ -426,7 +463,7 @@ describe('机构治理只使用本机构当前岗位', () => {
   });
   const root=createRoot(document.getElementById('wallet-root')!);
   type Auth = import('../../../node/frontend/on/auth').AdminAuth;
-  const actor={...regIdentity,accessToken:'wallet-form',accountId:account,institutionCidNumber:'ZS001-FRG07-249474503-2026'} as Auth;
+  const actor={...regIdentity,accessToken:'wallet-form',accountId:account,setupRequired:false,institutionCode:'FRG',familyName:'',givenName:'',institutionCidNumber:'ZS001-FRG07-249474503-2026'} as Auth;
   const render=(auth:Auth,cidNumber=regCid)=>React.act(async()=>{
     root.render(React.createElement(WorkbenchLayout.Provider,{value:workspaceLayout},
       React.createElement(InstitutionOperations,{auth,cidNumber,canWrite:true})));
@@ -691,9 +728,8 @@ describe('注册局机构浏览与读取失败', () => {
   browserTest('注册局新增机构底部使用三组钱包卡片和扫码入口', async () => {
     const c = await browser();
     const { SolePage } = await import('../frontend/orgs');
-    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
-    const assertion = vi.mocked(assertPasskey);
-    assertion.mockClear();
+    const { passkeyClient } = await import('../../../node/frontend/on/auth');
+    const assertion = c.track(vi.spyOn(passkeyClient, 'assert').mockResolvedValue('fixture-upload-passkey'));
     const uploadPath = '/api/onstate/registry/institutions/registration/trade-name-proof';
     const fetcher = c.mockFetch().mockImplementation(async (path) => new Response(
       JSON.stringify({ code: 0, data: String(path) === uploadPath
@@ -740,7 +776,7 @@ describe('注册局机构浏览与读取失败', () => {
       const payload = uploads[0][1]?.body as FormData;
       expect([...payload.keys()]).toEqual(['file', 'tradeName']);
       expect(payload.get('tradeName')).toBe('途遇科技');
-      expect(new Headers(uploads[0][1]?.headers).get(PASSKEY_ASSERTION_HEADER)).toBe('fake-passkey-assertion');
+      expect(new Headers(uploads[0][1]?.headers).get(PASSKEY_ASSERTION_HEADER)).toBe('fixture-upload-passkey');
       expect(assertion).toHaveBeenCalledTimes(1);
 
       expect(dialog.querySelectorAll('input[aria-label="法定代表人签名钱包"]')).toHaveLength(1);
@@ -1122,11 +1158,11 @@ describe('注册局机构浏览与读取失败', () => {
     const { GovListTable, EducationListTable, CorporationPage } = await import('../frontend/orgs');
     const props = { auth: c.auth, provinceName: '贵州省', cityName: '贵阳市' };
     const views = [
-      c.React.createElement(GovListTable, props),
-      c.React.createElement(EducationListTable, props),
-      c.React.createElement(CorporationPage, { ...props, canWrite: true, onSelectInstitution: vi.fn() }),
-      c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }),
-    ];
+      ['/institutions/gov', c.React.createElement(GovListTable, props)],
+      ['/institutions/list', c.React.createElement(EducationListTable, props)],
+      ['/private/corporation', c.React.createElement(CorporationPage, { ...props, canWrite: true, onSelectInstitution: vi.fn() })],
+      ['/institutions/gov', c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' })],
+    ] as const;
     const row = (cidNumber: string, fullName: string) => ({
       cidNumber, fullName, institutionCode: 'CREG', provinceName: '贵州省', cityName: '贵阳市',
     });
@@ -1137,10 +1173,19 @@ describe('注册局机构浏览与读取失败', () => {
     const fetcher = c.mockFetch();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
     try {
-      for (const view of views) {
+      for (const [route, view] of views) {
         let finish!: (value: Response) => void;
         const first = new Promise<Response>(resolve => { finish = resolve; });
-        fetcher.mockReset().mockImplementationOnce(() => first).mockImplementation(async () => response(true));
+        const requests: string[] = [];
+        fetcher.mockReset().mockImplementation(async input => {
+          const url = new URL(String(input), c.document.location.origin);
+          if (url.pathname === '/api/node/cid/labels') {
+            return new Response(JSON.stringify({ code: 0, data: { institutionLabels: [] } }));
+          }
+          expect(url.pathname).toBe('/api/onstate/registry' + route);
+          requests.push(url.href);
+          return requests.length === 1 ? first : response(true);
+        });
         await c.act(() => c.root.render(view));
         const table = c.document.querySelector('.onstate-directory-table');
         expect(table?.querySelector('thead')?.textContent).toContain('机构全称');
@@ -1155,15 +1200,64 @@ describe('注册局机构浏览与读取失败', () => {
         expect(table?.textContent).toContain('合成本局已有机构');
         expect(table?.textContent).toContain('合成同步完成机构');
         expect(c.document.querySelector('.ant-spin-spinning')).toBeNull();
-        expect(fetcher.mock.calls.map(([path]) => path)).toEqual([fetcher.mock.calls[0][0], fetcher.mock.calls[0][0]]);
+        expect(requests).toEqual([requests[0], requests[0]]);
         await c.act(() => c.root.render(null));
         await c.act(() => vi.advanceTimersByTimeAsync(30_000));
-        expect(fetcher).toHaveBeenCalledTimes(2);
+        expect(requests).toHaveLength(2);
       }
     } finally {
       await c.dispose();
       vi.useRealTimers();
     }
+  });
+
+  browserTest('私权机构迁出后第一次列表读取使用回执高度，旧结果迟到无效', async () => {
+    const c = await browser();
+    const { CorporationPage } = await import('../frontend/orgs');
+    const { saveRegistrationDetails } = await import('../frontend/regions');
+    const movedCid = 'GZ018-SFGY2-000000017-2026';
+    const reads: URL[] = [];
+    const page = (items: unknown[]) => new Response(JSON.stringify({
+      code: 0, data: { items, page_size: 10, has_more: false, chain_unavailable: false },
+    }));
+    let releaseOld!: () => void;
+    const fetcher = c.mockFetch().mockImplementation(async input => {
+      const url = new URL(String(input), c.document.location.origin);
+      if (url.pathname.endsWith('/private/corporation')) {
+        reads.push(url);
+        if (reads.length === 1) return new Promise<Response>(resolve => {
+          releaseOld = () => resolve(page([{ cidNumber: movedCid, fullName: '已经迁出的机构' }]));
+        });
+        expect(url.searchParams.get('minFinalizedBlock')).toBe('18');
+        return page([]);
+      }
+      if (url.pathname.endsWith('/chain/submit')) {
+        return new Response(JSON.stringify({ code: 0, data: { blockNumber: 18, txHash: 'finalized' } }));
+      }
+      if (url.pathname.endsWith('/names/prepare')) {
+        return new Response(JSON.stringify({ code: 0, data: {
+          requestId: 'save', signRequest: 'request', accountId: regAccount(8), expiresAt: 1800000000,
+          registrarCidNumber: 'GD001-CREGB-537639153-2026',
+        } }));
+      }
+      throw new Error('unexpected request: ' + url.pathname);
+    });
+    const view = () => c.React.createElement(CorporationPage, {
+      auth: c.auth, provinceName: '贵州省', cityName: '贵阳市', canWrite: true, onSelectInstitution: vi.fn(),
+    });
+    try {
+      await c.act(() => c.root.render(view()));
+      expect(reads).toHaveLength(1);
+      await c.act(() => c.root.render(null));
+      const endpoint = '/api/onstate/registry/institutions/' + movedCid + '/names/prepare';
+      const sign = vi.fn().mockResolvedValue({ accountId: regAccount(8), signature: 'fixture-signature', response: 'fixture-wallet' });
+      await saveRegistrationDetails(c.auth, endpoint, endpoint, { area: 'GD001', federal: false, signer: regAccount(8) }, sign);
+      await c.act(() => c.root.render(view()));
+      expect(reads).toHaveLength(2);
+      await c.act(releaseOld);
+      expect(c.document.querySelector('tr[data-row-key="' + movedCid + '"]')).toBeNull();
+      expect(fetcher.mock.calls.some(([path]) => String(path).endsWith('/chain/submit'))).toBe(true);
+    } finally { await c.dispose(); }
   });
 
   browserTest('后台刷新沿用搜索、辖区和第二页游标，读取失败保留已有记录', async () => {
@@ -1483,8 +1577,8 @@ describe('注册局机构浏览与读取失败', () => {
       return () => vi.doUnmock('../../../node/frontend/on/signing');
     }, true);
     const { RegistryAppointments } = await import('../frontend/appointments');
-    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
-    vi.mocked(assertPasskey).mockClear();
+    const { passkeyClient } = await import('../../../node/frontend/on/auth');
+    const assertion = c.track(vi.spyOn(passkeyClient, 'assert').mockResolvedValue('fixture-appointment-passkey'));
     const cid = regCid;
     const base = '/api/onstate/registry/institutions/' + cid + '/appointments';
     const administrator = 'SYSTEM_ADINISTRATOR';
@@ -1519,6 +1613,8 @@ describe('注册局机构浏览与读取失败', () => {
       }
       else if (url.pathname === base + '/sign') {
         const { id, decision, actorRoleCode, step } = JSON.parse(String(init?.body));
+        expect(new Headers(init?.headers).get(PASSKEY_ASSERTION_HEADER))
+          .toBe(step.phase === 'transaction' ? 'fixture-appointment-passkey' : null);
         expect(decision.cidNumber).toBe(cid);
         expect(decision.change).toEqual({ kind: 'administrator', previous: regPerson(1), person: regPerson(2) });
         expect(actorRoleCode).toBe(commissioner);
@@ -1639,7 +1735,7 @@ describe('注册局机构浏览与读取失败', () => {
       await c.click('扫码签署并保存');
       await c.wait(() => expect(c.document.body.textContent).toContain('待继续签署'));
       expect(approvals).toHaveLength(1);
-      expect(vi.mocked(assertPasskey)).not.toHaveBeenCalled();
+      expect(assertion).not.toHaveBeenCalled();
       await c.click('返回列表');
       await c.click('更换系统管理员');
       await c.click('继续签署');
@@ -1652,7 +1748,7 @@ describe('注册局机构浏览与读取失败', () => {
       await c.click('签名提交任职');
       await c.wait(() => expect(c.document.body.textContent).toContain('已生效'));
       expect(c.document.body.textContent).toContain('0xtest');
-      expect(vi.mocked(assertPasskey)).toHaveBeenCalledTimes(1);
+      expect(assertion).toHaveBeenCalledTimes(1);
       expect(signChain.mock.calls.map(([id]) => id)).toEqual(['commissioner-request', 'administrator-request', 'transaction-request']);
     } finally { await c.dispose(); }
   }, 15_000);
@@ -1699,7 +1795,8 @@ describe('机构直接登记请求', () => {
     const { createInstitution: gov } = await import('../frontend/orgs');
     const { createEducationInstitution: education } = await import('../frontend/orgs');
     const { createPrivateInstitution: privateInstitution } = await import('../frontend/orgs');
-    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
+    const { passkeyClient } = await import('../../../node/frontend/on/auth');
+    const assertion = vi.spyOn(passkeyClient, 'assert').mockResolvedValue('fixture-enrollment-passkey');
     const auth = { accessToken: 'fixture-session' } as never;
     const representative = regPerson(8);
     const input = {
@@ -1715,12 +1812,12 @@ describe('机构直接登记请求', () => {
       } })),
     );
     try {
-      vi.mocked(assertPasskey).mockClear();
       for (const run of [() => gov(auth, input), () => education(auth, input),
         () => privateInstitution(auth, 'company', input)]) {
         await expect(run()).resolves.toMatchObject({ requestId: 'registry-create' });
       }
-      expect(assertPasskey).toHaveBeenCalledTimes(3);
+      expect(assertion).toHaveBeenCalledTimes(3);
+      expect(fetcher).toHaveBeenCalledTimes(3);
       for (const [, init] of fetcher.mock.calls) {
         const body = JSON.parse(String(init?.body));
         expect(body.representativeApprovalResponse).toBe('fixture-representative-approval');
@@ -1730,9 +1827,10 @@ describe('机构直接登记请求', () => {
           representativePersonCid: representative,
         });
         expect(body).not.toHaveProperty('registrarCidNumber');
-        expect(new Headers(init?.headers).has(PASSKEY_ASSERTION_HEADER)).toBe(true);
+        expect(new Headers(init?.headers).get(PASSKEY_ASSERTION_HEADER)).toBe('fixture-enrollment-passkey');
       }
     } finally {
+      assertion.mockRestore();
       fetcher.mockRestore();
     }
   });

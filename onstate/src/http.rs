@@ -1240,6 +1240,14 @@ pub mod access {
         let Some(code) = genesis::cid::code::institution_code_from_str(&institution.institution_code) else {
             return false;
         };
+        if institution.category == nodeon::cid::InstitutionCategory::PrivateInstitution {
+            let scope = registry_business_scope(ctx);
+            return scope.can_write && (institution.province_code.is_empty()
+                || scope.includes_institution(&institution.cid_number,
+                    &institution.province_name, &institution.city_name, &institution.town_name))
+                && ctx.roles.iter().any(|role| entitybase::roles::is_registry_business_role(
+                    ctx.institution_cid_number.as_bytes(), role.code.as_bytes()));
+        }
         registry_business_scope(ctx).can_write
             && ctx.roles.iter().any(|role| entitybase::roles::registry_role_in_scope(
                 ctx.institution_cid_number.as_bytes(),

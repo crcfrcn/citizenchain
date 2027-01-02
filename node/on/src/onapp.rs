@@ -56,10 +56,19 @@ struct Apps {
 }
 
 pub(crate) fn catalog(root: &Path) -> Result<Vec<Module>, String> {
+    read_catalog(root, "modules.json")
+}
+
+/// 桌面展示与自启偏好使用产品声明的入口。
+pub(crate) fn entries(root: &Path) -> Result<Vec<Module>, String> {
+    read_catalog(root, "entries.json")
+}
+
+fn read_catalog(root: &Path, file: &str) -> Result<Vec<Module>, String> {
     if !root.try_exists().map_err(|error| error.to_string())? {
         return Ok(Vec::new());
     }
-    let contents = read_text(&root.join("modules.json"))?.ok_or("链上应用模块清单缺失")?;
+    let contents = read_text(&root.join(file))?.ok_or("链上应用模块清单缺失")?;
     let mut modules: Vec<Module> = serde_json::from_str(&contents)
         .map_err(|error| format!("链上应用模块清单无效: {error}"))?;
     let mut ids = BTreeSet::new();
@@ -512,7 +521,7 @@ fn start_module(app: &AppHandle, root: &Path, data: &Path, module: &Module, epoc
 #[tauri::command]
 pub fn get_onapp_modules(app: AppHandle) -> Result<Vec<ModuleView>, String> {
     let root = bundled(&app)?;
-    let modules = catalog(&root)?;
+    let modules = entries(&root)?;
     modules
         .into_iter()
         .map(|module| {

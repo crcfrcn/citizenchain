@@ -398,6 +398,36 @@ mod benchmarks {
     }
 
     #[benchmark]
+    fn change_residence() {
+        let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
+        let (authority, voting, signer) = setup_registration::<T>(13, today, 20991231);
+        let cid = voting.cid_number.clone();
+        register::<T>(&authority, voting, &signer);
+        let (_, destination, _, province, city) = T::CitizenIdentityAuthority::benchmark_registration_authority()
+            .expect("迁居基准须有在册目标局");
+        let area: [u8; 5] = [province.as_slice(), city.as_slice()].concat().try_into().unwrap_or(*b"GD001");
+        let mut town = None;
+        genesis::cid::country::area::for_city_towns(&area, |code| { town.get_or_insert(code); });
+        let [first, second] = [22, 23].map(T::BenchmarkHelper::registration_wallet);
+        CidByAccountId::<T>::insert(&first, &cid);
+        CidByAccountId::<T>::insert(&second, &cid);
+        BackupAccountsByCid::<T>::insert(&cid, [first, second.clone()]);
+        let change = crate::ResidenceChange {
+            cid: cid.clone(), signer: second, registrar: destination.clone(), area,
+            town: Some(town.expect("迁居基准须有属镇")), expected: Pallet::<T>::residence_state(&cid).unwrap(),
+            expires_at: <T::TimeProvider as frame_support::traits::UnixTime>::now().as_secs() + 60,
+        };
+        let message = genesis::sign::signing_message(
+            genesis::sign::OP_SIGN_CITIZEN_IDENTITY, &change.authorization(&genesis_hash::<T>(), &authority.1),
+        );
+        let signature = T::BenchmarkHelper::registration_sign(23, &message, true);
+        #[extrinsic_call]
+        _(RawOrigin::Signed(authority.0), authority.1, authority.2, change, signature);
+
+        assert_eq!(CidRegistry::<T>::get(cid).unwrap().registrar_cid_number, destination);
+    }
+
+    #[benchmark]
     fn update_candidate_identity() {
         let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
 

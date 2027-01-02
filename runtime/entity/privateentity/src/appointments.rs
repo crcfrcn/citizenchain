@@ -60,6 +60,7 @@ impl<T: Config> Pallet<T> {
                 cid,
                 institution.legal_representative,
                 crate::pallet::InstitutionRegistrarByCid::<T>::get(cid),
+                crate::pallet::InstitutionAreas::<T>::get(cid),
                 InstitutionRoleAssignments::<T>::get(cid, lr),
                 InstitutionRoleAssignments::<T>::get(cid, admin),
                 crate::pallet::ConfigurationRevision::<T>::get(cid),

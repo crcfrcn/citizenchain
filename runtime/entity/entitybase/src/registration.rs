@@ -27,6 +27,22 @@ pub trait RegistryAuthority<AccountId> {
         false
     }
 
+    /// 读取签署钱包所属人员的当前绑定状态。
+    fn wallet_binding_state(_signer: &AccountId) -> Option<[u8; 32]> {
+        None
+    }
+
+    /// 迁出局的行权资格与目标局的辖区分别核验。
+    fn can_change_registration(
+        _who: &AccountId,
+        _source: &[u8],
+        _role: &[u8],
+        _destination: &[u8],
+        _area: &[u8; 5],
+    ) -> bool {
+        false
+    }
+
     /// 返回经办注册局的有效联署名册。
     fn registry_appointment_signers(
         _who: &AccountId,
@@ -249,7 +265,6 @@ where
         InstitutionInfo<Self::Block, Self::Name, Self::Cid>,
         Query = Option<InstitutionInfo<Self::Block, Self::Name, Self::Cid>>,
     >;
-    type Registrars: StorageMap<Self::Cid, Self::Cid, Query = Option<Self::Cid>>;
     const PRIVATE: bool;
     const INVALID_NAME: Self::Error;
     const INVALID_REPRESENTATIVE: Self::Error;
@@ -257,9 +272,12 @@ where
     const ALREADY_REGISTERED: Self::Error;
     const DENIED: Self::Error;
     const NOT_FOUND: Self::Error;
-    const EMPTY_CID: Self::Error;
 
     fn person_eligible(person: &[u8]) -> bool;
+
+    fn parent_covers(parent: &[u8], branch: &[u8]) -> bool {
+        crate::institution::institution_parent_covers(parent, branch)
+    }
 
     fn prepare_registration(
         registrar: &Self::Account,
@@ -340,7 +358,7 @@ where
         if code == code::UNIN {
             let parent = parent.ok_or(Self::INVALID_CID)?;
             ensure!(
-                crate::institution::institution_parent_covers(parent, cid.as_ref()),
+                Self::parent_covers(parent, cid.as_ref()),
                 Self::INVALID_CID
             );
             let parent_parts =
@@ -408,59 +426,18 @@ where
 
         Ok((info, person_cid))
     }
-
-    fn rename(
-        submitter: &Self::Account,
-        cid: &Self::Cid,
-        names: [&Self::Name; 6],
-        actor: &[u8],
-        role: &[u8],
-    ) -> Result<(), Self::Error> {
-        ensure!(!cid.as_ref().is_empty(), Self::EMPTY_CID);
-        ensure!(
-            valid_names(names.map(|name| name.as_ref())),
-            Self::INVALID_NAME
-        );
-        let mut info = Self::Records::get(cid).ok_or(Self::NOT_FOUND)?;
-        ensure!(
-            Self::Registrars::get(cid).is_some_and(|registered| registered.as_ref() == actor),
-            Self::DENIED
-        );
-        ensure!(
-            Self::Authority::can_register_institution_origin(
-                submitter,
-                actor,
-                role,
-                cid.as_ref(),
-                info.institution_code
-            ),
-            Self::DENIED
-        );
-        let [full, short, zh, short_zh, en, short_en] = names;
-        Self::update_name_index(
-            cid,
-            [
-                info.full_name.as_ref(),
-                info.full_name_zh.as_ref(),
-                info.full_name_en.as_ref(),
-            ],
-            [full.as_ref(), zh.as_ref(), en.as_ref()],
-        )?;
-        info.full_name = full.clone();
-        info.short_name = short.clone();
-        info.full_name_zh = zh.clone();
-        info.short_name_zh = short_zh.clone();
-        info.full_name_en = en.clone();
-        info.short_name_en = short_en.clone();
-        Self::Records::insert(cid, info);
-        Ok(())
-    }
 }
 
 /// 将核验通过的登记、任职、账户与名称写入调用模块。 / Persist verified records, appointments, accounts and names in the invoking pallet.
 #[macro_export]
 macro_rules! impl_institution_registration {
-    (private = $private:literal) => {
+    (@parent true, $pallet:ty, $parent:expr, $branch:expr) => {
+        <$pallet>::registration_parent_covers($parent, $branch)
+    };
+    (@parent false, $pallet:ty, $parent:expr, $branch:expr) => {
+        entitybase::institution::institution_parent_covers($parent, $branch)
+    };
+    (private = $private:tt) => {
         impl<T: Config> Pallet<T> {
             pub(crate) fn register_new_institution(
                 registrar: T::AccountId,
@@ -581,45 +558,6 @@ macro_rules! impl_institution_registration {
             }
         }
 
-        pub(crate) fn do_update_institution_info<T: pallet::Config>(
-            submitter: T::AccountId,
-            cid_number: CidNumberOf<T>,
-            full_name: AccountNameOf<T>,
-            short_name: AccountNameOf<T>,
-            full_name_zh: AccountNameOf<T>,
-            short_name_zh: AccountNameOf<T>,
-            full_name_en: AccountNameOf<T>,
-            short_name_en: AccountNameOf<T>,
-            actor_cid_number: Vec<u8>,
-            actor_role_code: Vec<u8>,
-        ) -> DispatchResult {
-            Pallet::<T>::rename(
-                &submitter,
-                &cid_number,
-                [
-                    &full_name,
-                    &short_name,
-                    &full_name_zh,
-                    &short_name_zh,
-                    &full_name_en,
-                    &short_name_en,
-                ],
-                &actor_cid_number,
-                &actor_role_code,
-            )?;
-            Pallet::<T>::deposit_event(Event::<T>::InstitutionInfoUpdated {
-                cid_number,
-                full_name,
-                short_name,
-                full_name_zh,
-                short_name_zh,
-                full_name_en,
-                short_name_en,
-                submitter,
-            });
-            Ok(())
-        }
-
         impl<T: pallet::Config> entitybase::InstitutionCidQuery<pallet::CidNumberOf<T>>
             for pallet::Pallet<T>
         {
@@ -664,7 +602,6 @@ macro_rules! impl_institution_registration {
             type Authority = T::RegistryAuthority;
             type Directory = T::InstitutionQuery;
             type Records = Institutions<T>;
-            type Registrars = InstitutionRegistrarByCid<T>;
             const PRIVATE: bool = $private;
             const INVALID_NAME: Self::Error = Error::<T>::EmptyAccountName;
             const INVALID_REPRESENTATIVE: Self::Error = Error::<T>::EmptyLegalRepresentativeName;
@@ -672,10 +609,13 @@ macro_rules! impl_institution_registration {
             const ALREADY_REGISTERED: Self::Error = Error::<T>::CidAlreadyRegistered;
             const DENIED: Self::Error = Error::<T>::RegistryAuthorityDenied;
             const NOT_FOUND: Self::Error = Error::<T>::InstitutionNotFound;
-            const EMPTY_CID: Self::Error = Error::<T>::EmptyCidNumber;
 
             fn person_eligible(person: &[u8]) -> bool {
                 Self::has_person_binding(person)
+            }
+
+            fn parent_covers(parent: &[u8], branch: &[u8]) -> bool {
+                entitybase::impl_institution_registration!(@parent $private, Self, parent, branch)
             }
         }
     };

@@ -65,8 +65,14 @@ sp_api::decl_runtime_apis! {
             role: offbank::ActorRoleCode, signer: AccountId) -> Option<AccountId>;
     }
 
-    #[api_version(8)]
+    #[api_version(9)]
     pub trait InstitutionApi {
+        /// 读取私权机构的现行注册地、登记归属和签署状态。
+        fn private_registration(cid: Vec<u8>) -> Option<(privateentity::InstitutionAreaStatus, Vec<u8>, Option<[u8; 32]>)>;
+        /// 签署机构资料变更前读取授权钱包的绑定状态。
+        fn wallet_binding_state(wallet: AccountId) -> Option<[u8; 32]>;
+        /// 查询人员迁居授权应绑定的当前状态。
+        fn residence_state(cid: Vec<u8>) -> Option<[u8; 32]>;
         /// 按当前区块查询已登记机构的固定系统管理员岗位。 / Query the fixed system administrator role for a registered institution at this block.
         fn system_administrator(cid: Vec<u8>) -> Option<entitybase::InstitutionRole<Vec<u8>, Vec<u8>, Vec<u8>>>;
         /// 签署任职变更时的状态摘要。 / Review hash for a proposed appointment.
@@ -191,6 +197,26 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
     }
 
     impl crate::apis::InstitutionApi<Block> for Runtime {
+        fn private_registration(cid: Vec<u8>) -> Option<(privateentity::InstitutionAreaStatus, Vec<u8>, Option<[u8; 32]>)> {
+            let cid = privateentity::CidNumberOf::<Runtime>::try_from(cid).ok()?;
+            if !privateentity::Institutions::<Runtime>::contains_key(&cid) {
+                return None;
+            }
+            Some((
+                crate::PrivateEntity::registration_area_status(&cid),
+                privateentity::InstitutionRegistrarByCid::<Runtime>::get(&cid)?.into_inner(),
+                crate::PrivateEntity::registration_change_state(&cid),
+            ))
+        }
+
+        fn wallet_binding_state(wallet: AccountId) -> Option<[u8; 32]> {
+            crate::Identity::wallet_binding_state(&wallet)
+        }
+
+        fn residence_state(cid: Vec<u8>) -> Option<[u8; 32]> {
+            crate::Identity::residence_state(&identity::CidNumberBound::try_from(cid).ok()?)
+        }
+
         fn can_sign_payment(cid: Vec<u8>, id: u128, who: crate::AccountId) -> bool {
             entitybase::payment::PaymentCid::try_from(cid).ok()
                 .is_some_and(|cid| crate::Multisig::can_sign_payment(&who, &cid, id))

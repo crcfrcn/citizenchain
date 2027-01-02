@@ -504,30 +504,48 @@ mod benchmarks {
 
     #[benchmark]
     fn update_institution() {
+        use entitybase::RegistryAuthority;
+        use frame_support::traits::UnixTime;
         T::prepare_name_index();
         let f = prepare::<T>();
-        InstitutionRegistrarByCid::<T>::insert(
-            &f.cid,
-            CidNumberOf::<T>::try_from(f.registry.cid.clone())
-                .expect("benchmark registry CID fits"),
-        );
-        let name: AccountNameOf<T> = vec![b'n'; T::MaxAccountNameLength::get() as usize]
-            .try_into()
-            .unwrap();
+        let source = CidNumberOf::<T>::try_from(f.registry.cid).unwrap();
+        InstitutionRegistrarByCid::<T>::insert(&f.cid, &source);
+        Pallet::<T>::initialize_registration_area(&f.cid, Pallet::<T>::initial_registration_area(&f.cid)).unwrap();
+        let person = fixture_person::<T>(T::registration_wallet(0));
+        Pallet::<T>::appoint_administrator(
+            &f.cid, None, Some(person.cid_number.into_inner()), [0x51; 32],
+            InstitutionAssignmentSource::Registry,
+        ).unwrap();
+        let destination = T::self_registration_registry();
+        let area: [u8; 5] = [destination.province, destination.city].concat().try_into().unwrap();
+        let trade = entitybase::institution_name::TradeName::unregistered(
+            entitybase::institution_name::TradeArea::City, &[b'a'; 96],
+        ).unwrap();
+        let name = entitybase::institution_name::trade_full_name_at(&area, b"SFGY", &trade).unwrap();
+        let change = crate::RegistrationChange {
+            registrar: destination.cid.try_into().unwrap(),
+            area,
+            names: Some(core::array::from_fn(|index| {
+                if index % 2 == 0 { name.as_bytes().to_vec() }
+                else { vec![b'n'; T::MaxAccountNameLength::get() as usize] }
+                    .try_into().unwrap()
+            })),
+            trade: Some(trade),
+            signer_binding: T::RegistryAuthority::wallet_binding_state(&person.account_id).unwrap(),
+            signer: person.account_id,
+            role: entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec().try_into().unwrap(),
+            expected: Pallet::<T>::registration_change_state(&f.cid).unwrap(),
+            expires_at: T::TimeProvider::now().as_secs() + 60,
+        };
+        let genesis = frame_system::Pallet::<T>::block_hash(frame_system::pallet_prelude::BlockNumberFor::<T>::default());
+        let signature = T::registration_signature(0, &change.authorization(&genesis, &f.cid, &source)).try_into().unwrap();
         #[extrinsic_call]
         _(
-            RawOrigin::Signed(f.registry.caller),
-            f.cid.clone(),
-            name.clone(),
-            name.clone(),
-            name.clone(),
-            name.clone(),
-            name.clone(),
-            name.clone(),
-            f.registry.cid,
-            f.registry.role,
+            RawOrigin::Signed(f.registry.caller), f.cid.clone(), source,
+            f.registry.role.try_into().unwrap(), change, signature,
         );
-        assert_eq!(Institutions::<T>::get(f.cid).unwrap().full_name, name);
+        assert_eq!(Institutions::<T>::get(&f.cid).unwrap().full_name.as_slice(), name.as_bytes());
+        assert_eq!(Pallet::<T>::registration_area(&f.cid), Some(area));
     }
     /// Measure the complete call with maximum-length names, three distinct bound people,
     /// and the largest protocol account set for a directly registered legal institution.

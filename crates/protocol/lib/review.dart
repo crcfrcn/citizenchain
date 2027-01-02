@@ -829,6 +829,11 @@ class PayloadDecoder {
       if (expectedAction == 'self_registration_approval') {
         return _decodeSelfRegistrationApproval(raw);
       }
+      if (expectedAction == 'residence_approval' ||
+          expectedAction == 'registration_approval') {
+        return _decodeRegistrationChange(raw,
+            institution: expectedAction == 'registration_approval', approval: true);
+      }
       if (expectedAction == 'institution_appointment_approval') {
         return _decodeInstitutionAppointment(raw, approval: true);
       }
@@ -986,6 +991,9 @@ class PayloadDecoder {
         if (callIndex == 12) {
           return _decodeRealNameIdentity(bytes, authorization: false);
         }
+        if (callIndex == 13) {
+          return _decodeRegistrationChange(bytes, institution: false, approval: false);
+        }
         if (callIndex == PalletRegistry.registerVotingIdentityCall) {
           return _decodeRegisterVotingIdentity(bytes);
         }
@@ -1033,11 +1041,12 @@ class PayloadDecoder {
           );
         }
         if (callIndex == PalletRegistry.updateInstitutionInfoCall) {
+          if (!isPublic) {
+            return _decodeRegistrationChange(bytes, institution: true, approval: false);
+          }
           return _decodeUpdateInstitutionInfo(
             bytes,
-            action: isPublic
-                ? 'update_public_institution_info'
-                : 'update_private_institution_info',
+            action: 'update_public_institution_info',
             entityLabel: entityLabel,
           );
         }
@@ -2897,6 +2906,98 @@ class PayloadDecoder {
     fields['authorization_expires_at'] = _readU64Le(bytes, start).toString();
     fields['governance_detail'] = '系统管理员：${people.join('、')}';
     return DecodedPayload(action: 'self_registration', summary: fields['full_name']!, fields: fields);
+  }
+
+  /// 资料确认和链交易共用字段解码，审核内容直接取自待签字节。
+  static DecodedPayload? _decodeRegistrationChange(Uint8List bytes,
+      {required bool institution, required bool approval}) {
+    var offset = 2;
+    final fields = <String, String>{};
+    if (approval) {
+      final domain = ascii.encode(institution ? 'PRIVATE_REGISTRATION_V1' : 'CID_RESIDENCE_V1');
+      if (!_hasPrefix(bytes, domain) || domain.length + 32 > bytes.length) return null;
+      offset = domain.length + 32;
+      fields['genesis_hash'] = _bytesToLowerHex(bytes.sublist(domain.length, offset));
+    }
+    String? readCid() {
+      final read = _readCidNumber(bytes, offset);
+      if (read == null) return null;
+      offset = read.$2;
+      return read.$1;
+    }
+
+    String? cid = institution ? readCid() : null;
+    final source = readCid();
+    if (source == null) return null;
+    fields['actor_cid_number'] = source;
+    if (!approval) {
+      final role = _readRoleCode(bytes, offset);
+      if (role == null) return null;
+      fields['actor_role_code'] = role.$1;
+      offset = role.$2;
+    }
+    if (!institution) {
+      cid = readCid();
+      if (offset + 32 > bytes.length) return null;
+      fields['account_id'] = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+      offset += 32;
+    }
+    final target = readCid();
+    if (cid == null || target == null || offset + 5 >= bytes.length) return null;
+    fields['cid_number'] = cid;
+    fields['target_registry_cid'] = target;
+    final area = String.fromCharCodes(bytes.sublist(offset, offset + 5));
+    if (!RegExp(r'^[A-Z]{2}[0-9]{3}$').hasMatch(area)) return null;
+    offset += 5;
+    if (institution) {
+      fields['registration_area'] = area;
+      final names = bytes[offset++];
+      if (names > 1) return null;
+      if (names == 1) {
+        for (final key in const ['full_name', 'short_name', 'full_name_zh',
+          'short_name_zh', 'full_name_en', 'short_name_en']) {
+          final name = _readInstitutionName(bytes, offset);
+          if (name == null || name.$1.isEmpty) return null;
+          fields[key] = name.$1;
+          offset = name.$2;
+        }
+      }
+      if (offset >= bytes.length) return null;
+      final trade = _readRegistrationTradeName(bytes, offset, fields, expected: bytes[offset] == 1);
+      if (trade == null || trade + 64 > bytes.length) return null;
+      fields['account_id'] = _bytesToLowerHex(bytes.sublist(trade, trade + 32));
+      final signerRole = _readRoleCode(bytes, trade + 64);
+      if (signerRole == null || !['LR', 'SYSTEM_ADINISTRATOR'].contains(signerRole.$1)) return null;
+      fields['signer_role'] = signerRole.$1;
+      offset = signerRole.$2;
+    } else {
+      final present = bytes[offset++];
+      if (present > 1 || offset + 3 * present > bytes.length) return null;
+      final town = present == 1 ? String.fromCharCodes(bytes.sublist(offset, offset + 3)) : '';
+      if (present == 1 && !RegExp(r'^[0-9]{3}$').hasMatch(town)) return null;
+      fields['residence'] = town.isEmpty ? area : '$area / $town';
+      offset += 3 * present;
+    }
+    if (offset + 40 > bytes.length) return null;
+    fields['expected_state_hash'] = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+    final expires = _readU64Le(bytes, offset + 32);
+    fields['authorization_expires_at'] = expires.toString();
+    offset += 40;
+    if (approval) {
+      if (offset != bytes.length) return null;
+    } else {
+      final (len, size) = _decodeCompactU32(bytes, offset);
+      if (size == 0 || ![64, 5261].contains(len) ||
+          !_hasValidSigningTail(bytes, offset + size + len)) return null;
+    }
+    return DecodedPayload(
+      action: institution
+          ? (approval ? 'registration_approval' : 'update_private_institution_info')
+          : (approval ? 'residence_approval' : 'change_residence'),
+      summary: institution ? '修改机构资料 $cid' : '变更居住地 $cid',
+      fields: fields,
+      reviewFields: {...fields, 'authorization_expires_at': _formatUnixSeconds(expires)},
+    );
   }
 
   static DecodedPayload? _decodeUpdateInstitutionInfo(
@@ -7147,6 +7248,21 @@ class QrReviewService {
         );
       }
     }
+    if (const {'residence_approval', 'registration_approval', 'change_residence',
+        'update_private_institution_info'}.contains(decoded.action)) {
+      final approval = !QrActions.isChainAction(body.action);
+      final expiry = int.tryParse(decoded.fields['authorization_expires_at'] ?? '');
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      if (network == null || expiry == null || expiry <= now ||
+          expiry > now + maxQrRequestLifetimeSeconds ||
+          (approval && (decoded.fields['account_id'] != body.signerAccountId ||
+              network.genesisHash != domainGenesis || expiry != request.expiresAt ||
+              (context.network != null && context.network!.genesisHash != domainGenesis)))) {
+        return OfflineSignVerification(decoded: decoded, status: SignDecisionStatus.reject,
+          actionLabel: qrActionLabel,
+          rejectReason: context.formatText('签名账户、所属链或期限不符'));
+      }
+    }
     final identityAuthorization = {
       QrActions.citizenIdentity,
       QrActions.citizenRealName,
@@ -7406,6 +7522,12 @@ Uint8List qrSigningBytes(
   }
   if (action == QrActions.citizenIdentity || action == QrActions.citizenRealName) {
     return message(0x10, payload);
+  }
+  if (action == GeneratedQrActionRegistry.actionCodeForKey('residence_approval')) {
+    return message(0x10, payload);
+  }
+  if (action == GeneratedQrActionRegistry.actionCodeForKey('registration_approval')) {
+    return _qrDigest(payload);
   }
   if (action == QrActions.cidRebind) {
     return message(0x11, payload);

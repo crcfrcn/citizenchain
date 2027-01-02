@@ -3,6 +3,159 @@
 use super::*;
 
 #[test]
+fn private_registration_change_keeps_cid_and_commits_name_area_and_registrar_together() {
+    use entitybase::{InstitutionAssignment, InstitutionAssignmentSource, InstitutionAssignmentStatus,
+        institution_name::{TradeArea, TradeName, trade_full_name_at},
+        roles::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR}};
+    use frame_support::{traits::Hooks, weights::Weight};
+    use privateentity::{InstitutionRegistrarByCid, Institutions, RegistrationChange};
+
+    new_test_ext().execute_with(|| {
+        let (_, registrar, source, role) = setup_frg_citizen_identity_admin();
+        let cid = test_cid_number(&real_cid_number("private-registration-change", "SFLP", "1"));
+        let initial_area = genesis::cid::number::parse_cid_number_parts_bytes(&cid).unwrap().r5;
+        let initial_area: [u8; 5] = initial_area.as_bytes().try_into().unwrap();
+        let area = if initial_area == *b"GD001" { *b"GZ018" } else { *b"GD001" };
+        let destination = test_cid_number(genesis::cid::official::city_registry_cid(&area).unwrap().as_bytes());
+        let name = |value: &[u8]| privateentity::AccountNameOf::<Runtime>::try_from(value.to_vec()).unwrap();
+        PrivateEntity::store_default_legal_representative_role(&cid).unwrap();
+        let mut signers = Vec::new();
+        for (index, code) in [ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR].into_iter().enumerate() {
+            let pair = sr25519::Pair::from_string(&format!("//registration-change-{index}"), None).unwrap();
+            let main = AccountId::new(pair.public().0);
+            let person = fixture_person(&main, "CTZN");
+            let [first, second] = cid_backup_pairs(&main);
+            let backups = [AccountId::new(first.public().0), AccountId::new(second.public().0)];
+            identity::BackupAccountsByCid::<Runtime>::insert(&person, &backups);
+            for wallet in &backups {
+                identity::CidByAccountId::<Runtime>::insert(wallet, &person);
+            }
+            let role = privateentity::RoleCodeOf::try_from(code.to_vec()).unwrap();
+            let rows: privateentity::roles::RoleAssignmentsOf<Runtime> = vec![InstitutionAssignment {
+                cid_number: cid.clone(), person_cid: person.clone(), role_code: role.clone(), term_start: 0, term_end: 0,
+                assignment_source: InstitutionAssignmentSource::Genesis,
+                assignment_source_ref: Default::default(), assignment_status: InstitutionAssignmentStatus::Active,
+            }].try_into().unwrap();
+            PrivateEntity::put_role_assignments(&cid, &role, rows);
+            signers.push((person, role, [pair, first, second]));
+        }
+        let trade = TradeName::unregistered(TradeArea::City, "样本登记变更".as_bytes()).unwrap();
+        let full = trade_full_name_at(&initial_area, b"SFLP", &trade).unwrap();
+        Institutions::<Runtime>::insert(&cid, privateentity::InstitutionInfoOf::<Runtime> {
+            full_name: name(full.as_bytes()), short_name: name(b"Fixture"),
+            full_name_zh: name(full.as_bytes()), short_name_zh: name(b"Fixture"),
+            full_name_en: name(full.as_bytes()), short_name_en: name(b"Fixture"),
+            town_code: Default::default(),
+            legal_representative: Some(entitybase::LegalRepresentative {
+                family_name: Default::default(), given_name: Default::default(), person_cid: signers[0].0.clone(),
+            }),
+            institution_code: *b"SFLP", created_at: 1,
+        });
+        privateentity::InstitutionTradeNames::<Runtime>::insert(&cid, &trade);
+        privateentity::InstitutionNameIndex::<Runtime>::put(entitybase::institution_name::IndexProgress {
+            cursor: None, ready: true,
+        });
+        InstitutionRegistrarByCid::<Runtime>::insert(&cid, &source);
+        // 模拟升级时已有主体，链上回填从 CID 写出初始的现行注册地。
+        privateentity::InstitutionAreaBackfill::<Runtime>::put((false, None::<privateentity::CidNumberOf<Runtime>>));
+        let read_registration = || {
+            use codec::{DecodeAll, Encode};
+            let bytes = crate::apis::api::dispatch("InstitutionApi_private_registration", &cid.encode()).unwrap();
+            Option::<(privateentity::InstitutionAreaStatus, Vec<u8>, Option<[u8; 32]>)>::
+                decode_all(&mut bytes.as_slice()).unwrap()
+        };
+        assert_eq!(PrivateEntity::registration_area(&cid), None);
+        assert_eq!(read_registration(), Some((privateentity::InstitutionAreaStatus::Pending, source.to_vec(), None)));
+        <PrivateEntity as Hooks<BlockNumber>>::on_idle(1, Weight::MAX);
+        assert_eq!(PrivateEntity::registration_area(&cid), Some(initial_area));
+        privateentity::InstitutionAreas::<Runtime>::mutate(&cid, |area| area.as_mut().unwrap().area = None);
+        let review = PrivateEntity::registration_change_state(&cid).unwrap();
+        assert_eq!(read_registration(), Some((privateentity::InstitutionAreaStatus::Unverified, source.to_vec(), Some(review))));
+        let account = PrivateEntity::derive_institution_account(&cid, genesis::accounts::RESERVED_NAME_MAIN).unwrap();
+
+        for (_, subject_role, wallets) in &signers {
+            for pair in wallets {
+                let signer = AccountId::new(pair.public().0);
+                let change = RegistrationChange {
+                    registrar: source.clone(), area: initial_area, names: None, trade: None,
+                    signer_binding: Identity::wallet_binding_state(&signer).unwrap(),
+                    signer, role: subject_role.clone(),
+                    expected: PrivateEntity::registration_change_state(&cid).unwrap(),
+                    expires_at: cid_authorization_expires_at(),
+                };
+                let signature = pair.sign(&change.authorization(&System::block_hash(0), &cid, &source));
+                assert_ok!(PrivateEntity::update_institution(
+                    RuntimeOrigin::signed(registrar.clone()), cid.clone(), source.clone(), role.clone(),
+                    change, signature.0.to_vec().try_into().unwrap(),
+                ));
+            }
+        }
+        assert_eq!(read_registration().unwrap().0, privateentity::InstitutionAreaStatus::Ready(initial_area));
+
+        let (holder_cid, subject_role, wallets) = &signers[1];
+        let holder = &wallets[2];
+        let signer = AccountId::new(holder.public().0);
+        let new_trade = TradeName::unregistered(TradeArea::City, "样本迁址改名".as_bytes()).unwrap();
+        let full = trade_full_name_at(&area, b"SFLP", &new_trade).unwrap();
+        let mut change = RegistrationChange {
+            registrar: destination.clone(), area, names: Some(core::array::from_fn(|index| {
+                if index % 2 == 0 { name(full.as_bytes()) } else { name(b"New") }
+            })), trade: Some(new_trade.clone()), signer: signer.clone(), role: subject_role.clone(),
+            signer_binding: Identity::wallet_binding_state(&signer).unwrap(),
+            expected: PrivateEntity::registration_change_state(&cid).unwrap(),
+            expires_at: cid_authorization_expires_at(),
+        };
+        let send = |change: RegistrationChange<_, _, _>| {
+            let signature = holder.sign(&change.authorization(&System::block_hash(0), &cid, &source));
+            PrivateEntity::update_institution(RuntimeOrigin::signed(registrar.clone()), cid.clone(), source.clone(),
+                role.clone(), change, signature.0.to_vec().try_into().unwrap())
+        };
+        let stale = change.clone();
+        let old_signature = holder.sign(&stale.authorization(&System::block_hash(0), &cid, &source));
+        let replacement = sr25519::Pair::from_string("//private-registration-backup-replacement", None).unwrap();
+        super::citizens::rebind_fixture_wallet(holder_cid, identity::CidSlot::Second, holder, &replacement);
+        super::citizens::rebind_fixture_wallet(holder_cid, identity::CidSlot::Second, &replacement, holder);
+        assert_eq!(Identity::person_cid(&signer).as_ref(), Some(holder_cid));
+        assert_noop!(PrivateEntity::update_institution(
+            RuntimeOrigin::signed(registrar.clone()), cid.clone(), source.clone(), role.clone(),
+            stale, old_signature.0.to_vec().try_into().unwrap(),
+        ), privateentity::Error::<Runtime>::InvalidRegistrationApproval);
+        change.signer_binding = Identity::wallet_binding_state(&signer).unwrap();
+        let valid = change.clone();
+        let mut wrong_role = valid.clone();
+        wrong_role.role = entitybase::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR.to_vec().try_into().unwrap();
+        change.names.as_mut().unwrap()[1] = name(b" invalid ");
+        let state = PrivateEntity::registration_change_state(&cid);
+        assert_noop!(send(wrong_role), privateentity::Error::<Runtime>::InvalidRegistrationApproval);
+        assert_noop!(send(change), privateentity::Error::<Runtime>::EmptyAccountName);
+        assert_eq!(PrivateEntity::registration_change_state(&cid), state);
+        assert_eq!(privateentity::InstitutionTradeNames::<Runtime>::get(&cid), Some(trade));
+        assert_ok!(send(valid.clone()));
+        assert_eq!(InstitutionRegistrarByCid::<Runtime>::get(&cid), Some(destination.clone()));
+        assert_eq!(PrivateEntity::registration_area(&cid), Some(area));
+        assert_eq!(Institutions::<Runtime>::get(&cid).unwrap().full_name.as_slice(), full.as_bytes());
+        assert_eq!(privateentity::InstitutionTradeNames::<Runtime>::get(&cid), Some(new_trade));
+        assert_eq!(PrivateEntity::derive_institution_account(&cid, genesis::accounts::RESERVED_NAME_MAIN).unwrap().0, account.0);
+        assert_noop!(send(valid), privateentity::Error::<Runtime>::RegistryAuthorityDenied);
+
+        let officer = AccountId::new([0x65; 32]);
+        let commissioner = entitybase::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
+        let commissioner_role = publicentity::RoleCodeOf::try_from(commissioner.to_vec()).unwrap();
+        fixture_public_role_people(&destination, commissioner, core::slice::from_ref(&officer));
+        publicentity::InstitutionRoles::<Runtime>::insert(&destination, &commissioner_role, entitybase::InstitutionRole {
+            cid_number: destination.clone(), role_code: commissioner_role.clone(),
+            role_name: name(entitybase::roles::CITY_REGISTRY_COMMISSIONER.role_name.as_bytes()),
+            term_required: false, role_status: entitybase::InstitutionRoleStatus::Active, seats: 8,
+        });
+        let appointment = entitybase::institution_governance::InstitutionAppointment::Administrator {
+            previous: None, person: Some(signers[0].0.to_vec()),
+        };
+        assert!(PrivateEntity::appointment_signers(&officer, &cid, &destination, &commissioner_role, &appointment).is_some());
+        assert!(PrivateEntity::appointment_signers(&registrar, &cid, &source, &role, &appointment).is_none());
+    });
+}
+
+#[test]
 fn city_registry_main_account_can_receive_before_qualifying_and_spend_afterwards() {
     use entitybase::InstitutionMultisigQuery;
     use genesis::accounts::{RESERVED_NAME_MAIN, RESERVED_NAME_PAY};

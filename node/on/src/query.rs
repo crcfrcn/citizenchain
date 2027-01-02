@@ -1345,6 +1345,8 @@ pub mod chain_runtime {
         pub is_private: bool,
         pub names: [String; 6],
         pub registrar: Option<String>,
+        /// 私权机构现行注册地，与永久 CID 的签发地分别读取。
+        pub registration_area: Option<[u8; 5]>,
     }
 
     /// Exact CID lookup uses the live finalized record independently of the name index.
@@ -1378,7 +1380,7 @@ pub mod chain_runtime {
                      info.short_name_zh, info.full_name_en, info.short_name_en]
             .map(|name| String::from_utf8_lossy(&name).into_owned());
         InstitutionDirectoryEntry {
-            cid, names, is_private, registrar,
+            cid, names, is_private, registrar, registration_area: None,
             code: String::from_utf8_lossy(&info.institution_code).trim_end_matches(char::from(0)).to_owned(),
         }
     }

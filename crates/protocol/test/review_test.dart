@@ -691,6 +691,34 @@ void reviewInstitutionRegistration() {
     expect(call?.fields['governance_detail'], reviewed?.fields['governance_detail']);
   });
 
+  test('居民迁居回签只允许选中的钱包、正确的链和同一截止时间', () {
+    final document = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync());
+    final row = document['change_residence'];
+    final raw = row['expected_payload_hex'] as String;
+    final bytes = Uint8List.fromList([for (var i = 2; i < raw.length; i += 2)
+      int.parse(raw.substring(i, i + 2), radix: 16)]);
+    final genesis = _OffbankNetwork(byte: 0x11);
+    final expiry = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 240;
+    ByteData.sublistView(bytes).setUint64(bytes.length - 8, expiry, Endian.little);
+    final service = QrReviewService(context: ReviewContext(
+      networkByGenesis: (hash) => hash == genesis.genesisHash ? genesis : null,
+      encodeAddress: _unusedAddress,
+    ));
+    SignReviewRequest request(List<int> payload, {int wallet = 0x31, int? end}) => SignReviewRequest(
+      action: 40, signerAccountId: hex(List.filled(32, wallet)),
+      payloadBytes: Uint8List.fromList(payload), expiresAt: end ?? expiry, requestId: 'registry-details-fixture',
+    );
+    final good = service.verifyPayload(request(bytes));
+    expect(good.canSign, isTrue);
+    expect(good.decoded?.fields['residence'], 'GD001 / 001');
+    expect(good.decoded?.fields['cid_number'], 'CN220-CTZN2-198805200-2026');
+    expect(service.verifyPayload(request(bytes, wallet: 0x32)).canSign, isFalse);
+    expect(service.verifyPayload(request(bytes, end: expiry + 1)).canSign, isFalse);
+    expect(service.verifyPayload(request([...bytes, 0])).canSign, isFalse);
+    final wrongChain = Uint8List.fromList(bytes)..[16] = 0xff;
+    expect(service.verifyPayload(request(wrongChain)).canSign, isFalse);
+  });
+
   test('direct registry registration reviews the Rust call fixtures', () {
     final file = File('../../runtime/genesis/gold/call.json');
     final fixture = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
@@ -773,11 +801,23 @@ void reviewInstitutionRegistration() {
         '$call$suffix', expectedAction: action, context: context,
       );
       expect(decoded?.action, action);
-      expect(decoded?.fields['actor_role_code'],
-          action == 'update_public_institution_info' ? 'LR' : 'SYSTEM_ADINISTRATOR');
-      for (final field in (row['fields'] as Map<String, dynamic>).entries) {
-        expect(decoded?.fields[field.key], field.value, reason: field.key);
+      if (action == 'update_public_institution_info') {
+        for (final field in (row['fields'] as Map<String, dynamic>).entries) {
+          expect(decoded?.fields[field.key], field.value, reason: field.key);
+        }
+      } else {
+        final change = row['fields']['change'] as Map;
+        expect(decoded?.fields['actor_role_code'], row['fields']['role']);
+        expect(decoded?.fields['account_id'], change['signer']);
+        expect(decoded?.fields['signer_role'], change['role']);
+        expect(decoded?.fields['registration_area'], change['area']);
+        expect(decoded?.fields['target_registry_cid'], change['registrar']);
+        expect(decoded?.fields['full_name'], change['names'][0]);
+        expect(decoded?.fields['short_name_en'], change['names'][5]);
       }
+      expect(PayloadDecoder.decode(
+        '${call}ff$suffix', expectedAction: action, context: context,
+      ), isNull);
     }
 
   });

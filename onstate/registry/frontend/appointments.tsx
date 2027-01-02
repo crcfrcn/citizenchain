@@ -111,7 +111,7 @@ function RegistryAppointmentList({ auth, cidNumber, shortName }: { auth: AdminAu
   const open = (id: string) => { setLoading(true); setError(''); select(id); };
   return <DirectOperationDialogs.Provider value>
     {selected ? <DirectoryCard title="任职详情">
-      <Button icon={<img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />} onClick={() => { select(undefined); setRecord(undefined); setError(''); }}>返回列表</Button>
+      <Button icon={<img src={leftArrow} width={12} height={12} alt="" aria-hidden="true" />} onClick={() => { select(undefined); setRecord(undefined); setError(''); }}>返回列表</Button>
       {failure || (current && change && <>
         <Descriptions bordered size="small" column={1} style={{ marginTop: 16 }} items={[
           { key: 'cid', label: '机构 CID', children: <IdentityCidText value={cidNumber} /> },

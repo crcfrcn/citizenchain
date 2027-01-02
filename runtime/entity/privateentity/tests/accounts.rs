@@ -117,32 +117,19 @@ fn update_and_add_account_keep_cid_as_the_target_key() {
             &cid_number,
             pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap(),
         );
-        assert_noop!(PrivateEntity::update_institution(
-            RuntimeOrigin::signed(registrar()),
-            cid_number.clone(),
+        let new_names = [
             account_name("更新后的机构全称".as_bytes()),
             account_name("更新简称".as_bytes()),
             account_name("更新后的机构全称".as_bytes()),
             account_name("更新简称".as_bytes()),
-            account_name("Updated Institution".as_bytes()),
-            account_name("Updated Inst.".as_bytes()),
-            b"GD001-FRG00-000000001-2026".to_vec(),
-            b"REGISTRY-ROLE".to_vec(),
-        ), sp_runtime::DispatchError::Other("TradeNameFullNameMismatch"));
-        // Legacy institutions retain the existing maintenance flow.
+            account_name(b"Updated Institution"),
+            account_name(b"Updated Inst."),
+        ];
+        assert_noop!(submit_registration_names(&cid_number, new_names.clone()),
+            sp_runtime::DispatchError::Other("TradeNameFullNameMismatch"));
+        // 既有无商号机构仍通过同一签署入口维护名称。
         pallet::InstitutionTradeNames::<Test>::remove(&cid_number);
-        assert_ok!(PrivateEntity::update_institution(
-            RuntimeOrigin::signed(registrar()),
-            cid_number.clone(),
-            account_name("更新后的机构全称".as_bytes()),
-            account_name("更新简称".as_bytes()),
-            account_name("更新后的机构全称".as_bytes()),
-            account_name("更新简称".as_bytes()),
-            account_name("Updated Institution".as_bytes()),
-            account_name("Updated Inst.".as_bytes()),
-            b"GD001-FRG00-000000001-2026".to_vec(),
-            b"REGISTRY-ROLE".to_vec(),
-        ));
+        assert_ok!(submit_registration_names(&cid_number, new_names));
         let updated = Institutions::<Test>::get(&cid_number).expect("institution remains");
         let before_names = Institutions::<Test>::get(&cid_number).unwrap();
         for field in 0..6 {
@@ -157,18 +144,7 @@ fn update_and_add_account_keep_cid_as_the_target_key() {
                     .collect();
                 names[field] = invalid.try_into().unwrap();
                 assert_noop!(
-                    PrivateEntity::update_institution(
-                        RuntimeOrigin::signed(registrar()),
-                        cid_number.clone(),
-                        names[0].clone(),
-                        names[1].clone(),
-                        names[2].clone(),
-                        names[3].clone(),
-                        names[4].clone(),
-                        names[5].clone(),
-                        b"GD001-FRG00-000000001-2026".to_vec(),
-                        b"REGISTRY-ROLE".to_vec()
-                    ),
+                    submit_registration_names(&cid_number, names.try_into().unwrap()),
                     Error::<Test>::EmptyAccountName
                 );
                 assert_eq!(

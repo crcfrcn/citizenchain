@@ -1250,14 +1250,14 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                     actor_role_code,
                     ..
                 },
-            )
-            | RuntimeCall::PrivateEntity(
+            ) => institution_onchain_route(who, actor_cid_number, actor_role_code),
+            RuntimeCall::PrivateEntity(
                 privateentity::pallet::Call::update_institution {
-                    actor_cid_number,
-                    actor_role_code,
+                    source,
+                    role,
                     ..
                 },
-            ) => institution_onchain_route(who, actor_cid_number, actor_role_code),
+            ) => institution_onchain_route(who, source, role),
             RuntimeCall::PublicEntity(
                 publicentity::pallet::Call::appoint_institution { .. }
                 | publicentity::pallet::Call::presidential_institution { .. },
@@ -1370,6 +1370,13 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 }
             }
 
+            RuntimeCall::Identity(identity::Call::change_residence { source, role, .. }) => {
+                if is_authorized_institution_actor(who, source, role) {
+                    signer_onchain_route(who, 0)
+                } else {
+                    FeeRoute::Reject
+                }
+            }
             RuntimeCall::Identity(
                 identity::pallet::Call::register_voting_identity {
                     actor_cid_number,

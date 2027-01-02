@@ -947,6 +947,71 @@ async fn send_real_name(db: &Db, client: &reqwest::Client, key: &str) -> Result<
     })
 }
 
+/// 目录快照跟随最终块，按完整链身份和块哈希判断能否继续增量读取。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct DirectoryHead {
+    pub(crate) genesis: [u8; 32],
+    pub(crate) hash: [u8; 32],
+    pub(crate) height: u32,
+}
+
+impl DirectoryHead {
+    pub(crate) fn at(view: &nodeon::chain_runtime::FinalizedChainView) -> Self {
+        Self { genesis: view.genesis(), hash: view.hash(), height: view.block_height() }
+    }
+
+    pub(crate) fn check_after(self, previous: Self) -> Result<(), String> {
+        if self.genesis == previous.genesis &&
+            (self.height < previous.height || (self.height == previous.height && self.hash != previous.hash))
+        {
+            return Err("登记目录最终块版本冲突".into());
+        }
+        Ok(())
+    }
+}
+
+/// 复用投影事件。快照未建或相隔过远时，调用方按目标块重读链上目录。
+pub(crate) async fn directory_changes(
+    previous: DirectoryHead, target: DirectoryHead,
+) -> Result<Option<(std::collections::BTreeSet<String>, std::collections::BTreeSet<String>)>, String> {
+    use onstate::client::indexer::event_parser::collect_entity_projection_cids;
+    if previous.genesis != target.genesis || target.height.saturating_sub(previous.height) > 64 {
+        return Ok(None);
+    }
+    let ws = nodeon::chain_url::chain_ws_url()?;
+    let rpc_client = nodeon::chain_url::rpc_client(&ws).await?;
+    let rpc = subxt::backend::legacy::LegacyRpcMethods::<subxt::PolkadotConfig>::new(rpc_client.clone());
+    let client = subxt::OnlineClient::<subxt::PolkadotConfig>::from_rpc_client(rpc_client)
+        .await.map_err(|error| error.to_string())?;
+    if client.genesis_hash().0 != target.genesis {
+        return Err("登记目录所属链已变化".into());
+    }
+    let mut parent = previous.hash;
+    let mut people = std::collections::BTreeSet::new();
+    let mut institutions = std::collections::BTreeSet::new();
+    for height in previous.height.saturating_add(1)..=target.height {
+        let Some(hash) = rpc.chain_get_block_hash(Some(height.into())).await.map_err(|error| error.to_string())? else {
+            return Ok(None);
+        };
+        let block = client.blocks().at(hash).await.map_err(|error| error.to_string())?;
+        if block.header().parent_hash.0 != parent {
+            return Err("登记目录最终块不连续".into());
+        }
+        let events = block.events().await.map_err(|error| error.to_string())?;
+        let changes = collect_entity_projection_cids(&events)?;
+        people.extend(changes.citizens);
+        institutions.extend(changes.institutions);
+        institutions.extend(changes.deregistered.into_iter().filter_map(|(kind, cid)| {
+            (kind == EntityKind::Public || kind == EntityKind::Private).then_some(cid)
+        }));
+        parent = hash.0;
+    }
+    if parent != target.hash {
+        return Err("登记目录最终块锚点不符".into());
+    }
+    Ok(Some((people, institutions)))
+}
+
 pub(crate) async fn entity_projection_worker(db_pool: Db) {
     loop {
         if let Err(error) = project_entities_once(&db_pool).await {

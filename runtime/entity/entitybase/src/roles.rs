@@ -638,6 +638,17 @@ pub fn appointment_in_scope(
     target: &[u8],
     code: InstitutionCode,
 ) -> bool {
+    genesis::cid::number::cid_scope_codes(target)
+        .is_ok_and(|scope| appointment_in_scope_at(actor, role, target, code, scope))
+}
+
+pub fn appointment_in_scope_at(
+    actor: &[u8],
+    role: &[u8],
+    target: &[u8],
+    code: InstitutionCode,
+    scope: ([u8; 2], [u8; 3]),
+) -> bool {
     use genesis::cid::{
         code::{self, AdminLevel},
         number,
@@ -658,8 +669,7 @@ pub fn appointment_in_scope(
     !matches!(
         code::admin_level(&code),
         Some(AdminLevel::National | AdminLevel::Province)
-    ) && number::cid_scope_codes(target)
-        .is_ok_and(|scope| number::cid_scope_codes(actor) == Ok(scope))
+    ) && number::cid_scope_codes(actor) == Ok(scope)
 }
 
 /// 市镇公权行政机构随属地市注册局登记，市注册局自身属联邦。 / City and town public bodies register locally; municipal registries register federally.

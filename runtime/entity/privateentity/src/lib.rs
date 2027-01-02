@@ -20,6 +20,7 @@ pub mod self_registration;
 pub mod roles;
 pub mod weights;
 pub use governance::InternalVoteExecutor;
+pub use registration::{InstitutionArea, InstitutionAreaStatus, RegistrationChange, RegistrationSignature};
 
 #[cfg(test)]
 #[path = "../tests/mod.rs"]
@@ -64,6 +65,7 @@ impl<T: Config> Pallet<T> {
         if !Self::clear_registration(cid, limit)? {
             return Ok(false);
         }
+        Self::remove_registration_area(cid)?;
         Self::finish_registration(cid, &info)?;
         InstitutionTradeNames::<T>::remove(cid);
         SelfRegistrations::<T>::remove(cid);
@@ -207,6 +209,23 @@ pub mod pallet {
     #[pallet::storage]
     pub type InstitutionRegistrarByCid<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberOf<T>, CidNumberOf<T>, OptionQuery>;
+
+    /// 按永久机构 CID 保存现行注册地。空地点表示旧记录待核对。
+    #[pallet::storage]
+    pub type InstitutionAreas<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberOf<T>, InstitutionArea, OptionQuery>;
+
+    #[pallet::storage]
+    pub type InstitutionAreaBackfill<T: Config> =
+        StorageValue<_, (bool, Option<CidNumberOf<T>>), ValueQuery>;
+
+    /// 教育法人所属分支总数及按现行市辖区的分支数。
+    #[pallet::storage]
+    pub type EducationBranches<T: Config> = StorageMap<_, Blake2_128Concat, CidNumberOf<T>, u32, ValueQuery>;
+
+    #[pallet::storage]
+    pub type EducationBranchesAt<T: Config> =
+        StorageDoubleMap<_, Blake2_128Concat, CidNumberOf<T>, Blake2_128Concat, [u8; 5], u32, ValueQuery>;
 
     /// 仅注册局正式登记的分支写入，不能用自主登记的上级替代。
     #[pallet::storage]
@@ -361,6 +380,7 @@ pub mod pallet {
         fn build(&self) {
             // 新链的后续创世任职全部经过索引写入；旧链由升级有界回填。
             AssignmentIndexReady::<T>::put(true);
+            InstitutionAreaBackfill::<T>::put((true, None::<CidNumberOf<T>>));
         }
     }
 
@@ -447,6 +467,13 @@ pub mod pallet {
             submitter: T::AccountId,
         },
         InstitutionDeregistered { cid_number: CidNumberOf<T> },
+        InstitutionRegistrationChanged {
+            cid_number: CidNumberOf<T>,
+            previous_registrar: CidNumberOf<T>,
+            registrar: CidNumberOf<T>,
+            area: [u8; 5],
+            submitter: T::AccountId,
+        },
     }
 
     #[pallet::error]
@@ -626,6 +653,8 @@ pub mod pallet {
         TooFewRegistrationAdministrators,
         /// 系统管理员签名不匹配登记名册。 / An administrator signature does not match the registration roster.
         InvalidRegistrationApproval,
+        InvalidRegistrationArea,
+        RegistrationAreaPending,
     }
 
     /// 提案操作类型标记：存储在 ProposalData 的第一个字节。 / Proposal operation type tag: the first byte stored in ProposalData.
@@ -639,7 +668,8 @@ pub mod pallet {
         fn on_idle(_: BlockNumberFor<T>, remaining_weight: Weight) -> Weight {
             let names = <Self as entitybase::institution_name::NameIndex>::backfill_names(remaining_weight);
             let used = names.saturating_add(Self::backfill_assignment_index(remaining_weight.saturating_sub(names)));
-            used.saturating_add(Self::backfill_account_seats(remaining_weight.saturating_sub(used)))
+            let used = used.saturating_add(Self::backfill_account_seats(remaining_weight.saturating_sub(used)));
+            used.saturating_add(Self::backfill_registration_areas(remaining_weight.saturating_sub(used)))
         }
     }
 
@@ -662,7 +692,7 @@ pub mod pallet {
         /// 登记机构和初始配置。 / Register an institution and its initial configuration.
         #[pallet::call_index(0)]
         #[pallet::weight(<T as pallet::Config>::WeightInfo::register_institution()
-            .saturating_add(T::DbWeight::get().reads_writes(51, 17))
+            .saturating_add(T::DbWeight::get().reads_writes(59, 20))
             .saturating_add(Weight::from_parts(1_100_000_000, 160_000))
             .saturating_add(Weight::from_parts(1_000_000_000, 85_000).saturating_mul(registration.initial.work()))
             .saturating_add(T::DbWeight::get().reads_writes(registration.initial.work(), registration.initial.work().saturating_mul(2)))
@@ -681,7 +711,8 @@ pub mod pallet {
                 entitybase::institution::closing::ensure_open(parent, frame_system::Pallet::<T>::block_number())?;
             }
             let registrar = ensure_signed(origin)?;
-            Self::record_trade_name(&cid_number, &registration.names[0], registration.trade_name.as_ref(), true)?;
+            let area = Self::initial_registration_area(&cid_number).ok_or(Error::<T>::InvalidRegistrationArea)?;
+            Self::record_trade_name(&cid_number, &area, &registration.names[0], registration.trade_name.as_ref(), true)?;
             ensure!(
                 registration.names[0] == registration.names[2] && registration.names[0] == registration.names[4],
                 sp_runtime::DispatchError::Other("TradeNameFullNameMismatch"),
@@ -690,52 +721,28 @@ pub mod pallet {
             Self::register_new_institution(registrar, cid_number.clone(), registration, actor_cid_number, actor_role_code)?;
             if let Some(parent) = parent {
                 let owner = CidNumberOf::<T>::try_from(parent).map_err(|_| Error::<T>::InvalidCidNumber)?;
-                RegisteredParent::<T>::insert(cid_number, owner);
+                RegisteredParent::<T>::insert(&cid_number, owner);
             }
+            Self::initialize_registration_area(&cid_number, Some(area))?;
             Ok(())
         }
 
-        /// 维护已登记机构的普通资料。 / Update ordinary records of a registered institution.
+        /// 当前归属局提交已获本机构法代或系统管理员授权的资料变更。
         #[pallet::call_index(1)]
         #[pallet::weight(<T as pallet::Config>::WeightInfo::update_institution()
-            .saturating_add(T::DbWeight::get().reads_writes(27, 12))
-            .saturating_add(Weight::from_parts(50_000_000, 80_000)))]
+            .saturating_add(T::DbWeight::get().reads_writes(74, 25))
+            .saturating_add(Weight::from_parts(250_000_000, 160_000)))]
         #[frame_support::transactional]
         #[allow(clippy::too_many_arguments)]
         pub fn update_institution(
             origin: OriginFor<T>,
             cid_number: CidNumberOf<T>,
-            full_name: AccountNameOf<T>,
-            short_name: AccountNameOf<T>,
-            full_name_zh: AccountNameOf<T>,
-            short_name_zh: AccountNameOf<T>,
-            full_name_en: AccountNameOf<T>,
-            short_name_en: AccountNameOf<T>,
-            actor_cid_number: Vec<u8>,
-            actor_role_code: Vec<u8>,
+            source: CidNumberOf<T>,
+            role: RoleCodeOf,
+            change: RegistrationChange<CidNumberOf<T>, AccountNameOf<T>, T::AccountId>,
+            signature: RegistrationSignature,
         ) -> DispatchResult {
-            entitybase::institution::closing::ensure_open(&cid_number, frame_system::Pallet::<T>::block_number())?;
-            entitybase::institution::closing::ensure_open(&actor_cid_number, frame_system::Pallet::<T>::block_number())?;
-            let submitter = ensure_signed(origin)?;
-            if let Some(trade) = InstitutionTradeNames::<T>::get(&cid_number) {
-                let canonical = entitybase::institution_name::trade_full_name(&cid_number, &trade)
-                    .map_err(sp_runtime::DispatchError::Other)?;
-                ensure!([&full_name, &full_name_zh, &full_name_en].iter().all(|name| name.as_slice() == canonical.as_bytes()),
-                    sp_runtime::DispatchError::Other("TradeNameFullNameMismatch"));
-            }
-
-            crate::registration::do_update_institution_info::<T>(
-                submitter,
-                cid_number,
-                full_name,
-                short_name,
-                full_name_zh,
-                short_name_zh,
-                full_name_en,
-                short_name_en,
-                actor_cid_number,
-                actor_role_code,
-            )
+            Self::change_registration(ensure_signed(origin)?, cid_number, source, role, change, &signature)
         }
 
         /// 变更机构受保护任职。 / Change protected institution appointments.
@@ -831,7 +838,7 @@ pub mod pallet {
         /// 由法代的现绑钱包自主登记。 / Register an institution from the representative's current wallet.
         #[pallet::call_index(7)]
         #[pallet::weight(<T as Config>::WeightInfo::self_registration(registration.administrators.len() as u32)
-            .saturating_add(T::DbWeight::get().reads_writes(34, 10))
+            .saturating_add(T::DbWeight::get().reads_writes(40, 12))
             .saturating_add(Weight::from_parts(200_000_000, 80_000)))]
         #[frame_support::transactional]
         pub fn self_registration(

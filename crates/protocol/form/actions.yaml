@@ -572,6 +572,45 @@
     - new_port
     - governance_detail
 
+- action_key: residence_approval
+  action_code: 40
+  action_label_zh: 确认迁居资料
+  kind: offbank_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: residence_approval
+  hash_only_allowed: false
+  signing_category: citizen_identity
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - actor_cid_number
+    - target_registry_cid
+    - residence
+    - account_id
+    - authorization_expires_at
+
+- action_key: registration_approval
+  action_code: 41
+  action_label_zh: 确认私权机构资料
+  kind: offbank_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: registration_approval
+  hash_only_allowed: false
+  signing_category: offbank_auth
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - actor_cid_number
+    - target_registry_cid
+    - registration_area
+    - account_id
+    - signer_role
+    - authorization_expires_at
+
 - action_key: grandpa_key_approval
   action_code: 30
   action_label_zh: 签署 GRANDPA 密钥更换
@@ -1271,14 +1310,30 @@
   signing_category: chain_tx
   required_fields:
     - cid_number
-    - full_name
-    - short_name
-    - full_name_zh
-    - short_name_zh
-    - full_name_en
-    - short_name_en
     - actor_cid_number
     - actor_role_code
+    - target_registry_cid
+    - registration_area
+    - account_id
+    - signer_role
+
+- action_key: change_residence
+  action_code: 0x0a0d
+  action_label_zh: 变更居住地和所属注册局
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: change_residence
+  decoder: change_residence
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - actor_cid_number
+    - actor_role_code
+    - target_registry_cid
+    - residence
+    - account_id
 
 - action_key: add_private_institution_account
   action_code: 0x1f05

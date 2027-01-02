@@ -29,14 +29,14 @@ import { CID_MODAL_Z_INDEX } from '@citizenchain/onstate-platform/controls/modal
 import { dateFromDay, GovernanceStatus, InstitutionGovernancePolicyContext, useGovernanceState, type InstitutionGovernancePolicy } from '@citizenchain/onstate-platform/institutions/governance';
 import { onstateGovernancePolicy } from '@citizenchain/onstate-platform/institutions/onstatePolicy';
 import type { UploadFile } from 'antd/es/upload/interface';
-import { hasRegistryCommissionerRole, getCidMeta, listCidTowns, loadCachedCidCities, useScope, readRegistryCache, writeRegistryCache, type CidCityItem, type CidTownItem, type CidMetaResult } from './regions';
+import { hasRegistryCommissionerRole, getCidMeta, finalizedDirectoryBlock, listCidCities, listCidTowns, loadCachedCidCities, registrationOffices, saveRegistrationDetails, setFinalizedDirectoryBlock, useScope, readRegistryCache, writeRegistryCache, type CidCityItem, type CidProvinceItem, type CidTownItem, type CidMetaResult } from './regions';
 import { useAssignmentPage } from '@citizenchain/onstate-platform';
 import { RegistryAppointments } from './appointments';
 import type { PaginationProps } from 'antd';
 import leftArrow from '../../../assets/icons/left.svg?url';
 import rightArrow from '../../../assets/icons/right.svg?url';
 
-const backArrow = <img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />;
+const backArrow = <img src={leftArrow} width={12} height={12} alt="" aria-hidden="true" />;
 // 双向翻页和跳页复用原按钮，只换方向图标。
 const renderPage: PaginationProps['itemRender'] = (_page, type, button) => {
   if (!React.isValidElement(button)) return button;
@@ -1832,6 +1832,7 @@ type ChainInstitutionDetail = {
 type RegistryInstitutionDetail = InstitutionDetail | {
   publicInstitution: InstitutionListRow;
   chainDetail?: ChainInstitutionDetail;
+  chainRegistration?: { provinceCode: string; cityCode: string; structuredTradeName: boolean };
 };
 
 export async function getInstitution(
@@ -1932,6 +1933,7 @@ export async function listPrivateInstitutions(
   query?: Omit<ListInstitutionsQuery, 'category'>,
 ): Promise<PageResult<InstitutionListRow>> {
   const params = new URLSearchParams();
+  setFinalizedDirectoryBlock(auth, params);
   if (query?.privateType) params.set('privateType', query.privateType);
   if (query?.provinceName) params.set('provinceName', query.provinceName);
   if (query?.cityName) params.set('cityName', query.cityName);
@@ -2203,6 +2205,7 @@ const CREATOR_INSTITUTION_LABEL: Record<string, string> = {
 
 interface PrivateDetailLayoutProps {
   auth: AdminAuth;
+  chainDetail?: ChainInstitutionDetail;
   detail: InstitutionDetail;
   canWrite: boolean;
   loading: boolean;
@@ -2213,6 +2216,12 @@ interface PrivateDetailLayoutProps {
 
 interface InfoFormValues {
   parentCidNumber?: string;
+  provinceCode?: string;
+  cityCode?: string;
+  registrar?: 'FRG' | 'CREG';
+  signer?: string;
+  names?: string[];
+  tradeName?: string;
 }
 
 function informationValue(value?: string | null, cid = false) {
@@ -2304,6 +2313,7 @@ function InstitutionNamesEditor({ auth, institution, structuredTradeName, onRelo
 
 export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
   auth,
+  chainDetail,
   detail,
   canWrite,
   loading,
@@ -2317,9 +2327,35 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
   const [editing, setEditing] = useState(false);
   const [form] = Form.useForm<InfoFormValues>();
   const [savingInfo, setSavingInfo] = useState(false);
+  const { signChain, chainSignModal } = useChainSign('注册局链交易签名');
+  const [provinces, setProvinces] = useState<CidProvinceItem[]>([]);
+  const [cities, setCities] = useState<CidCityItem[]>([]);
+  const provinceCode = Form.useWatch('provinceCode', form);
+  const provinceName = provinces.find(item => item.provinceCode === provinceCode)?.provinceName;
+  const editableRegistration = canWrite && detail.canUpdateNames;
+  const currentRegistrar = auth.institutionCode === 'FRG' ? 'FRG' : 'CREG';
+
+  useEffect(() => {
+    if (!editing || !editableRegistration) return;
+    let active = true;
+    void getCidMeta(auth).then(meta => {
+      if (active) setProvinces(meta.allProvinces.length ? meta.allProvinces : meta.provinces);
+    }).catch(error => { if (active) notice.error(error, '行政区加载失败'); });
+    return () => { active = false; };
+  }, [auth, editing, editableRegistration]);
+
+  useEffect(() => {
+    setCities([]);
+    if (!editing || !provinceName) return;
+    const controller = new AbortController();
+    void listCidCities(auth, provinceName, controller.signal).then(setCities).catch(error => {
+      if (!controller.signal.aborted) notice.error(error, '注册市加载失败');
+    });
+    return () => controller.abort();
+  }, [auth, editing, provinceName]);
 
   // 与后端requires_parent一致：仅UNIN挂靠，个体经营和无限合伙不显示所属法人。
-  const requiresParent = inst.institutionCode === 'UNIN';
+  const requiresParent = !chainDetail && inst.institutionCode === 'UNIN';
   const needsCompletion = requiresParent && !inst.parentCidNumber;
 
   // ── 需挂靠非法人所属法人搜索 ── / ── Need to rely on the search of the legal person to which the unincorporated person belongs ──
@@ -2395,7 +2431,15 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
   }, [inst.cidNumber, inst.parentCidNumber]);
 
   const onClickEdit = () => {
-    form.setFieldsValue({ parentCidNumber: inst.parentCidNumber ?? undefined });
+    form.setFieldsValue({
+      parentCidNumber: inst.parentCidNumber ?? undefined,
+      provinceCode: inst.provinceCode || undefined,
+      cityCode: inst.cityCode || undefined,
+      registrar: currentRegistrar,
+      signer: inst.legalRepresentative?.account_id ?? undefined,
+      names: registrationNames.map(([key]) => inst[key] ?? ''),
+      tradeName: undefined,
+    });
     setEditing(true);
   };
   const onClickCancel = () => {
@@ -2404,16 +2448,39 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
   };
 
   const onSaveInfo = async (values: InfoFormValues) => {
-    if (!requiresParent || !canWrite) return;
+    if (!canWrite) return;
     const parentCidNumber = values.parentCidNumber?.trim();
-    if (!parentCidNumber) {
-      notice.error('请选择所属法人机构');
-      return;
-    }
+    const parentChanged = requiresParent && parentCidNumber !== (inst.parentCidNumber || undefined);
+    const names = values.names?.map(name => name.trim());
+    const registrationChanged = editableRegistration && (
+      values.provinceCode !== (inst.provinceCode || undefined) || values.cityCode !== (inst.cityCode || undefined)
+      || values.registrar !== currentRegistrar || !!values.tradeName?.trim()
+      || names?.some((name, index) => name !== (inst[registrationNames[index][0]] ?? ''))
+    );
     setSavingInfo(true);
     try {
-      // 沿用原会话和一次Passkey，只提交本页字段，不回传旧法代及照片。
-      await updateInstitution(auth, inst.cidNumber, { parentCidNumber });
+      if (registrationChanged) {
+        // 登记字段同笔上链；所属法人使用原独立档案操作。
+        if (parentChanged) throw new Error('请分别保存所属法人和链上登记资料');
+        if (!values.signer || !values.provinceCode || !values.cityCode) throw new Error('请选择注册地和签名钱包');
+        const endpoint = `/api/onstate/registry/institutions/${encodeURIComponent(inst.cidNumber)}/names/prepare`;
+        const registrarCidNumber = await saveRegistrationDetails(auth, endpoint, endpoint, {
+          signer: values.signer, area: values.provinceCode + values.cityCode,
+          federal: values.registrar === 'FRG', names, tradeName: values.tradeName?.trim() || undefined,
+        }, signChain);
+        // 原注册局在最终块后已无跨局详情权限，回到原列表触发重新查询。
+        if (registrarCidNumber !== auth.institutionCidNumber) {
+          notice.success('机构信息已保存');
+          setEditing(false);
+          onBack?.();
+          return;
+        }
+      } else if (requiresParent && parentCidNumber) {
+        await updateInstitution(auth, inst.cidNumber, { parentCidNumber });
+      } else {
+        setEditing(false);
+        return;
+      }
       notice.success('机构信息已保存');
       setEditing(false);
       onReload();
@@ -2426,14 +2493,14 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
 
   const [clearingParent, setClearingParent] = useState(false);
   const titleText = inst.fullName || '(未设置全称)';
-  const rightExtra = canWrite && requiresParent ? (
+  const rightExtra = (editableRegistration || (canWrite && requiresParent)) ? (
     !editing ? (
       <Button type="primary" onClick={onClickEdit}>
         编辑
       </Button>
     ) : (
       <Space>
-        <Button onClick={onClickCancel}>取消</Button>
+        <Button disabled={savingInfo} onClick={onClickCancel}>取消</Button>
         <Button
           type="primary"
           loading={savingInfo}
@@ -2449,8 +2516,7 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
   const governanceWritable = canWrite && registryGovernanceWritable(auth);
   const institutionInfoSection = (
     <DirectoryCard title="机构管理" actions={<Space>{rightExtra}
-      {canWrite && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} structuredTradeName={detail.structuredTradeName} onReload={onReload}/>}
-      {canWrite && !requiresParent && inst.parentCidNumber && <Button onClick={() => setClearingParent(true)}>清除所属法人</Button>}
+      {canWrite && !chainDetail && !requiresParent && inst.parentCidNumber && <Button onClick={() => setClearingParent(true)}>清除所属法人</Button>}
     </Space>}>
       <OperationModal directCancel open={clearingParent} title="清除所属法人" dismissible confirmLoading={savingInfo}
         onCancel={() => setClearingParent(false)} okButtonProps={{ danger: true }}
@@ -2468,8 +2534,33 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
       <InstitutionInfoTable detail={detail} parentName={selectedParent?.fullName} showParent={requiresParent} />
       {needsCompletion && canWrite && !editing && <Alert type="warning" showIcon message="请完善所属法人" style={{ marginTop: 12 }} />}
       {editing && <Form<InfoFormValues> form={form} layout="vertical" onFinish={onSaveInfo}
-        initialValues={{ parentCidNumber: inst.parentCidNumber ?? undefined }} style={{ marginTop: 16 }}>
-                    <Form.Item
+        disabled={savingInfo} initialValues={{ parentCidNumber: inst.parentCidNumber ?? undefined }} style={{ marginTop: 16 }}>
+        {editableRegistration && <>
+          <Row gutter={16}>
+            <Col span={8}><Form.Item label="注册省" name="provinceCode" rules={[{ required: true }]}>
+              <Select options={provinces.map(item => ({ value: item.provinceCode, label: item.provinceName }))}
+                onChange={() => form.setFieldValue('cityCode', undefined)} />
+            </Form.Item></Col>
+            <Col span={8}><Form.Item label="注册市" name="cityCode" rules={[{ required: true }]}>
+              <Select disabled={!provinceName} options={cities.map(item => ({ value: item.cityCode, label: item.cityName }))} />
+            </Form.Item></Col>
+            <Col span={8}><Form.Item label="所属注册局" name="registrar" rules={[{ required: true }]}>
+              <Select options={registrationOffices} />
+            </Form.Item></Col>
+          </Row>
+          <Row gutter={16}>
+            {registrationNames.map(([key, label], index) => (
+              <Col key={key} span={8}><Form.Item label={label} name={['names', index]} rules={[{ required: true }]}>
+                <Input aria-label={label} readOnly={detail.structuredTradeName && index % 2 === 0} />
+              </Form.Item></Col>
+            ))}
+          </Row>
+          {detail.structuredTradeName && <Form.Item label="新商号" name="tradeName"><Input /></Form.Item>}
+          <Form.Item label="签名钱包" name="signer" rules={[{ required: true }]}>
+            <Input placeholder="在任法定代表人或系统管理员的绑定钱包地址" />
+          </Form.Item>
+        </>}
+                    {requiresParent && <Form.Item
                       label="所属法人"
                       name="parentCidNumber"
                       rules={[{ required: true, message: '请选择所属法人机构' }]}
@@ -2507,11 +2598,17 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
                           }
                         />
                       </AutoComplete>
-                    </Form.Item>
+                    </Form.Item>}
       </Form>}
-      <InstitutionRepresentative key={inst.cidNumber} auth={auth} institution={inst} />
+      {chainSignModal}
+      {chainDetail
+        ? <RepresentativeSection auth={auth} current={chainDetail.representative} />
+        : <InstitutionRepresentative key={inst.cidNumber} auth={auth} institution={inst} />}
     </DirectoryCard>
   );
+
+  if (chainDetail) return <RegistryPublicInstitution auth={auth} institution={inst}
+    chainDetail={chainDetail} onBack={onBack} info={institutionInfoSection} />;
 
   return (
     <>
@@ -2682,15 +2779,16 @@ function AssignmentsTable({ roles }: { roles: ChainInstitutionRole[] }) {
   </>;
 }
 
-function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
+function RegistryPublicInstitution({ auth, institution, chainDetail, onBack, info }: {
   auth: AdminAuth; institution: InstitutionListRow; chainDetail?: ChainInstitutionDetail; onBack?: () => void;
+  info?: ReactNode;
 }) {
   return <InstitutionDetailNavLayout
     backAction={onBack ? { label: '返回列表', onClick: onBack } : undefined}
     title={institution.fullName ?? institution.shortName ?? institution.cidNumber}
     subtitle={<IdentityCidText value={institution.cidNumber} />}
     items={[
-      { key: 'info', label: '机构管理', content: <DirectoryCard title="机构管理">
+      { key: 'info', label: '机构管理', content: info ?? <DirectoryCard title="机构管理">
         <InstitutionInfoTable detail={{ institution }} />
         {institution.registrarName && <Typography.Text>注册局：{institution.registrarName}</Typography.Text>}
         <RepresentativeSection auth={auth} current={chainDetail?.representative} />
@@ -2715,6 +2813,23 @@ function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
   />;
 }
 
+function RegistryChainDetail({ auth, result, canWrite, onReload, onBack }: {
+  auth: AdminAuth;
+  result: Extract<RegistryInstitutionDetail, { publicInstitution: InstitutionListRow }>;
+  canWrite: boolean; onReload: () => void; onBack?: () => void;
+}) {
+  const { publicInstitution, chainDetail, chainRegistration } = result;
+  if (chainDetail && chainRegistration) {
+    const { provinceCode, cityCode, structuredTradeName } = chainRegistration;
+    const institution = { ...publicInstitution, category: 'PRIVATE_INSTITUTION' as const,
+      provinceCode, cityCode, createdAt: publicInstitution.createdAt ?? '' };
+    return <PrivateDetailLayout auth={auth} detail={{
+      institution, accounts: chainDetail.accounts, canUpdateNames: canWrite, structuredTradeName,
+    }} chainDetail={chainDetail} canWrite={canWrite} loading={false} onReload={onReload} onBack={onBack} />;
+  }
+  return <RegistryPublicInstitution auth={auth} institution={publicInstitution} chainDetail={chainDetail} onBack={onBack} />;
+}
+
 const SUBJECT_STATUS_LABEL: Record<string, string> = { ACTIVE: '正常', REVOKED: '已注销' };
 
 function registryGovernanceWritable(auth: AdminAuth): boolean {
@@ -2725,7 +2840,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
   const { result, loading, error, onReload: load } = useRegistryInstitutionDetail(auth, cidNumber, chainOnly, loadDetail);
   if (error) return <RegistryDetailError error={error} onBack={onBack} onReload={load} />;
   if (result && 'publicInstitution' in result) {
-    return <RegistryPublicInstitution auth={auth} institution={result.publicInstitution} chainDetail={result.chainDetail} onBack={onBack} />;
+    return <RegistryChainDetail auth={auth} result={result} canWrite={canWrite} onReload={load} onBack={onBack} />;
   }
   const detail = result;
   const inst = detail?.institution;
@@ -2838,6 +2953,7 @@ export function useRegistryInstitutionList(
   queryKey: string,
   request: (() => Promise<RegistryListPage>) | null,
   refreshKey?: number,
+  requireFinalized = false,
 ) {
   const [result, setResult] = useState<{ key: string; page?: RegistryListPage; error?: string }>();
 
@@ -2850,6 +2966,11 @@ export function useRegistryInstitutionList(
       try {
         const page = await request();
         if (disposed) return;
+        if (page.chain_unavailable && requireFinalized) {
+          setResult({ key: queryKey, error: '链上机构目录暂不可读取' });
+          timer = setTimeout(read, 2_000);
+          return;
+        }
         if (page.chain_unavailable) delay = 2_000;
         // 目录暂不可用时保留同一查询上一份完整结果；首次仍显示本局已有记录。
         setResult(previous => {
@@ -2874,7 +2995,7 @@ export function useRegistryInstitutionList(
     };
     void read();
     return () => { disposed = true; clearTimeout(timer); };
-  }, [queryKey, request, refreshKey]);
+  }, [queryKey, request, refreshKey, requireFinalized]);
 
   const current = request && result?.key === queryKey ? result : undefined;
   const page = current?.page;
@@ -3134,6 +3255,7 @@ export async function listEducationInstitutions(
   query?: Omit<ListInstitutionsQuery, 'category'>,
 ): Promise<PageResult<InstitutionListRow>> {
   const params = new URLSearchParams();
+  setFinalizedDirectoryBlock(auth, params);
   // EDUCATION_FORM 是列表过滤维度(后端 InstitutionListFilter),不是存储 category / EDUCATION_FORM is a list filtering dimension (back-end InstitutionListFilter), not a storage category
   params.set('category', 'EDUCATION_FORM');
   if (query?.provinceName) params.set('provinceName', query.provinceName);
@@ -3190,7 +3312,8 @@ export const EducationListTable: React.FC<EducationListTableProps> = ({
   searchQuery,
 }) => {
   const { frame, size } = useDirectorySize();
-  const directoryKey = JSON.stringify([auth.accessToken, auth.institutionCidNumber, provinceName, cityName, searchQuery, size]);
+  const minBlock = finalizedDirectoryBlock(auth);
+  const directoryKey = JSON.stringify([minBlock, auth.accessToken, auth.institutionCidNumber, provinceName, cityName, searchQuery, size]);
   const pager = useDirectoryCursor<string>(directoryKey);
   const { cursor, page } = pager;
   const request = useCallback(() => listEducationInstitutions(auth, {
@@ -3198,7 +3321,7 @@ export const EducationListTable: React.FC<EducationListTableProps> = ({
     q: searchQuery?.trim() ?? '', cursor, pageSize: size,
   }), [auth, provinceName, cityName, searchQuery, cursor, size]);
   const { rows, nextCursor, emptyText, error } = useRegistryInstitutionList(
-    JSON.stringify([directoryKey, cursor]), request, refreshKey,
+    JSON.stringify([directoryKey, cursor]), request, refreshKey, minBlock !== undefined,
   );
 
   const columns = useMemo<ColumnsType<InstitutionListRow>>(
@@ -3403,7 +3526,7 @@ export const PrivateDetailPage: React.FC<PrivateDetailPageProps> = ({ auth, cidN
   const { result, loading, error, onReload: load } = useRegistryInstitutionDetail(auth, cidNumber, chainOnly);
   if (error) return <RegistryDetailError error={error} onBack={onBack} onReload={load} />;
   if (result && 'publicInstitution' in result) {
-    return <RegistryPublicInstitution auth={auth} institution={result.publicInstitution} chainDetail={result.chainDetail} onBack={onBack} />;
+    return <RegistryChainDetail auth={auth} result={result} canWrite={canWrite} onReload={load} onBack={onBack} />;
   }
   const detail = result;
   const inst = detail?.institution;
@@ -3459,7 +3582,8 @@ export const PrivateListTable: React.FC<PrivateListTableProps> = ({
   searchQuery,
 }) => {
   const { frame, size } = useDirectorySize();
-  const directoryKey = JSON.stringify([auth.accessToken, auth.institutionCidNumber, provinceName, cityName, searchQuery, size, privateType]);
+  const minBlock = finalizedDirectoryBlock(auth);
+  const directoryKey = JSON.stringify([minBlock, auth.accessToken, auth.institutionCidNumber, provinceName, cityName, searchQuery, size, privateType]);
   const pager = useDirectoryCursor<string>(directoryKey);
   const { cursor, page } = pager;
   const request = useCallback(() => listInstitutions(auth, {
@@ -3468,7 +3592,7 @@ export const PrivateListTable: React.FC<PrivateListTableProps> = ({
     q: searchQuery?.trim() ?? '', cursor, pageSize: size,
   }), [auth, provinceName, cityName, searchQuery, cursor, size, privateType, listInstitutions]);
   const { rows, nextCursor, emptyText, error } = useRegistryInstitutionList(
-    JSON.stringify([directoryKey, cursor]), request, refreshKey,
+    JSON.stringify([directoryKey, cursor]), request, refreshKey, minBlock !== undefined,
   );
 
   const columns = useMemo<ColumnsType<InstitutionListRow>>(

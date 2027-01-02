@@ -1,6 +1,65 @@
 // Regression tests, expanded in their original module scopes.
 
 macro_rules! registry_citizens_tests {
+    (citizens_directory) => {
+        #[test]
+        fn latest_registrar_owns_the_person_even_with_same_residence() {
+            let mut record = finalized_directory::Person {
+                registrar: b"previous".to_vec(),
+                area: [b"GZ".to_vec(), b"018".to_vec(), Vec::new()],
+                registered_at: 12,
+            };
+            let provinces = Some(vec!["GZ"]);
+            assert!(belongs_to_registry(&record, b"previous", &provinces, Some("018"), None));
+            record.registrar = b"receiving".to_vec();
+            assert!(!belongs_to_registry(&record, b"previous", &provinces, Some("018"), None));
+            assert!(belongs_to_registry(&record, b"receiving", &provinces, Some("018"), None));
+            record.set_residence(identity::VotingIdentity {
+                passport_valid_from: 10, passport_valid_until: 20,
+                citizen_status: identity::CitizenStatus::Normal,
+                residence_province_code: b"GD".to_vec().try_into().unwrap(),
+                residence_city_code: b"001".to_vec().try_into().unwrap(),
+                residence_town_code: b"006".to_vec().try_into().unwrap(),
+                updated_at: 42,
+            });
+            assert!(!belongs_to_registry(&record, b"receiving", &provinces, Some("018"), None));
+            assert!(belongs_to_registry(&record, b"receiving", &Some(vec!["GD"]), Some("001"), Some("006")));
+        }
+        #[test]
+        fn directory_cursor_keeps_its_position_when_the_anchor_leaves() {
+            let mut cids = ["directory-a", "directory-b", "directory-c"]
+                .map(|seed| nodeon::testing::person_for("CTZN", seed));
+            cids.sort();
+            let [first, second, third] = cids;
+            let mut owned = vec![(0, third.clone()), (21, second.clone()), (21, first.clone())];
+            let (page, next) = directory_window(&mut owned, None, 1).unwrap();
+            assert_eq!(page, &[(21, first.clone())]);
+            let next = next.unwrap();
+            assert_eq!(next, format!("21:{first}"));
+
+            owned.retain(|(_, cid)| cid != &first);
+            let (page, next) = directory_window(&mut owned, Some(&next), 1).unwrap();
+            assert_eq!(page, &[(21, second.clone())]);
+            let next = next.unwrap();
+            let (page, next) = directory_window(&mut owned, Some(&next), 1).unwrap();
+            assert_eq!(page, &[(0, third.clone())]);
+            assert!(next.is_none());
+            let last = format!("0:{third}");
+            let (page, next) = directory_window(&mut owned, Some(&last), 1).unwrap();
+            assert!(page.is_empty());
+            assert!(next.is_none());
+            assert!(directory_window(&mut [], None, 1).unwrap().0.is_empty());
+
+            for invalid in [
+                "chain:".into(), "bad".into(), "18446744073709551615:bad".into(),
+                format!("021:{second}"), "21:invalid-cid".into(), format!("21:{second}:extra"),
+            ] {
+                assert_eq!(directory_window(&mut owned, Some(&invalid), 1).unwrap_err(), "invalid page cursor");
+            }
+        }
+
+    };
+
     (citizens_signing_deadline) => {
         #[test]
         fn citizen_archive_cleanup_is_idempotent_and_scoped() {
@@ -90,7 +149,7 @@ macro_rules! registry_citizens_tests {
         use nodeon::transactions::handler::test_support::chain_session_with_context;
         use nodeon::transactions::session::SessionLease;
         #[tokio::test]
-        #[ignore = "由控制台交付本机 onstate_test 数据库后执行隔离 PostgreSQL 集成回归"]
+        #[ignore = "由控制台交付本机 onpsql_test 数据库后执行隔离 PostgreSQL 集成回归"]
         async fn recovery_lease_and_projection_commit_survive_revocation_failure_and_retry() {
             use nodeon::authentication::{login::NodeInstitutionBinding, repo};
             use nodeon::chain_identity::{FinalizedCidStatus, FinalizedCitizenIdentity};
@@ -295,7 +354,7 @@ macro_rules! registry_citizens_tests {
         use crate::citizens::admin_entry::CitizenWrites;
 
         #[test]
-        #[ignore = "由控制台交付本机 onstate_test 数据库后执行隔离 PostgreSQL 集成回归"]
+        #[ignore = "由控制台交付本机 onpsql_test 数据库后执行隔离 PostgreSQL 集成回归"]
         fn concurrent_ids_are_unique_and_capacity_exhaustion_is_explicit() {
             let sandbox = nodeon::institutions::IsolatedTestDb::new();
             let handles = (0..8)
@@ -403,7 +462,7 @@ macro_rules! registry_citizens_tests {
         }
 
         #[test]
-        #[ignore = "由控制台交付本机 onstate_test 数据库后执行隔离 PostgreSQL 集成回归"]
+        #[ignore = "由控制台交付本机 onpsql_test 数据库后执行隔离 PostgreSQL 集成回归"]
         fn citizen_list_uses_created_at_and_row_id_for_nonempty_pages() {
             let sandbox = nodeon::institutions::IsolatedTestDb::new();
             let mut older = base_record();
@@ -423,7 +482,7 @@ macro_rules! registry_citizens_tests {
                     genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID,
                     onpsql::institution::Application::Registry,
                 ).unwrap();
-                db.list_citizens_page("", scope(), Some("018"), None, None, 1).unwrap()
+                db.list_citizens_page("", scope(), Some("018"), None, None, 1, None).unwrap()
             }).join().unwrap();
             assert_eq!(page.items[0].cid_number, newer.cid_number);
             assert!(page.has_more);
@@ -432,14 +491,54 @@ macro_rules! registry_citizens_tests {
             assert_eq!(anchor.created_at, newer.created_at);
             assert_eq!(anchor.id, i64::try_from(newer.id).unwrap());
 
-            let page = sandbox.db.list_citizens_page("", scope(), Some("018"), None, Some(cursor), 1).unwrap();
+            let page = sandbox.db.list_citizens_page("", scope(), Some("018"), None, Some(cursor), 1, None).unwrap();
             assert_eq!(page.items[0].cid_number, older.cid_number);
             assert!(!page.has_more);
             assert!(page.next_cursor.is_none());
 
-            let page = sandbox.db.list_citizens_page(&newer.cid_number, scope(), Some("018"), None, None, 1).unwrap();
+            let page = sandbox.db.list_citizens_page(&newer.cid_number, scope(), Some("018"), None, None, 1, None).unwrap();
             assert_eq!(page.items[0].cid_number, newer.cid_number);
-            assert!(sandbox.db.list_citizens_page("", Some(vec!["GD"]), None, None, None, 1).unwrap().items.is_empty());
+            assert!(sandbox.db.list_citizens_page("", Some(vec!["GD"]), None, None, None, 1, None).unwrap().items.is_empty());
+
+            sandbox.db.with_client(|conn| {
+                conn.execute("INSERT INTO document(cid_number,province_code,city_code,file_name,document_type,file_path,file_hash,uploader_account,uploaded_at)
+                    VALUES($1,'GZ','018','档案','证件','fixture-prior-file','fixture-hash',$2,now())",
+                    &[&newer.cid_number, &"0x1111111111111111111111111111111111111111111111111111111111111111"]).map_err(|error| error.to_string())?;
+                Ok(())
+            }).unwrap();
+
+            // 第二页已经返回链上条目后，另一数据库连接补建第三页的档案。
+            let mut fresh = ["100000010", "100000011"].map(|id| {
+                let stem = format!("CN000CTZN{id}2026");
+                let checksum = genesis::cid::number::checksum_char_m1(&stem, true);
+                format!("CN000-CTZN{checksum}-{id}-2026")
+            });
+            fresh.sort();
+            let owned = vec![(22, older.cid_number.clone()), (21, fresh[1].clone()), (21, fresh[0].clone())];
+            let (first, cursor) = crate::citizens::handler::directory_page(&sandbox.db, owned.clone(), &[], None, 1).unwrap();
+            assert_eq!(first[0]["cidNumber"], older.cid_number);
+            let (second, cursor) = crate::citizens::handler::directory_page(&sandbox.db, owned.clone(), &[], cursor.as_deref(), 1).unwrap();
+            assert_eq!(second[0]["cidNumber"], fresh[0]);
+            assert!(second[0]["id"].is_null());
+            let mut incoming = base_record();
+            incoming.cid_number = fresh[1].clone();
+            incoming.given_name = "补建档案".into();
+            let db = sandbox.db.clone();
+            std::thread::spawn(move || db.upsert_citizen_row(&incoming).unwrap()).join().unwrap();
+
+            let (third, next) = crate::citizens::handler::directory_page(&sandbox.db, owned.clone(), &[], cursor.as_deref(), 1).unwrap();
+            assert_eq!(third[0]["cidNumber"], fresh[1]);
+            assert_eq!(third[0]["givenName"], "补建档案");
+            assert!(next.is_none());
+            let (all, next) = crate::citizens::handler::directory_page(&sandbox.db, owned, &[], None, 3).unwrap();
+            assert_eq!(all, [first, second, third].concat());
+            assert!(next.is_none());
+            assert_eq!(sandbox.db.list_citizens_page(&newer.cid_number, scope(), Some("018"), None, None, 1, None).unwrap().items.len(), 1);
+            let attachment = sandbox.db.with_client(|conn| {
+                conn.query_one("SELECT file_path FROM document WHERE cid_number=$1", &[&newer.cid_number])
+                    .map(|row| row.get::<_, String>(0)).map_err(|error| error.to_string())
+            }).unwrap();
+            assert_eq!(attachment, "fixture-prior-file");
         }
 
         fn input() -> AdminEditCitizenInput {
@@ -461,7 +560,7 @@ macro_rules! registry_citizens_tests {
         }
 
         #[test]
-        #[ignore = "由控制台交付本机 onstate_test 数据库后执行隔离 PostgreSQL 集成回归"]
+        #[ignore = "由控制台交付本机 onpsql_test 数据库后执行隔离 PostgreSQL 集成回归"]
         fn concurrent_edits_lock_identity_and_stale_projection_rolls_back_all_indexes() {
             let sandbox = nodeon::institutions::IsolatedTestDb::new();
             let owner = format!(
@@ -1465,7 +1564,7 @@ macro_rules! registry_citizens_tests {
         }
 
         #[test]
-        #[ignore = "由控制台交付本机onstate_test隔离数据库后执行"]
+        #[ignore = "由控制台交付本机 onpsql_test 隔离数据库后执行"]
         fn passport_counter_returns_last_value_and_rolls_back_without_skipping() {
             use super::allocate_sequence;
             let sandbox = nodeon::institutions::IsolatedTestDb::new();

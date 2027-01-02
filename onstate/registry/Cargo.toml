@@ -53,6 +53,7 @@ async-trait = "=0.1.92"
 sp-core = { workspace = true, default-features = true }
 sp-crypto-hashing = { workspace = true, default-features = true }
 identity = { path = "../../runtime/other/identity" }
+privateentity = { path = "../../runtime/entity/privateentity" }
 genesis = { path = "../../runtime/genesis" }
 codec = { workspace = true, default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase" }

@@ -77,6 +77,16 @@ pub struct TestCitizenIdentityAuthority;
 const CITY_REGISTRY_CID: &[u8] = b"NX013-CREGN-937676656-2026";
 
 impl CitizenIdentityAuthority<u64, pallet::SignatureOf<Test>> for TestCitizenIdentityAuthority {
+    fn can_change_residence(
+        who: &u64, source: &[u8], role: &[u8], destination: &[u8], area: &[u8; 5],
+    ) -> bool {
+        *who == 100
+            && (source == registrar_cid_number().as_slice() || source == CITY_REGISTRY_CID)
+            && role == registrar_role_code().as_slice()
+            && (destination == registrar_cid_number().as_slice() || destination == CITY_REGISTRY_CID)
+            && genesis::cid::country::area::city_area(area).is_some()
+    }
+
     fn can_manage_voting_identity(
         registrar: &u64,
         actor_cid_number: &[u8],

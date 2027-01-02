@@ -11286,6 +11286,7 @@ dependencies = [
  "parity-scale-codec",
  "postgres",
  "private",
+ "privateentity",
  "rcgen 0.13.2",
  "reqwest",
  "rusqlite",

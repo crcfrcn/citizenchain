@@ -10,6 +10,52 @@ use frame_support::pallet_prelude::*;
 
 entitybase::impl_institution_registration!(private = false);
 
+/// 公权机构普通资料维护沿用原调用及六项名称索引。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn do_update_institution_info<T: Config>(
+    submitter: T::AccountId,
+    cid_number: CidNumberOf<T>,
+    full_name: AccountNameOf<T>,
+    short_name: AccountNameOf<T>,
+    full_name_zh: AccountNameOf<T>,
+    short_name_zh: AccountNameOf<T>,
+    full_name_en: AccountNameOf<T>,
+    short_name_en: AccountNameOf<T>,
+    actor_cid_number: Vec<u8>,
+    actor_role_code: Vec<u8>,
+) -> DispatchResult {
+    ensure!(!cid_number.is_empty(), Error::<T>::EmptyCidNumber);
+    ensure!(
+        entitybase::registration::valid_names([
+            &full_name, &short_name, &full_name_zh, &short_name_zh, &full_name_en, &short_name_en,
+        ].map(|name| name.as_slice())),
+        Error::<T>::EmptyAccountName
+    );
+    let mut info = Institutions::<T>::get(&cid_number).ok_or(Error::<T>::InstitutionNotFound)?;
+    ensure!(
+        InstitutionRegistrarByCid::<T>::get(&cid_number).is_some_and(|cid| cid.as_slice() == actor_cid_number)
+            && T::RegistryAuthority::can_register_institution_origin(
+                &submitter, &actor_cid_number, &actor_role_code, &cid_number, info.institution_code,
+            ),
+        Error::<T>::RegistryAuthorityDenied
+    );
+    Pallet::<T>::update_name_index(
+        &cid_number, [&info.full_name, &info.full_name_zh, &info.full_name_en],
+        [&full_name, &full_name_zh, &full_name_en],
+    )?;
+    info.full_name = full_name.clone();
+    info.short_name = short_name.clone();
+    info.full_name_zh = full_name_zh.clone();
+    info.short_name_zh = short_name_zh.clone();
+    info.full_name_en = full_name_en.clone();
+    info.short_name_en = short_name_en.clone();
+    Institutions::<T>::insert(&cid_number, info);
+    Pallet::<T>::deposit_event(Event::<T>::InstitutionInfoUpdated {
+        cid_number, full_name, short_name, full_name_zh, short_name_zh, full_name_en, short_name_en, submitter,
+    });
+    Ok(())
+}
+
 impl<T: Config> Pallet<T> {
     /// 构造注册局专员和系统管理员的有效名册。 / Resolve both current approval roles.
     pub(crate) fn registry_approval_roster(

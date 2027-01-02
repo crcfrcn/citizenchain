@@ -141,7 +141,7 @@ function Desk(){
       <tbody>{report.rows.map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j}>{value}</td>)}</tr>)}</tbody></table></div>
     {!report.rows.length&&<p>暂无记录</p>}</section>}
     <footer>
-      {cursor&&<button onClick={()=>setCursor(null)}><img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" style={{verticalAlign:'middle',marginInlineEnd:6}}/>首页</button>}
+      {cursor&&<button onClick={()=>setCursor(null)}><img src={leftArrow} width={12} height={12} alt="" aria-hidden="true" style={{verticalAlign:'middle',marginInlineEnd:6}}/>首页</button>}
       {more&&<button onClick={()=>setCursor(more)}>下一页<img src={rightArrow} width={16} height={16} alt="" aria-hidden="true" style={{verticalAlign:'middle',marginInlineStart:6}}/></button>}
     {page!=='payment'&&<button onClick={refresh}>刷新</button>}</footer>
   </main>

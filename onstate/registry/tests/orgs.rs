@@ -623,6 +623,47 @@ macro_rules! registry_orgs_tests {
 #[cfg(test)]
 macro_rules! registry_org_scope_tests {
     (names) => {
+        #[test]
+        fn detail_change_matches_runtime_call_and_approval_fixtures() {
+            use codec::Decode;
+            use std::convert::TryInto;
+
+            let gold: serde_json::Value = serde_json::from_str(
+                include_str!("../../../runtime/genesis/gold/call.json"),
+            ).unwrap();
+            let hex_field = |row: &serde_json::Value, field: &str| {
+                hex::decode(row[field].as_str().unwrap().trim_start_matches("0x")).unwrap()
+            };
+            let private_approval = &gold["institution_registration_approval"];
+            let genesis: [u8; 32] = hex_field(private_approval, "genesis_hash").try_into().unwrap();
+            for (institution, row) in [(false, &gold["change_residence"]), (true, &gold["institution_names"][1])] {
+                let call = hex_field(row, "expected_call_data_hex");
+                let input = &mut &call[2..];
+                let cid = institution.then(|| identity::CidNumberBound::decode(input).unwrap());
+                let source = identity::CidNumberBound::decode(input).unwrap();
+                let role = identity::RoleCodeBound::decode(input).unwrap();
+                let (cid, change) = if let Some(cid) = cid {
+                    (cid, DetailsChange::Institution(PrivateChange::decode(input).unwrap()))
+                } else {
+                    let person = identity::ResidenceChange::decode(input).unwrap();
+                    (person.cid.clone(), DetailsChange::Person(person))
+                };
+                let signature = Vec::<u8>::decode(input).unwrap();
+                let (action, encoded) = change.call(&cid, &source, &role, &signature);
+                assert!(input.is_empty());
+                assert_eq!(action, u16::from_be_bytes([call[0], call[1]]));
+                assert_eq!(encoded, call);
+                let (action, approval, digest) = change.approval(&genesis, &cid, &source);
+                if institution {
+                    assert_eq!(action, 41);
+                    assert_eq!(digest.as_slice(), hex_field(private_approval, "expected_digest_hex"));
+                } else {
+                    assert_eq!(action, 40);
+                    assert_eq!(approval, hex_field(row, "expected_payload_hex"));
+                }
+            }
+        }
+
         #[cfg(test)]
         #[test]
         fn all_six_chain_names_must_fit_the_runtime_bound() {
@@ -652,6 +693,7 @@ macro_rules! registry_org_scope_tests {
                 is_private: private,
                 names: ["目录机构", "机构", "目录机构", "机构", "Directory Institution", "DI"].map(str::to_owned),
                 registrar: registrar.map(str::to_owned),
+                registration_area: private.then(|| format!("{province}{city}").as_bytes().try_into().unwrap()),
             }
         }
 
@@ -676,7 +718,7 @@ macro_rules! registry_org_scope_tests {
             );
             assert_eq!(first[0]["cidNumber"].as_str(), Some(records[2].cid.as_str()));
             assert_eq!(first[0]["hasLocalRecord"], false);
-            assert_eq!(first[0]["canManageRegistration"], false);
+            assert_eq!(first[0]["canManageRegistration"], true);
             assert_eq!(first[0]["hasLegalPersonality"], true);
             for field in ["legalRepresentative", "accounts", "photoPath", "creatorAccountId"] {
                 assert!(first[0].get(field).is_none());
@@ -719,6 +761,21 @@ macro_rules! registry_org_scope_tests {
         }
 
         #[test]
+        fn moved_private_registration_uses_current_area_and_preserves_original_cid() {
+            let mut record = entry("SFGY", ("GZ", "018"), 3, Some("receiving"));
+            let cid = record.cid.clone();
+            record.registration_area = Some(*b"GD001");
+            let page = |registrar, province, city| chain_list_page(
+                [&record].into_iter(), registrar, InstitutionListFilter::Private,
+                Some("WELFARE"), &[province], Some(city), None, 1,
+            );
+            assert!(page("sending", "GZ", "018").is_empty());
+            assert!(page("receiving", "GZ", "018").is_empty());
+            assert_eq!(page("receiving", "GD", "001")[&cid]["cidNumber"], cid);
+            assert_eq!(page("receiving", "GD", "001")[&cid]["registrarCidNumber"], "receiving");
+        }
+
+        #[test]
         fn local_archive_wins_for_the_same_cid_and_never_inherits_a_foreign_owner() {
             let record = entry("SFGY", ("GZ", "018"), 3, Some("own"));
             let mut rows = chain_list_page(
@@ -741,6 +798,34 @@ macro_rules! registry_org_scope_tests {
     };
 
     (directory) => {
+        #[test]
+        fn updated_directory_replaces_old_owner_and_name_without_regressing_head() {
+            let cid = "fixture-private".to_owned();
+            let entry = InstitutionDirectoryEntry {
+                cid: cid.clone(), code: "SFGY".into(), is_private: true,
+                names: ["原名称", "", "", "", "", ""].map(str::to_owned),
+                registrar: Some("sender".into()), registration_area: Some(*b"GZ018"),
+            };
+            let stale = Arc::new(Directory::new(vec![entry.clone()]));
+            let mut directory = stale.as_ref().clone();
+            let mut moved = entry;
+            moved.registrar = Some("recipient".into());
+            moved.names[0] = "新名称".into();
+            directory.replace(&cid, Some(moved));
+            assert!(directory.lookup("原名称").is_empty());
+            assert_eq!(directory.lookup("新名称")[0].registrar.as_deref(), Some("recipient"));
+            assert_eq!(directory.entry(&cid).unwrap().registration_area, Some(*b"GZ018"));
+            let old = DirectoryHead { genesis: [7; 32], hash: [8; 32], height: 8 };
+            let current = DirectoryHead { genesis: [7; 32], hash: [9; 32], height: 9 };
+            let mut published = Snapshot { directory: Arc::new(directory), head: Some(current) };
+            published.publish_warm(old, stale);
+            assert_eq!(published.head, Some(current));
+            assert_eq!(published.directory.entry(&cid).unwrap().registrar.as_deref(), Some("recipient"));
+            assert!(published.directory.lookup("原名称").is_empty());
+            assert!(current.check_after(old).is_ok());
+            assert!(DirectoryHead { hash: [10; 32], ..current }.check_after(current).is_err());
+        }
+
         use super::*;
 
         #[test]
@@ -770,6 +855,7 @@ macro_rules! registry_org_scope_tests {
                     names,
                     is_private: false,
                     registrar: Some("REGISTRY".into()),
+                    registration_area: None,
                 },
                 InstitutionDirectoryEntry {
                     cid: "CID-B".into(),
@@ -777,6 +863,7 @@ macro_rules! registry_org_scope_tests {
                     names: other_names,
                     is_private: false,
                     registrar: None,
+                    registration_area: None,
                 },
             ]);
             assert_eq!(directory.lookup("同名简称").len(), 2);
@@ -809,6 +896,7 @@ macro_rules! registry_org_scope_tests {
                 code: "CGOV".into(),
                 is_private: false,
                 registrar: None,
+                registration_area: None,
                 names: [
                     "机构全称",
                     "简称",

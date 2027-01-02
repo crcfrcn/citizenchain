@@ -8,7 +8,7 @@ import { adminHeaders, adminRequest, ApiError, request, RequestTimeoutError } fr
 import { cloneElement, isValidElement, useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { Alert, Button, DatePicker, Form, Input, Select, Switch, Card, ConfigProvider, Descriptions, Space, Table, Tag, Typography, Upload } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { getCidMeta, listCidCities, listCidTowns, useScope, type CidCityItem, type CidProvinceItem, type CidTownItem } from './regions';
+import { getCidMeta, listCidCities, listCidTowns, registrationOffices, saveRegistrationDetails, setFinalizedDirectoryBlock, useScope, type CidCityItem, type CidProvinceItem, type CidTownItem } from './regions';
 import { notice } from '@citizenchain/onstate-platform/controls/notice';
 import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
@@ -25,7 +25,7 @@ import type { PaginationProps } from 'antd';
 import leftArrow from '../../../assets/icons/left.svg?url';
 import rightArrow from '../../../assets/icons/right.svg?url';
 
-const backArrow = <img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />;
+const backArrow = <img src={leftArrow} width={12} height={12} alt="" aria-hidden="true" />;
 // 双向翻页和跳页复用原按钮，只换方向图标。
 const renderPage: PaginationProps['itemRender'] = (_page, type, button) => {
   if (!isValidElement(button)) return button;
@@ -192,7 +192,7 @@ export type CitizenChainLookup = {
   availableForRealName?: boolean;
 };
 
-type CitizenPage = PageResult<CitizenRow> & {
+type CitizenPage = PageResult<CitizenListRow> & {
   registrars: Record<string, string | null>;
   chainLookup: CitizenChainLookup | null;
   identityLevels?: Record<string, CitizenIdentityDisplay>;
@@ -206,6 +206,7 @@ export async function listCitizens(
   pageSize = 50,
 ): Promise<CitizenPage> {
   const params = new URLSearchParams({ pageSize: String(pageSize) });
+  setFinalizedDirectoryBlock(auth, params);
   if (cidNumber) params.set('cidNumber', cidNumber);
   if (cursor) params.set('cursor', cursor);
   return request<CitizenPage>(`/api/onstate/registry/citizens?${params.toString()}`, {
@@ -572,11 +573,15 @@ interface Props {
   citizen: CitizenDetailRow;
   onClose: () => void;
   onSaved: (next: CitizenRow) => void;
+  chainBinding?: FinalizedCitizenBinding;
+  onFinalized: (registrarCidNumber: string) => Promise<unknown>;
 }
 
 const DATE_FORMAT = 'YYYY-MM-DD';
 
 interface FormValues {
+  registrar?: 'FRG' | 'CREG';
+  signer?: string;
   provinceName?: string;
   actorRoleCode?: string;
   familyName: string;
@@ -618,9 +623,10 @@ function ageAtToday(birth?: Dayjs | null): number | null {
   return age;
 }
 
-export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Props) {
+export function EditCitizenModal({ auth, open, citizen, onClose, onSaved, chainBinding, onFinalized }: Props) {
   const [form] = Form.useForm<FormValues>();
   const [submitting, setSubmitting] = useState(false);
+  const { signChain, chainSignModal } = useChainSign('注册局链交易签名');
   const [birthProvinces, setBirthProvinces] = useState<CidProvinceItem[]>([]);
   const [birthCities, setBirthCities] = useState<CidCityItem[]>([]);
   const [birthTowns, setBirthTowns] = useState<CidTownItem[]>([]);
@@ -641,12 +647,14 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
 
   const newArchive = !hasCitizenArchive(citizen);
   const federal = auth?.institutionCode === 'FRG';
-  const chooseResidenceProvince = federal && newArchive && !citizen.provinceName;
+  const registrar = federal ? 'FRG' : 'CREG';
+  const localEditable = !chainBinding || !newArchive;
+  const chooseResidenceProvince = !!chainBinding || (federal && newArchive && !citizen.provinceName);
   const roles = (auth?.occupyRoles ?? []).filter(role => federal || !citizen.provinceName || role.province === citizen.provinceName);
   const actorRoleCode = Form.useWatch('actorRoleCode', form);
   const selectedRole = roles.length === 1 ? roles[0] : roles.find(role => role.code === actorRoleCode);
   const selectedProvince = Form.useWatch('provinceName', form);
-  const residenceProvinceName = citizen.provinceName
+  const residenceProvinceName = chainBinding ? selectedProvince : citizen.provinceName
     || (newArchive ? federal ? selectedProvince : selectedRole?.province : undefined);
   const resident = citizenTypeLabel(citizen.cidNumber) === '居民';
 
@@ -660,7 +668,9 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
   useEffect(() => {
     if (!open || !auth) return;
     form.setFieldsValue({
-      provinceName: undefined,
+      provinceName: chainBinding ? citizen.provinceName || undefined : undefined,
+      registrar,
+      signer: chainBinding?.accountId ?? undefined,
       familyName: citizen.familyName ?? '',
       givenName: citizen.givenName ?? '',
       citizenSex: (citizen.citizenSex as CitizenSex) ?? '',
@@ -686,7 +696,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
         .catch((err) => notice.error(err, '行政区加载失败'));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, auth, citizen]);
+  }, [open, auth, citizen, chainBinding]);
 
   useEffect(() => {
     setResidenceCities([]);
@@ -755,7 +765,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
       notice.error('请先登录');
       return;
     }
-    if (newArchive && !selectedRole) {
+    if (!chainBinding && newArchive && !selectedRole) {
       notice.error('请选择办理岗位');
       return;
     }
@@ -777,10 +787,37 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
     };
     setSubmitting(true);
     try {
-      const updated = await editCitizen(auth, citizen.cidNumber, payload);
-      notice.success('公民资料已保存');
-      onClose();
-      onSaved(updated);
+      const residenceChanged = chainBinding && (
+        values.registrar !== registrar || values.provinceName !== (citizen.provinceName || undefined)
+        || payload.cityCode !== (citizen.cityCode ?? '')
+        || (chainBinding.votingIdentity && payload.townCode !== (citizen.townCode ?? ''))
+      );
+      const archiveChanged = localEditable && (
+        payload.familyName !== (citizen.familyName ?? '') || payload.givenName !== (citizen.givenName ?? '')
+        || payload.citizenSex !== (citizen.citizenSex ?? '') || payload.citizenBirthDate !== (citizen.citizenBirthDate ?? '')
+        || payload.birthProvinceCode !== (citizen.birthProvinceCode ?? '') || payload.birthCityCode !== (citizen.birthCityCode ?? '')
+        || payload.birthTownCode !== (citizen.birthTownCode ?? '') || payload.votingEligible !== Boolean(citizen.votingEligible)
+      );
+      if (residenceChanged) {
+        if (archiveChanged) throw new Error('请分别保存档案和链上居住资料');
+        const province = birthProvinces.find(item => item.provinceName === values.provinceName);
+        if (!province || !values.signer) throw new Error('请选择居住地和签名钱包');
+        const base = `/api/onstate/registry/citizens/${encodeURIComponent(citizen.cidNumber)}/onchain`;
+        const registrarCidNumber = await saveRegistrationDetails(auth, `${base}/prepare`, `${base}/complete`, {
+          signer: values.signer, area: province.provinceCode + values.cityCode,
+          town: chainBinding.votingIdentity ? values.townCode : undefined, federal: values.registrar === 'FRG',
+        }, signChain);
+        onClose();
+        notice.success('资料变更已确认');
+        void onFinalized(registrarCidNumber).catch(error => notice.error(error, '链上资料读取失败'));
+      } else if (!chainBinding || archiveChanged) {
+        const updated = await editCitizen(auth, citizen.cidNumber, payload);
+        notice.success('公民资料已保存');
+        onClose();
+        onSaved(updated);
+      } else {
+        onClose();
+      }
     } catch (err) {
       notice.error(err, '公民资料保存失败');
     } finally {
@@ -792,7 +829,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
     .filter((v) => v?.trim())
     .join(' / ');
 
-  return (
+  return (<>
     <OperationModal directCancel
       title={<div style={{ textAlign: 'center', width: '100%' }}>编辑公民资料</div>}
       open={open}
@@ -804,32 +841,33 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
         </Button>}
         busy={submitting}
     >
-      <Alert
+      {!chainBinding && <Alert
         type="info"
         showIcon
         style={{ marginBottom: 16 }}
         message="性别、出生日期、出生地一经保存即锁定,不可再改;护照号由系统在出生日期就绪时自动签发。姓名与居住市镇可修改。"
-      />
+      />}
       <Form form={form} layout="vertical" onFinish={onSubmit}>
-        {newArchive && roles.length === 1 && <Form.Item label="办理岗位">{roleOption(roles[0].code, registryRoleLabels[roles[0].code]).label}</Form.Item>}
-        {newArchive && roles.length > 1 && <Form.Item label="办理岗位" name="actorRoleCode"
+        {!chainBinding && newArchive && roles.length === 1 && <Form.Item label="办理岗位">{roleOption(roles[0].code, registryRoleLabels[roles[0].code]).label}</Form.Item>}
+        {!chainBinding && newArchive && roles.length > 1 && <Form.Item label="办理岗位" name="actorRoleCode"
           rules={[{ required: true, message: '请选择办理岗位' }]}>
           <Select placeholder="选择居住地对应的办理岗位"
             options={roles.map(role => ({ value: role.code, label: [roleOption(role.code, registryRoleLabels[role.code]).label, role.province, role.city].filter(Boolean).join(' · ') }))}
             onChange={() => form.setFieldsValue({ cityCode: '', townCode: '' })}
           />
         </Form.Item>}
+        {localEditable && <>
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 16 }}>
-          <Form.Item label="姓" name="familyName" rules={[{ required: true, message: '请输入姓' }]}>
+          <Form.Item label="姓" name="familyName" rules={[{ required: !chainBinding, message: '请输入姓' }]}>
             <Input placeholder="姓" allowClear />
           </Form.Item>
-          <Form.Item label="名" name="givenName" rules={[{ required: true, message: '请输入名' }]}>
+          <Form.Item label="名" name="givenName" rules={[{ required: !chainBinding, message: '请输入名' }]}>
             <Input placeholder="名" allowClear />
           </Form.Item>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', columnGap: 16 }}>
-          <Form.Item label="性别" name="citizenSex" rules={[{ required: true, message: '请选择性别' }]}>
+          <Form.Item label="性别" name="citizenSex" rules={[{ required: !chainBinding, message: '请选择性别' }]}>
             <Select
               placeholder="性别"
               disabled={sexLocked}
@@ -842,7 +880,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
           <Form.Item
             label="出生日期"
             name="citizenBirthDate"
-            rules={[{ required: true, message: '请选择出生日期' }]}
+            rules={[{ required: !chainBinding, message: '请选择出生日期' }]}
           >
             <DatePicker style={{ width: '100%' }} format={DATE_FORMAT} disabled={birthDateLocked} />
           </Form.Item>
@@ -857,7 +895,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
             <Form.Item
               label="出生省"
               name="birthProvinceCode"
-              rules={[{ required: true, message: '请选择出生省' }]}
+              rules={[{ required: !chainBinding, message: '请选择出生省' }]}
             >
               <Select
                 placeholder="出生省"
@@ -873,7 +911,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
             <Form.Item
               label="出生市"
               name="birthCityCode"
-              rules={[{ required: true, message: '请选择出生市' }]}
+              rules={[{ required: !chainBinding, message: '请选择出生市' }]}
               extra={birthCityError && <Space><span role="alert">{birthCityError}</span><Button type="link" onClick={() => retryBirthCities(attempt => attempt + 1)}>重试</Button></Space>}
             >
               <Select
@@ -887,7 +925,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
             <Form.Item
               label="出生镇"
               name="birthTownCode"
-              rules={[{ required: true, message: '请选择出生镇' }]}
+              rules={[{ required: !chainBinding, message: '请选择出生镇' }]}
             >
               <Select
                 placeholder="出生镇"
@@ -900,6 +938,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
           </div>
         )}
 
+        </>}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', columnGap: 16 }}>
           {chooseResidenceProvince ? (
             <Form.Item label="居住省" name="provinceName" rules={[{ required: true, message: '请选择居住省' }]}>
@@ -922,7 +961,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
               options={residenceCities.map((city) => ({ value: city.cityCode, label: city.cityName }))}
             />
           </Form.Item>
-          <Form.Item label="居住镇" name="townCode" rules={[{ required: true, message: '请选择居住镇' }]}>
+          {(!chainBinding || chainBinding.votingIdentity) && <Form.Item label="居住镇" name="townCode" rules={[{ required: true, message: '请选择居住镇' }]}>
             <Select
               placeholder="居住镇"
               showSearch
@@ -930,15 +969,25 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
               disabled={!residenceCityCode}
               options={residenceTowns.map((town) => ({ value: town.townCode, label: town.townName }))}
             />
-          </Form.Item>
+          </Form.Item>}
         </div>
 
-        {!resident && <Form.Item label="选举资格" name="votingEligible" valuePropName="checked">
+        {chainBinding && <>
+          <Form.Item label="所属注册局" name="registrar" rules={[{ required: true }]}>
+            <Select options={registrationOffices} />
+          </Form.Item>
+          <Form.Item label="签名钱包" name="signer" rules={[{ required: true }]}>
+            <Select options={[chainBinding.accountId, ...(chainBinding.backups ?? [])].flatMap((value, index) =>
+              value ? [{ value, label: index === 0 ? '主钱包' : `副钱包 ${index}` }] : [])} />
+          </Form.Item>
+        </>}
+        {localEditable && !resident && <Form.Item label="选举资格" name="votingEligible" valuePropName="checked">
           <Switch checkedChildren="有" unCheckedChildren="无" disabled={age !== null && age < 16} />
         </Form.Item>}
       </Form>
     </OperationModal>
-  );
+    {chainSignModal}
+  </>);
 }
 
 // 采集公民或居民类型，协调CID占号、账户回签及管理员冷签。 / Collect the type of citizen or resident, coordinate the CID account number, account back signature and administrator cold signature.
@@ -1134,6 +1183,7 @@ type CitizenDetailPageProps = {
   provinceName?: string | null;
   cityName?: string | null;
   onBack: () => void;
+  onTransferred?: (cidNumber: string) => void;
   onUpdated: (next: CitizenRow) => void;
 };
 
@@ -1260,6 +1310,7 @@ function CitizenDetailContent({
   provinceName,
   cityName,
   onBack,
+  onTransferred,
   onUpdated,
 }: CitizenDetailPageProps) {
   const [current, setCurrent] = useState(citizen);
@@ -1298,7 +1349,17 @@ function CitizenDetailContent({
   const [rebindScanOpen, setRebindScanOpen] = useState(false);
 
   const archived = hasCitizenArchive(current);
-  const details = useMemo(() => archived ? current : { ...current, ...binding?.profile }, [archived, current, binding?.profile]);
+  const details = useMemo(() => {
+    const profile = binding?.profile;
+    if (!archived) return { ...current, ...profile };
+    if (!profile || !(binding?.realNameIdentity || binding?.votingIdentity)) return current;
+    // 已登记居民和公民的居住地以最终块为准，原档案只保留本地资料。
+    return { ...current,
+      provinceCode: profile.provinceCode ?? '', provinceName: profile.provinceName ?? '',
+      cityCode: profile.cityCode ?? '', cityName: profile.cityName ?? '',
+      townCode: profile.townCode ?? '', townName: profile.townName ?? '',
+    };
+  }, [archived, current, binding]);
   const ageYears = useMemo(() => calculateAgeYears(details.citizenBirthDate), [details.citizenBirthDate]);
 
 
@@ -1320,7 +1381,7 @@ function CitizenDetailContent({
   const firstFederalRegistration = bindingReady && binding.registrarCidNumber === 'SELF'
     && auth.institutionCode === 'FRG' && !binding.realNameIdentity && !binding.votingIdentity && !binding.candidateIdentity;
   const canManageArchive = canWrite && (ownedByRegistry || firstFederalRegistration);
-  const canEditDetails = canManageArchive && (archived || bindingReady);
+  const canEditDetails = canManageArchive && bindingReady;
   const canPushOnchain = canManageArchive && archived
     && current.citizenStatus === 'NORMAL' && current.identityStatus === 'NORMAL'
     && current.votingEligible && typeof ageYears === 'number' && ageYears >= 16;
@@ -1801,6 +1862,17 @@ function CitizenDetailContent({
         auth={auth}
         open={editOpen}
         citizen={details}
+        chainBinding={bindingReady && (binding.realNameIdentity || binding.votingIdentity) ? binding : undefined}
+        onFinalized={async registrarCidNumber => {
+          // 迁出后沿用返回入口重新读取列表，同局只刷新当前详情。
+          if (registrarCidNumber === auth.institutionCidNumber) {
+            await loadFinalizedBinding(true);
+          } else if (onTransferred) {
+            onTransferred(current.cidNumber);
+          } else {
+            onBack();
+          }
+        }}
         onClose={() => setEditOpen(false)}
         onSaved={(next) => {
           currentRef.current = next;
@@ -1919,7 +1991,7 @@ export function CitizensView() {
   const { auth, capabilities } = useAuth();
   const scope = useScope(auth);
   const [searchInput, setSearchInput] = useState('');
-  const [rows, setRows] = useState<CitizenRow[]>([]);
+  const [rows, setRows] = useState<CitizenListRow[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchCid, setSearchCid] = useState('');
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -2090,15 +2162,17 @@ export function CitizensView() {
         provinceName={citizen.provinceName ?? activeProvinceName}
         cityName={citizen.cityName ?? activeCityName}
         onBack={() => setSelectedCitizen(null)}
+        onTransferred={cid => {
+          setRows(previous => previous.filter(row => row.cidNumber !== cid));
+          setChainLookup(null);
+          setSelectedCitizen(null);
+        }}
         onUpdated={handleCitizenUpdated}
       />
     );
   }
 
-  const visibleRows: CitizenListRow[] =
-    rows.length === 0 && chainLookup && chainLookup.status !== 'MISSING'
-      ? [{ id: null, cidNumber: chainLookup.cidNumber }]
-      : rows;
+
 
   return (
     <>
@@ -2115,7 +2189,7 @@ export function CitizensView() {
           <Alert type="info" showIcon message="链上未查到该 CID" style={{ marginBottom: 12 }} />}
         <Table<CitizenListRow> className="onstate-directory-table" tableLayout="fixed"
           rowKey="cidNumber"
-          dataSource={visibleRows}
+          dataSource={rows}
           loading={loading}
           pagination={false}
           columns={citizenColumns}

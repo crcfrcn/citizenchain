@@ -928,6 +928,7 @@ pub(crate) mod admin_entry {
             town_code: Option<&str>,
             cursor: Option<&str>,
             page_size: usize,
+            owned: Option<Vec<String>>,
         ) -> Result<PageResult<CitizenRow>, String>;
     }
 
@@ -1108,6 +1109,7 @@ pub(crate) mod admin_entry {
             town_code: Option<&str>,
             cursor: Option<&str>,
             page_size: usize,
+            owned: Option<Vec<String>>,
         ) -> Result<PageResult<CitizenRow>, String> {
             let cursor = decode_db_page_cursor(cursor)?;
             let cid_number = cid_number.to_owned();
@@ -1129,6 +1131,7 @@ pub(crate) mod admin_entry {
                             &cursor_id,
                             &fetch_limit,
                             &town_code,
+                            &owned,
                         ],
                     )
                     .map_err(|e| format!("query citizens failed: {e}"))?;
@@ -1366,6 +1369,22 @@ pub(crate) mod chain_identity {
         pub(crate) sign_response: String,
     }
 
+    use crate::institutions::registration::information;
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    pub(crate) enum PreparePersonSave {
+        Details(information::DetailsDraft),
+        Identity(PrepareCitizenOnchainInput),
+    }
+
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    pub(crate) enum CompletePersonSave {
+        Details(information::DetailsReply),
+        Identity(CompleteCitizenOnchainInput),
+    }
+
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
     pub(crate) struct CompleteCitizenOnchainOutput {
@@ -1536,8 +1555,12 @@ pub(crate) mod chain_identity {
         State(state): State<AppState>,
         headers: HeaderMap,
         Path(cid_number): Path<String>,
-        Json(input): Json<PrepareCitizenOnchainInput>,
+        Json(input): Json<PreparePersonSave>,
     ) -> impl IntoResponse {
+        let input = match input {
+            PreparePersonSave::Details(draft) => return information::prepare_details(state, headers, cid_number, false, draft).await.into_response(),
+            PreparePersonSave::Identity(input) => input,
+        };
         let ctx = match require_admin_any(&state, &headers) {
             Ok(v) => v,
             Err(resp) => return resp,
@@ -1658,8 +1681,12 @@ pub(crate) mod chain_identity {
         State(state): State<AppState>,
         headers: HeaderMap,
         Path(cid_number): Path<String>,
-        Json(input): Json<CompleteCitizenOnchainInput>,
+        Json(input): Json<CompletePersonSave>,
     ) -> impl IntoResponse {
+        let input = match input {
+            CompletePersonSave::Details(reply) => return information::complete_details(state, headers, cid_number, false, reply).await.into_response(),
+            CompletePersonSave::Identity(input) => input,
+        };
         let ctx = match require_admin_any(&state, &headers) {
             Ok(v) => v,
             Err(resp) => return resp,
@@ -2687,6 +2714,7 @@ pub(crate) mod handler {
     use onpsql::db::SqlConnection;
     use crate::citizens::admin_entry::CitizenWrites;
 
+
     use axum::{
         extract::{Query, State},
         http::{HeaderMap, StatusCode},
@@ -2698,8 +2726,110 @@ pub(crate) mod handler {
     mod finalized_directory {
         //! 读取公民身份等级和登记机构名称，供公民目录显示。
 
-        use nodeon::chain_identity::read_cid_record;
+        use crate::projection::{DirectoryHead, directory_changes};
+        use codec::DecodeAll;
+        use nodeon::{chain_identity::read_citizen_identity_in_view, chain_runtime::FinalizedChainView};
+        use std::{collections::BTreeMap, sync::Arc};
         use subxt::dynamic;
+
+        #[derive(Clone)]
+        pub(super) struct Person {
+            pub registrar: Vec<u8>,
+            pub area: [Vec<u8>; 3],
+            pub registered_at: u32,
+        }
+
+        impl From<identity::CidRecord<u32>> for Person {
+            fn from(record: identity::CidRecord<u32>) -> Self {
+                Self {
+                    registrar: record.registrar_cid_number.into_inner(),
+                    area: [record.residence_province_code.into_inner(), record.residence_city_code.into_inner(), Vec::new()],
+                    registered_at: record.registered_at,
+                }
+            }
+        }
+
+        impl Person {
+            pub(super) fn set_residence(&mut self, vote: identity::VotingIdentity<u32>) {
+                // 投票及竞选身份迁居写 VotingIdentity，实名身份才写 CID 记录的省市字段。
+                self.area = [vote.residence_province_code.into_inner(), vote.residence_city_code.into_inner(),
+                    vote.residence_town_code.into_inner()];
+            }
+        }
+
+        type Records = BTreeMap<String, Person>;
+
+        fn person_key(bytes: &[u8]) -> Result<String, String> {
+            let mut key = bytes.get(48..).ok_or("人员登记键无效")?;
+            String::from_utf8(Vec::<u8>::decode_all(&mut key).map_err(|error| error.to_string())?)
+                .map_err(|error| error.to_string())
+        }
+        static DIRECTORY: tokio::sync::Mutex<Option<(DirectoryHead, Arc<Records>)>> =
+            tokio::sync::Mutex::const_new(None);
+
+        pub(super) async fn records(view: &FinalizedChainView) -> Result<Arc<Records>, String> {
+            let target = DirectoryHead::at(view);
+            let mut cache = DIRECTORY.lock().await;
+            let changes = if let Some((head, entries)) = cache.as_ref() {
+                target.check_after(*head)?;
+                if *head == target {
+                    return Ok(entries.clone());
+                }
+                directory_changes(*head, target).await?
+            } else {
+                None
+            };
+
+            let storage = view.storage();
+            let pallet = storage.pallet_name(10)?;
+            let entries = if let (Some((_, previous)), Some((changed, _))) = (cache.as_ref(), changes) {
+                if changed.is_empty() {
+                    previous.clone()
+                } else {
+                    let mut entries = previous.as_ref().clone();
+                    for cid in changed {
+                        let address = dynamic::storage(&pallet, "CidRegistry", vec![dynamic::Value::from_bytes(cid.as_bytes())]);
+                        if let Some(value) = storage.fetch(&address).await.map_err(|error| error.to_string())? {
+                            let record = identity::CidRecord::<u32>::decode_all(&mut value.encoded())
+                                .map_err(|error| error.to_string())?;
+                            let mut person = Person::from(record);
+                            let vote = dynamic::storage(&pallet, "VotingIdentityByCid", vec![dynamic::Value::from_bytes(cid.as_bytes())]);
+                            if let Some(value) = storage.fetch(&vote).await.map_err(|error| error.to_string())? {
+                                person.set_residence(identity::VotingIdentity::<u32>::decode_all(&mut value.encoded())
+                                    .map_err(|error| error.to_string())?);
+                            }
+                            entries.insert(cid, person);
+                        } else {
+                            entries.remove(&cid);
+                        }
+                    }
+                    Arc::new(entries)
+                }
+            } else {
+                let mut entries = BTreeMap::new();
+                let address = dynamic::storage(&pallet, "CidRegistry", Vec::<dynamic::Value>::new());
+                let mut rows = storage.iter(address).await.map_err(|error| error.to_string())?;
+                while let Some(row) = rows.next().await {
+                    let row = row.map_err(|error| error.to_string())?;
+                    let cid = person_key(&row.key_bytes)?;
+                    let record = identity::CidRecord::<u32>::decode_all(&mut row.value.encoded())
+                        .map_err(|error| error.to_string())?;
+                    entries.insert(cid, Person::from(record));
+                }
+                let address = dynamic::storage(&pallet, "VotingIdentityByCid", Vec::<dynamic::Value>::new());
+                let mut votes = storage.iter(address).await.map_err(|error| error.to_string())?;
+                while let Some(row) = votes.next().await {
+                    let row = row.map_err(|error| error.to_string())?;
+                    if let Some(person) = entries.get_mut(&person_key(&row.key_bytes)?) {
+                        person.set_residence(identity::VotingIdentity::<u32>::decode_all(&mut row.value.encoded())
+                            .map_err(|error| error.to_string())?);
+                    }
+                }
+                Arc::new(entries)
+            };
+            *cache = Some((target, entries.clone()));
+            Ok(entries)
+        }
 
         pub(super) struct FinalizedCitizenDirectory {
             pub registrars: std::collections::HashMap<String, Option<String>>,
@@ -2707,67 +2837,50 @@ pub(crate) mod handler {
         }
 
         pub(super) async fn read_finalized_citizen_directory(
-            cid_numbers: &[&str],
+            items: &mut [serde_json::Value],
+            view: &FinalizedChainView,
         ) -> Result<FinalizedCitizenDirectory, String> {
-            let view = nodeon::chain_runtime::FinalizedChainView::connect().await?;
-            let storage = view.storage();
-            let pallet = storage.pallet_name(10)?;
-            let supports_real_name = view.metadata().pallet_by_name(&pallet)
-                .and_then(|pallet| pallet.storage())
-                .and_then(|entries| entries.entry_by_name("RealNameIdentityByCid"))
-                .is_some();
             let mut names = std::collections::HashMap::new();
             let mut directory = FinalizedCitizenDirectory {
                 registrars: std::collections::HashMap::new(),
                 identity_levels: std::collections::HashMap::new(),
             };
-            for cid in cid_numbers {
-                let record = read_cid_record(&storage, cid).await?;
-                if let Some(record) = &record {
-                    let key = || vec![dynamic::Value::from_bytes(cid.as_bytes())];
-                    let level = if record.status == 1 {
-                        "REVOKED"
-                    } else if record.status != 0 {
-                        return Err(format!("unknown CID status {}", record.status));
-                    } else if storage.fetch(&dynamic::storage(pallet.as_str(), "CandidateIdentityByCid", key())).await
-                        .map_err(|error| error.to_string())?.is_some() {
-                        "CANDIDATE"
-                    } else if storage.fetch(&dynamic::storage(pallet.as_str(), "VotingIdentityByCid", key())).await
-                        .map_err(|error| error.to_string())?.is_some() {
-                        "VOTING"
-                    } else if supports_real_name && storage.fetch(
-                        &dynamic::storage(pallet.as_str(), "RealNameIdentityByCid", key())
-                    ).await.map_err(|error| error.to_string())?.is_some() {
-                        "REAL_NAME"
-                    } else {
-                        "ANONYMOUS"
-                    };
-                    directory.identity_levels.insert((*cid).to_owned(), level);
-                }
-                let registrar = match record {
-                    Some(record) if !record.registrar_cid_number.is_empty()
-                        && record.registrar_cid_number != b"SELF" =>
-                    {
-                        let registrar = String::from_utf8(record.registrar_cid_number)
-                            .map_err(|e| format!("invalid registrar CID: {e}"))?;
-                        let name = if let Some(name) = names.get(&registrar) {
+            for item in items {
+                let cid = item["cidNumber"].as_str().ok_or("目录行缺少身份 CID")?.to_owned();
+                let identity = read_citizen_identity_in_view(&cid, view).await?;
+                let registrar = match identity.registrar_cid_number.as_deref() {
+                    Some(value) if !value.is_empty() && value != b"SELF" => {
+                        let code = std::str::from_utf8(value).map_err(|error| error.to_string())?;
+                        let name = if let Some(name) = names.get(code) {
                             String::clone(name)
                         } else {
-                            let name = match finalized_registrar_name(&registrar, view.hash()).await {
-                                Ok(name) => name,
-                                Err(error) => {
-                                    tracing::warn!(%error, "resolve citizen registrar name failed");
-                                    registrar.clone()
-                                }
-                            };
-                            names.insert(registrar, name.clone());
+                            let name = finalized_registrar_name(code, view.hash()).await.unwrap_or_else(|_| code.to_owned());
+                            names.insert(code.to_owned(), name.clone());
                             name
                         };
                         Some(name)
                     }
                     _ => None,
                 };
-                directory.registrars.insert((*cid).to_owned(), registrar);
+                let (province, city, town) = match &identity.voting {
+                    Some(vote) => (vote.residence_province_code.as_slice(), vote.residence_city_code.as_slice(), vote.residence_town_code.as_slice()),
+                    None => (identity.residence_province_code.as_slice(), identity.residence_city_code.as_slice(), &[][..]),
+                };
+                // 仅覆盖响应中的链上居住字段，本地档案和附件从未写入。
+                let codes = [province, city, town].map(|code| std::str::from_utf8(code).ok().filter(|code| !code.is_empty()));
+                let (province_name, city_name, town_name) = nodeon::citizen_region_names(codes[0], codes[1], codes[2]);
+                for (field, value) in [
+                    ("provinceCode", codes[0]), ("cityCode", codes[1]), ("townCode", codes[2]),
+                    ("provinceName", province_name.as_deref()), ("cityName", city_name.as_deref()), ("townName", town_name.as_deref()),
+                ] {
+                    item[field] = serde_json::json!(value);
+                }
+                directory.registrars.insert(cid.clone(), registrar);
+                if identity.cid_status == nodeon::chain_identity::FinalizedCidStatus::Revoked {
+                    directory.identity_levels.insert(cid, "REVOKED");
+                } else if let Some(level) = identity.identity_level() {
+                    directory.identity_levels.insert(cid, level);
+                }
             }
             Ok(directory)
         }
@@ -2844,104 +2957,172 @@ pub(crate) mod handler {
             return api_error(StatusCode::BAD_REQUEST, 1001, "invalid pagination");
         }
 
-        let db = state.db.clone();
-        let registrar = auth_ctx.institution_cid_number.clone();
-        let local_cid = cid.to_owned();
-        let local = tokio::task::spawn_blocking(move || {
-            let db = db.worker_database(&registrar, onpsql::institution::Application::Registry)?;
-            db.list_citizens_page(
-                &local_cid,
-                province,
-                city,
-                town,
-                query.cursor.as_deref(),
-                if local_cid.is_empty() { size } else { 1 },
-            )
-        });
-        let chain = async {
-            if cid.is_empty() {
-                return None;
-            }
-            Some(nodeon::chain_identity::read_finalized_citizen_identity(cid).await)
+        let unavailable = |error: String| {
+            tracing::warn!(%error, "read finalized citizen directory failed");
+            api_error(StatusCode::SERVICE_UNAVAILABLE, 5002, "链上人员目录暂不可读取")
         };
-        let (chain, page) = tokio::join!(chain, local);
-        let page = match page.map_err(|error| error.to_string()).and_then(|result| result) {
-            Ok(page) => page,
-            Err(error) if error == "invalid page cursor" => {
-                return api_error(StatusCode::BAD_REQUEST, 1001, "invalid page cursor");
-            }
-            Err(error) => {
-                tracing::warn!(%error, "admin_list_citizens failed");
-                return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "citizen query failed");
-            }
+        let view = match nodeon::chain_runtime::FinalizedChainView::connect().await {
+            Ok(view) => view,
+            Err(error) => return unavailable(error),
         };
-
-        let mut lookup = None;
-        let mut chain_unavailable = false;
-        let mut registrars = std::collections::HashMap::new();
-        let mut identity_levels = std::collections::HashMap::new();
-        match chain {
-            Some(Ok(snapshot)) => {
-                let registrar = match snapshot.registrar_cid_number.as_deref() {
-                    Some(bytes) if !bytes.is_empty() && bytes != b"SELF" => {
-                        let registrar = String::from_utf8_lossy(bytes);
-                        let name = match finalized_directory::finalized_registrar_name(
-                            &registrar, snapshot.finalized_block_hash,
-                        ).await {
-                            Ok(name) => name,
-                            Err(error) => {
-                                tracing::warn!(%error, "resolve citizen registrar name failed");
-                                registrar.into_owned()
-                            }
-                        };
-                        Some(name)
-                    }
-                    _ => None,
+        if query.min_finalized_block.is_some_and(|block| view.block_height() < block) {
+            return unavailable("最终块尚未达到迁出交易确认高度".into());
+        }
+        let registry = auth_ctx.institution_cid_number.as_bytes();
+        let federal = auth_ctx.institution_code == "FRG";
+        // 精确查询同样按当前归属筛选，外局 CID 不能通过查询结果重新插入列表。
+        if !cid.is_empty() {
+            let identity = match nodeon::chain_identity::read_citizen_identity_in_view(cid, &view).await {
+                Ok(value) => value,
+                Err(error) => return unavailable(error),
+            };
+            let mut items = Vec::new();
+            let mut lookup = None;
+            let (person_province, person_city, person_town) = match &identity.voting {
+                Some(vote) => (vote.residence_province_code.as_slice(), vote.residence_city_code.as_slice(), vote.residence_town_code.as_slice()),
+                None => (identity.residence_province_code.as_slice(), identity.residence_city_code.as_slice(), &[][..]),
+            };
+            let first_identity = crate::citizens::chain_identity::is_first_identity(&identity);
+            if !identity.is_unoccupied() && (identity.registrar_cid_number.as_deref() == Some(registry)
+                && residence_in_scope(person_province, person_city, &province, city)
+                && town.is_none_or(|town| town.as_bytes() == person_town)
+                || federal && identity.registrar_cid_number.as_deref() == Some(b"SELF") && first_identity)
+            {
+                let result = state.db.worker_database(&auth_ctx.institution_cid_number, onpsql::institution::Application::Registry)
+                    .and_then(|db| db.list_citizens_page(cid, None, None, None, None, 1, None));
+                let page = match result {
+                    Ok(page) => page,
+                    Err(error) => return unavailable(error),
                 };
-                registrars.insert(cid.to_owned(), registrar);
+                match page.items.into_iter().map(serde_json::to_value).collect::<Result<Vec<_>, _>>() {
+                    Ok(rows) => items = rows,
+                    Err(error) => return unavailable(error.to_string()),
+                }
+                if items.is_empty() {
+                    items.push(serde_json::json!({"id":null,"cidNumber":cid}));
+                }
                 lookup = Some(serde_json::json!({
-                    "cidNumber": cid,
-                    "status": snapshot.cid_status.as_str(),
-                    "identityLevel": snapshot.identity_level(),
-                    "availableForRealName": snapshot.active_binding().is_some()
-                        && snapshot.registrar_cid_number.as_deref().is_some_and(|registry|
-                            entitybase::roles::registry_can_handle_person(auth_ctx.institution_cid_number.as_bytes(), registry, crate::citizens::chain_identity::is_first_identity(&snapshot))),
+                    "cidNumber": cid, "status": identity.cid_status.as_str(),
+                    "identityLevel": identity.identity_level(),
+                    "availableForRealName": identity.active_binding().is_some() && first_identity,
                 }));
             }
-            Some(Err(error)) => {
-                tracing::warn!(%error, "read citizen CID failed");
-                chain_unavailable = true;
-            }
-            None if !page.items.is_empty() => {
-                let cids = page.items.iter().map(|row| row.cid_number.as_str()).collect::<Vec<_>>();
-                match finalized_directory::read_finalized_citizen_directory(&cids).await {
-                    Ok(directory) => {
-                        registrars = directory.registrars;
-                        identity_levels = directory.identity_levels;
-                    }
-                    Err(error) => {
-                        tracing::warn!(%error, "read citizen registrars failed");
-                        chain_unavailable = true;
-                    }
-                }
-            }
-            None => {}
+            let directory = match finalized_directory::read_finalized_citizen_directory(&mut items, &view).await {
+                Ok(directory) => directory,
+                Err(error) => return unavailable(error),
+            };
+            return Json(ApiResponse { code: 0, message: "ok".into(), data: serde_json::json!({
+                "items": items, "pageSize": size, "nextCursor": null, "hasMore": false,
+                "registrars": directory.registrars, "identityLevels": directory.identity_levels,
+                "chainLookup": lookup, "chainUnavailable": false,
+            }) }).into_response();
         }
 
-        Json(ApiResponse {
-            code: 0,
-            message: "ok".to_string(),
-            data: serde_json::json!({
-                "items": page.items,
-                "pageSize": page.page_size,
-                "nextCursor": page.next_cursor,
-                "hasMore": page.has_more,
-                "registrars": registrars,
-                "identityLevels": identity_levels,
-                "chainLookup": lookup,
-                "chainUnavailable": chain_unavailable,
-            }),
-        }).into_response()
+        let records = match finalized_directory::records(&view).await {
+            Ok(records) => records,
+            Err(error) => return unavailable(error),
+        };
+        let mut owned = Vec::new();
+        let mut self_registered = Vec::new();
+        for (cid, record) in records.iter() {
+            if belongs_to_registry(record, registry, &province, city, town) {
+                owned.push((record.registered_at, cid.clone()));
+            } else if federal && record.registrar.as_slice() == b"SELF" {
+                // 自助首登沿用既有档案入口，不把全国未登记的自主占号加入列表。
+                self_registered.push((record.registered_at, cid.clone()));
+            }
+        }
+
+        let registrar = auth_ctx.institution_cid_number.clone();
+        let db = state.db.clone();
+        let result = tokio::task::spawn_blocking(move || {
+            let db = db.worker_database(&registrar, onpsql::institution::Application::Registry)?;
+            directory_page(&db, owned, &self_registered, query.cursor.as_deref(), size)
+        }).await.map_err(|error| error.to_string()).and_then(|page| page);
+        let (mut items, next_cursor) = match result {
+            Ok(page) => page,
+            Err(error) if error == "invalid page cursor" => return api_error(StatusCode::BAD_REQUEST, 1001, "invalid page cursor"),
+            Err(error) => return unavailable(error),
+        };
+        let directory = match finalized_directory::read_finalized_citizen_directory(&mut items, &view).await {
+            Ok(directory) => directory,
+            Err(error) => return unavailable(error),
+        };
+        Json(ApiResponse { code: 0, message: "ok".into(), data: serde_json::json!({
+            "items": items, "pageSize": size, "nextCursor": next_cursor, "hasMore": next_cursor.is_some(),
+            "registrars": directory.registrars, "identityLevels": directory.identity_levels,
+            "chainLookup": null, "chainUnavailable": false,
+        }) }).into_response()
+    }
+
+    fn belongs_to_registry(
+        record: &finalized_directory::Person, registry: &[u8],
+        provinces: &Option<Vec<&str>>, city: Option<&str>, town: Option<&str>,
+    ) -> bool {
+        record.registrar.as_slice() == registry
+            && residence_in_scope(&record.area[0], &record.area[1], provinces, city)
+            && town.is_none_or(|code| record.area[2] == code.as_bytes())
+    }
+
+    #[cfg(test)]
+    registry_citizens_tests!(citizens_directory);
+
+    fn residence_in_scope(
+        province: &[u8], city: &[u8], provinces: &Option<Vec<&str>>, expected_city: Option<&str>,
+    ) -> bool {
+        provinces.as_ref().is_none_or(|allowed| allowed.iter().any(|code| code.as_bytes() == province))
+            && expected_city.is_none_or(|code| code.as_bytes() == city)
+    }
+
+    /// 先确定本页链上 CID，再补读档案。异步建档只改变行的内容。
+    pub(super) fn directory_page(
+        db: &Db, mut owned: Vec<(u32, String)>, self_registered: &[(u32, String)],
+        cursor: Option<&str>, size: usize,
+    ) -> Result<(Vec<serde_json::Value>, Option<String>), String> {
+        if !self_registered.is_empty() {
+            let cids: Vec<_> = self_registered.iter().map(|(_, cid)| cid.as_str()).collect();
+            let archived: std::collections::HashSet<String> = db.with_client(|conn| {
+                let rows = conn.read_rows(nodeon::sql::citizens::LIST_ARCHIVED_CITIZEN_CIDS_SELECT, &[&cids])
+                    .map_err(|error| error.to_string())?;
+                Ok(rows.into_iter().map(|row| row.get(0)).collect())
+            })?;
+            owned.extend(self_registered.iter().filter(|(_, cid)| archived.contains(cid)).cloned());
+        }
+
+        let (page, next) = directory_window(&mut owned, cursor, size)?;
+        if page.is_empty() {
+            return Ok((Vec::new(), next));
+        }
+        let cids = page.iter().map(|(_, cid)| cid.clone()).collect();
+        let archives = db.list_citizens_page("", None, None, None, None, page.len(), Some(cids))?;
+        let mut archived: std::collections::HashMap<_, _> =
+            archives.items.into_iter().map(|row| (row.cid_number.clone(), row)).collect();
+        let items = page.iter().map(|(_, cid)| match archived.remove(cid) {
+            Some(row) => serde_json::to_value(row).map_err(|error| error.to_string()),
+            None => Ok(serde_json::json!({ "id": null, "cidNumber": cid })),
+        }).collect::<Result<Vec<_>, _>>()?;
+        Ok((items, next))
+    }
+
+    /// 游标只绑定链上排序键，游标对应的人迁出后仍能确定下一页边界。
+    fn directory_window<'a>(
+        owned: &'a mut [(u32, String)], cursor: Option<&str>, size: usize,
+    ) -> Result<(&'a [(u32, String)], Option<String>), String> {
+        owned.sort_unstable_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        let start = if let Some(cursor) = cursor {
+            let (height_text, cid) = cursor.split_once(':').ok_or("invalid page cursor")?;
+            let height: u32 = height_text.parse().map_err(|_| "invalid page cursor")?;
+            if height.to_string() != height_text || nodeon::cid::canonical_person_search_cid(cid).as_deref() != Some(cid) {
+                return Err("invalid page cursor".into());
+            }
+            owned.partition_point(|(block, key)| *block > height || (*block == height && key.as_str() <= cid))
+        } else {
+            0
+        };
+        let end = start.saturating_add(size).min(owned.len());
+        let page = &owned[start..end];
+        let next = page.last().filter(|_| end < owned.len()).map(|(height, cid)| format!("{height}:{cid}"));
+        Ok((page, next))
     }
 
     type CitizenQueryScope = (Option<Vec<&'static str>>, Option<&'static str>, Option<&'static str>);
@@ -3384,6 +3565,7 @@ pub(crate) mod model {
         pub(crate) page_size: Option<usize>,
         pub(crate) limit: Option<usize>,
         pub(crate) offset: Option<usize>,
+        pub(crate) min_finalized_block: Option<u32>,
     }
 
     #[derive(Deserialize)]

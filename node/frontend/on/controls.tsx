@@ -256,7 +256,7 @@ type DirectoryPagerProps = {
 
 /** 返回图标取自公民链资源包，按钮或链接保留自己的可访问名称。 */
 export function BackArrow() {
-  return <img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" style={{ verticalAlign: 'middle' }} />;
+  return <img src={leftArrow} width={12} height={12} alt="" aria-hidden="true" style={{ verticalAlign: 'middle' }} />;
 }
 
 export function DirectoryPager({ page, busy, first, previous, next, header = false, pageLimit = 10 }: DirectoryPagerProps) {

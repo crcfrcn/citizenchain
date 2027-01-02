@@ -178,6 +178,22 @@ impl genesis::core_const::OnchainFeeCharger<AccountId32, Balance> for TestOnchai
 /// 这里只验证 pallet 边界；注册局辖区规则由 runtime 配置层测试负责。 / Only the pallet boundary is verified here; the rules under the jurisdiction of the registry are the responsibility of the runtime configuration layer test.
 pub struct TestRegistryAuthority;
 impl entitybase::RegistryAuthority<AccountId32> for TestRegistryAuthority {
+    fn wallet_binding_state(signer: &AccountId32) -> Option<[u8; 32]> {
+        use voteengine::CitizenIdentityReader;
+        TestCitizenIdentityReader::person_cid(signer)
+            .map(|cid| sp_io::hashing::blake2_256(&cid))
+    }
+
+    fn can_change_registration(
+        who: &AccountId32, source: &[u8], role: &[u8], destination: &[u8], area: &[u8; 5],
+    ) -> bool {
+        who == &registrar() && source == b"GD001-FRG00-000000001-2026"
+            && role == b"REGISTRY-ROLE"
+            && (destination == source || genesis::cid::official::city_registry_cid(area)
+                .is_some_and(|cid| cid.as_bytes() == destination))
+            && genesis::cid::country::area::city_area(area).is_some()
+    }
+
     fn can_register_institution_origin(
         registrar_account_id: &AccountId32,
         actor_cid_number: &[u8],
@@ -613,6 +629,32 @@ fn fixture_person(wallet: &AccountId32, kind: &str) -> voteengine::CidNumber {
     let person_cid = generated_cid(&alloc::format!("fixture-person-{wallet:?}"), kind);
     bind_test_wallet(&person_cid, wallet.clone());
     person_cid
+}
+
+fn submit_registration_names(
+    cid: &pallet::CidNumberOf<Test>, names: [pallet::AccountNameOf<Test>; 6],
+) -> sp_runtime::DispatchResult {
+    use frame_support::traits::UnixTime;
+    use voteengine::CitizenIdentityReader;
+    let source = pallet::InstitutionRegistrarByCid::<Test>::get(cid).unwrap();
+    let rep = pallet::Institutions::<Test>::get(cid).unwrap().legal_representative.unwrap();
+    let signer = TestCitizenIdentityReader::person_account(&rep.person_cid).unwrap();
+    let change = crate::RegistrationChange {
+        registrar: source.clone(),
+        area: PrivateEntity::registration_area(cid).unwrap(),
+        names: Some(names),
+        trade: None,
+        signer_binding: <TestRegistryAuthority as entitybase::RegistryAuthority<_>>::wallet_binding_state(&signer).unwrap(),
+        signer,
+        role: b"LR".to_vec().try_into().unwrap(),
+        expected: PrivateEntity::registration_change_state(cid).unwrap(),
+        expires_at: TestTimeProvider::now().as_secs() + 60,
+    };
+    let signature = change.authorization(&System::block_hash(0), cid, &source).to_vec().try_into().unwrap();
+    PrivateEntity::update_institution(
+        RuntimeOrigin::signed(registrar()), cid.clone(), source,
+        b"REGISTRY-ROLE".to_vec().try_into().unwrap(), change, signature,
+    )
 }
 
 fn bind_test_wallet(person_cid: &voteengine::CidNumber, wallet: AccountId32) {

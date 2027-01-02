@@ -208,11 +208,12 @@
   gap: 8px;
   margin-inline-start: auto;
 }
-.institution-overview .offbank-overview-actions .institution-overview-role-button {
+.institution-overview .offbank-overview-actions .institution-overview-role-button:not(.offbank-personnel-button) {
   box-sizing: border-box;
   width: 90px;
   min-width: 90px;
 }
+.offbank-personnel-button { white-space: nowrap; }
 .offbank-settings-table { width: 100%; border-collapse: collapse; }
 .offbank-settings-table th, .offbank-settings-table td {
   border-bottom: 1px solid var(--border);

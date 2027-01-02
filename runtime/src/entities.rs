@@ -25,9 +25,34 @@ fn private_registration_name_matches(cid: &identity::CidNumberBound, family: &[u
 }
 
 impl entitybase::RegistryAuthority<AccountId> for RuntimeRegistryAuthority {
+    fn wallet_binding_state(signer: &AccountId) -> Option<[u8; 32]> {
+        crate::Identity::wallet_binding_state(signer)
+    }
+
     fn can_initialize_registration_roles(actor: &[u8]) -> bool {
         PublicEntity::federal_registration_can_initialize_roles(actor)
             || PublicEntity::city_registration_can_initialize_roles(actor)
+    }
+
+    fn can_change_registration(
+        who: &AccountId, source: &[u8], role: &[u8], destination: &[u8], area: &[u8; 5],
+    ) -> bool {
+        let now = crate::System::block_number();
+        if !Self::can_initialize_registration_roles(source)
+            || !is_registry_business_officer(who, source, role)
+            || institution_role_directory(destination) != Some(true)
+            || entitybase::institution::closing::stopped(source, now)
+            || entitybase::institution::closing::stopped(destination, now)
+            || genesis::cid::country::area::city_area(area).is_none()
+        {
+            return false;
+        }
+        if destination == genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes() {
+            return true;
+        }
+        PublicEntity::city_registration_can_initialize_roles(destination)
+            && genesis::cid::number::cid_scope_codes(destination)
+                .is_ok_and(|(province, city)| province == area[..2] && city == area[2..])
     }
 
     fn registry_appointment_signers(
@@ -41,7 +66,17 @@ impl entitybase::RegistryAuthority<AccountId> for RuntimeRegistryAuthority {
         use entitybase::institution_governance::RegistryAppointmentAuthority;
         match RegistryAppointmentAuthority::for_actor(actor, target)? {
             RegistryAppointmentAuthority::Federal => PublicEntity::federal_appointment_signers(who, actor, role, registrar),
-            RegistryAppointmentAuthority::City => PublicEntity::city_appointment_signers(who, actor, role, target, target_code, registrar),
+            RegistryAppointmentAuthority::City => {
+                if institution_role_directory(target) == Some(false) {
+                    let cid = privateentity::CidNumberOf::<Runtime>::try_from(target.to_vec()).ok()?;
+                    let [p0, p1, c0, c1, c2] = PrivateEntity::registration_area(&cid)?;
+                    PublicEntity::city_appointment_signers_at(
+                        who, actor, role, target, target_code, registrar, ([p0, p1], [c0, c1, c2]),
+                    )
+                } else {
+                    PublicEntity::city_appointment_signers(who, actor, role, target, target_code, registrar)
+                }
+            }
         }
     }
 
@@ -282,6 +317,14 @@ pub struct RuntimeCitizenIdentityAuthority;
 impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf<Runtime>>
     for RuntimeCitizenIdentityAuthority
 {
+    fn can_change_residence(
+        who: &AccountId, source: &[u8], role: &[u8], destination: &[u8], area: &[u8; 5],
+    ) -> bool {
+        <RuntimeRegistryAuthority as entitybase::RegistryAuthority<AccountId>>::can_change_registration(
+            who, source, role, destination, area,
+        )
+    }
+
     fn can_manage_voting_identity(
         registrar: &AccountId,
         actor_cid_number: &[u8],

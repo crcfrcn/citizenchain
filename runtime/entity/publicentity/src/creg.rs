@@ -3,7 +3,7 @@
 use entitybase::{
     configuration::ConfigurationSigner,
     roles::{
-        appointment_in_scope, is_registry_commissioner_role, ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
+        appointment_in_scope_at, is_registry_commissioner_role, ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
     },
     InstitutionRoleQuery,
 };
@@ -39,9 +39,23 @@ impl<T: Config> Pallet<T> {
         target_code: InstitutionCode,
         registrar: Option<&[u8]>,
     ) -> Option<Vec<ConfigurationSigner>> {
+        let scope = genesis::cid::number::cid_scope_codes(target).ok()?;
+        Self::city_appointment_signers_at(who, actor, role, target, target_code, registrar, scope)
+    }
+
+    /// 私权机构迁址后以当前注册地校验市局任免辖区。
+    pub fn city_appointment_signers_at(
+        who: &T::AccountId,
+        actor: &[u8],
+        role: &[u8],
+        target: &[u8],
+        target_code: InstitutionCode,
+        registrar: Option<&[u8]>,
+        scope: ([u8; 2], [u8; 3]),
+    ) -> Option<Vec<ConfigurationSigner>> {
         if registrar != Some(actor)
             || role != ROLE_CODE_CITY_REGISTRY_COMMISSIONER
-            || !appointment_in_scope(actor, role, target, target_code)
+            || !appointment_in_scope_at(actor, role, target, target_code, scope)
             || !Self::city_registration_can_initialize_roles(actor)
             || !Self::is_active_assignment(actor, who, role)
         {
