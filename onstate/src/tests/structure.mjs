@@ -377,7 +377,7 @@ test('途遇餐饮离线核对按合并后的锁报告缺件',()=>{
   mkdirSync(join(resources,'frontend'),{recursive:true});
   writeFileSync(join(resources,'modules.json'),JSON.stringify([{id:'tuyufood'}]));
   writeFileSync(join(resources,'frontend/index.html'),'<div id="root"></div>');
-  assert.throws(()=>validateResources(resources,{id:'tuyufood'},'macos',2),/餐饮运行件缺少包内资源/u);
+  assert.throws(()=>validateResources(resources,{id:'tuyufood'},'macos',2),{message:'tuyufood 运行件缺少包内资源：runtime.py'});
  }finally{rmSync(root,{recursive:true,force:true});}
 });
 test('链上应用整包、独立模块和公共宿主沿用各自的编译与装配路径',async()=>{
@@ -799,7 +799,7 @@ test('原HTTP方法路径、路由分区和迁移后的handler归属逐项一致
  })));
  assert.match(text,/routes\.extend\(crate::onauth::platform_routes\(\)\)/u);
  const merchant=readFileSync(join(root,'onapp/src/web.rs'),'utf8');
- assert.match(merchant,/MerchantLogin \{/u);
+ assert.match(merchant,/\.merge\(MerchantLogin::new\(&state\.auth, state\.module\.clone\(\)\)\.routes\(\)\)/u);
  assert.doesNotMatch(merchant,/\/api\/onapp\/(?:challenge|login)"/u);
  assert.deepEqual(ordered(actual),ordered(expected.routes));
  const layers=[...text.matchAll(/(institution|recipient) = \1\.route_layer\(\s*middleware::from_fn_with_state\(\s*state\.clone\(\),\s*([\w:]+)/gu)];
@@ -920,7 +920,9 @@ test('业务层的 PostgreSQL 执行由 onpsql 提供',()=>{
 test('注册局注销的事件、事务及文件清理入口归属对应模块',()=>{
  const owner=layout.registryCleanup;
  assert.match(source(owner.events),/pub fn collect_entity_projection_cids/u);
- assert.equal((source(owner.projection).match(/collect_entity_projection_cids\(/gu)??[]).length,1);
+ const projection=source(owner.projection);
+ assert.match(projection,/async fn directory_changes\([\s\S]*?let changes = collect_entity_projection_cids\(&events\)\?;/u);
+ assert.match(projection,/async fn project_entities_once\([\s\S]*?let changes = onstate::client::indexer::event_parser::collect_entity_projection_cids\(&events\)\?;/u);
  assert.match(source(owner.projection),/registry_projection::deregister\(&mut tx/u);
  assert.doesNotMatch(source(owner.projection),/remove_file\(|fn remove_deregistered/u);
  assert.match(source(owner.files),/registry_projection::claim\(conn\)/u);
