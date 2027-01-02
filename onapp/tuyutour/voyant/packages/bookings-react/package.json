@@ -1,0 +1,326 @@
+{
+  "name": "@voyant-travel/bookings-react",
+  "version": "0.313.0",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/bookings-react"
+  },
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./provider": "./src/provider.tsx",
+    "./hooks": "./src/hooks/index.ts",
+    "./client": "./src/client.ts",
+    "./query-keys": "./src/query-keys.ts",
+    "./ui": "./src/ui.ts",
+    "./styles.css": "./src/styles.css",
+    "./requirements": "./src/requirements/index.ts",
+    "./requirements/provider": "./src/requirements/provider.tsx",
+    "./requirements/hooks": "./src/requirements/hooks/index.ts",
+    "./requirements/client": "./src/requirements/client.ts",
+    "./requirements/query-keys": "./src/requirements/query-keys.ts",
+    "./requirements/ui": "./src/requirements/ui.ts",
+    "./requirements/styles.css": "./src/requirements/styles.css",
+    "./requirements/i18n": "./src/requirements/i18n/index.ts",
+    "./requirements/i18n/en": "./src/requirements/i18n/en.ts",
+    "./requirements/i18n/ro": "./src/requirements/i18n/ro.ts",
+    "./requirements/components/*": "./src/requirements/components/*.tsx",
+    "./i18n": "./src/i18n/index.ts",
+    "./i18n/en": "./src/i18n/en.ts",
+    "./i18n/ro": "./src/i18n/ro.ts",
+    "./journey": "./src/journey/index.ts",
+    "./public-api": "./src/public-api/index.ts",
+    "./extras": "./src/extras.ts",
+    "./admin": "./src/admin/index.tsx",
+    "./admin/*": "./src/admin/*.tsx",
+    "./components/*": "./src/components/*.tsx"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo tsconfig.build.tsbuildinfo",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run --passWithNoTests"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.0.0",
+    "@tanstack/react-table": "^8.0.0",
+    "@voyant-travel/accommodations": "workspace:^",
+    "@voyant-travel/admin": "workspace:^",
+    "@voyant-travel/bookings": "workspace:^",
+    "@voyant-travel/bookings-contracts": "workspace:^",
+    "@voyant-travel/catalog": "workspace:^",
+    "@voyant-travel/catalog-react": "workspace:^",
+    "@voyant-travel/distribution-react": "workspace:^",
+    "@voyant-travel/relationships-react": "workspace:^",
+    "@voyant-travel/finance": "workspace:^",
+    "@voyant-travel/finance-react": "workspace:^",
+    "@voyant-travel/identity-react": "workspace:^",
+    "@voyant-travel/legal-react": "workspace:^",
+    "@voyant-travel/commerce-react": "workspace:^",
+    "@voyant-travel/cruises": "workspace:^",
+    "@voyant-travel/inventory-react": "workspace:^",
+    "@voyant-travel/inventory": "workspace:^",
+    "@voyant-travel/public-api-react": "workspace:^",
+    "@voyant-travel/ui": "workspace:^",
+    "lucide-react": "^0.475.0 || ^1.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "react-hook-form": "^7.80.0",
+    "zod": "^4.0.0",
+    "@voyant-travel/operations-react": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-table": {
+      "optional": true
+    },
+    "@voyant-travel/accommodations": {
+      "optional": true
+    },
+    "@voyant-travel/admin": {
+      "optional": true
+    },
+    "@voyant-travel/catalog": {
+      "optional": true
+    },
+    "@voyant-travel/catalog-react": {
+      "optional": true
+    },
+    "@voyant-travel/distribution-react": {
+      "optional": true
+    },
+    "@voyant-travel/relationships-react": {
+      "optional": true
+    },
+    "@voyant-travel/finance-react": {
+      "optional": true
+    },
+    "@voyant-travel/finance": {
+      "optional": true
+    },
+    "@voyant-travel/identity-react": {
+      "optional": true
+    },
+    "@voyant-travel/legal-react": {
+      "optional": true
+    },
+    "@voyant-travel/commerce-react": {
+      "optional": true
+    },
+    "@voyant-travel/cruises": {
+      "optional": true
+    },
+    "@voyant-travel/inventory-react": {
+      "optional": true
+    },
+    "@voyant-travel/inventory": {
+      "optional": true
+    },
+    "@voyant-travel/public-api-react": {
+      "optional": true
+    },
+    "@voyant-travel/ui": {
+      "optional": true
+    },
+    "lucide-react": {
+      "optional": true
+    },
+    "react-hook-form": {
+      "optional": true
+    },
+    "@voyant-travel/operations-react": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@voyant-travel/catalog-contracts": "workspace:^",
+    "@voyant-travel/i18n": "workspace:^",
+    "@voyant-travel/products-contracts": "workspace:^",
+    "@voyant-travel/react": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "sonner": "^2.0.7"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "^5.101.2",
+    "@tanstack/react-table": "^8.21.3",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@voyant-travel/accommodations": "workspace:^",
+    "@voyant-travel/admin": "workspace:^",
+    "@voyant-travel/bookings": "workspace:^",
+    "@voyant-travel/bookings-contracts": "workspace:^",
+    "@voyant-travel/catalog": "workspace:^",
+    "@voyant-travel/catalog-react": "workspace:^",
+    "@voyant-travel/distribution-react": "workspace:^",
+    "@voyant-travel/relationships-react": "workspace:^",
+    "@voyant-travel/finance": "workspace:^",
+    "@voyant-travel/finance-react": "workspace:^",
+    "@voyant-travel/identity-react": "workspace:^",
+    "@voyant-travel/legal-react": "workspace:^",
+    "@voyant-travel/commerce-react": "workspace:^",
+    "@voyant-travel/cruises": "workspace:^",
+    "@voyant-travel/inventory-react": "workspace:^",
+    "@voyant-travel/inventory": "workspace:^",
+    "@voyant-travel/react": "workspace:^",
+    "@voyant-travel/public-api-react": "workspace:^",
+    "@voyant-travel/ui": "workspace:^",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "lucide-react": "^1.23.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "react-hook-form": "^7.80.0",
+    "sonner": "^2.0.7",
+    "typescript": "catalog:",
+    "vitest": "catalog:",
+    "zod": "catalog:",
+    "@voyant-travel/operations-react": "workspace:^"
+  },
+  "files": [
+    "dist",
+    "src/styles.css",
+    "src/requirements/styles.css"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./provider": {
+        "types": "./dist/provider.d.ts",
+        "import": "./dist/provider.js",
+        "default": "./dist/provider.js"
+      },
+      "./hooks": {
+        "types": "./dist/hooks/index.d.ts",
+        "import": "./dist/hooks/index.js",
+        "default": "./dist/hooks/index.js"
+      },
+      "./client": {
+        "types": "./dist/client.d.ts",
+        "import": "./dist/client.js",
+        "default": "./dist/client.js"
+      },
+      "./query-keys": {
+        "types": "./dist/query-keys.d.ts",
+        "import": "./dist/query-keys.js",
+        "default": "./dist/query-keys.js"
+      },
+      "./ui": {
+        "types": "./dist/ui.d.ts",
+        "import": "./dist/ui.js",
+        "default": "./dist/ui.js"
+      },
+      "./styles.css": {
+        "default": "./src/styles.css"
+      },
+      "./requirements": {
+        "types": "./dist/requirements/index.d.ts",
+        "import": "./dist/requirements/index.js",
+        "default": "./dist/requirements/index.js"
+      },
+      "./requirements/provider": {
+        "types": "./dist/requirements/provider.d.ts",
+        "import": "./dist/requirements/provider.js",
+        "default": "./dist/requirements/provider.js"
+      },
+      "./requirements/hooks": {
+        "types": "./dist/requirements/hooks/index.d.ts",
+        "import": "./dist/requirements/hooks/index.js",
+        "default": "./dist/requirements/hooks/index.js"
+      },
+      "./requirements/client": {
+        "types": "./dist/requirements/client.d.ts",
+        "import": "./dist/requirements/client.js",
+        "default": "./dist/requirements/client.js"
+      },
+      "./requirements/query-keys": {
+        "types": "./dist/requirements/query-keys.d.ts",
+        "import": "./dist/requirements/query-keys.js",
+        "default": "./dist/requirements/query-keys.js"
+      },
+      "./requirements/ui": {
+        "types": "./dist/requirements/ui.d.ts",
+        "import": "./dist/requirements/ui.js",
+        "default": "./dist/requirements/ui.js"
+      },
+      "./requirements/styles.css": {
+        "default": "./src/requirements/styles.css"
+      },
+      "./requirements/i18n": {
+        "types": "./dist/requirements/i18n/index.d.ts",
+        "import": "./dist/requirements/i18n/index.js",
+        "default": "./dist/requirements/i18n/index.js"
+      },
+      "./requirements/i18n/en": {
+        "types": "./dist/requirements/i18n/en.d.ts",
+        "import": "./dist/requirements/i18n/en.js",
+        "default": "./dist/requirements/i18n/en.js"
+      },
+      "./requirements/i18n/ro": {
+        "types": "./dist/requirements/i18n/ro.d.ts",
+        "import": "./dist/requirements/i18n/ro.js",
+        "default": "./dist/requirements/i18n/ro.js"
+      },
+      "./requirements/components/*": {
+        "types": "./dist/requirements/components/*.d.ts",
+        "import": "./dist/requirements/components/*.js",
+        "default": "./dist/requirements/components/*.js"
+      },
+      "./i18n": {
+        "types": "./dist/i18n/index.d.ts",
+        "import": "./dist/i18n/index.js",
+        "default": "./dist/i18n/index.js"
+      },
+      "./i18n/en": {
+        "types": "./dist/i18n/en.d.ts",
+        "import": "./dist/i18n/en.js",
+        "default": "./dist/i18n/en.js"
+      },
+      "./i18n/ro": {
+        "types": "./dist/i18n/ro.d.ts",
+        "import": "./dist/i18n/ro.js",
+        "default": "./dist/i18n/ro.js"
+      },
+      "./journey": {
+        "types": "./dist/journey/index.d.ts",
+        "import": "./dist/journey/index.js",
+        "default": "./dist/journey/index.js"
+      },
+      "./public-api": {
+        "types": "./dist/public-api/index.d.ts",
+        "import": "./dist/public-api/index.js",
+        "default": "./dist/public-api/index.js"
+      },
+      "./extras": {
+        "types": "./dist/extras.d.ts",
+        "import": "./dist/extras.js",
+        "default": "./dist/extras.js"
+      },
+      "./admin": {
+        "types": "./dist/admin/index.d.ts",
+        "import": "./dist/admin/index.js",
+        "default": "./dist/admin/index.js"
+      },
+      "./components/*": {
+        "types": "./dist/components/*.d.ts",
+        "import": "./dist/components/*.js",
+        "default": "./dist/components/*.js"
+      },
+      "./admin/*": {
+        "types": "./dist/admin/*.d.ts",
+        "import": "./dist/admin/*.js",
+        "default": "./dist/admin/*.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "private": true
+}

@@ -1,0 +1,279 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Customer Accounts Admin API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/admin/customer-accounts/capabilities": {
+      "get": {
+        "operationId": "getCustomerAccountCapabilities",
+        "x-voyant-api-id": "@voyant-travel/auth#customer-accounts.api.admin",
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          }
+        },
+        "summary": "GET /v1/admin/customer-accounts/capabilities",
+        "tags": ["Customer accounts"],
+        "x-voyant-module": "customer-accounts",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/customer-accounts/settings": {
+      "get": {
+        "operationId": "getCustomerAccountSettings",
+        "x-voyant-api-id": "@voyant-travel/auth#customer-accounts.api.admin",
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          }
+        },
+        "summary": "GET /v1/admin/customer-accounts/settings",
+        "tags": ["Customer accounts"],
+        "x-voyant-module": "customer-accounts",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/customer-accounts/settings/methods": {
+      "put": {
+        "operationId": "updateCustomerAuthMethods",
+        "x-voyant-api-id": "@voyant-travel/auth#customer-accounts.api.admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "methods": {
+                    "type": "object",
+                    "properties": {
+                      "emailCode": {
+                        "type": "boolean"
+                      },
+                      "emailPassword": {
+                        "type": "boolean"
+                      },
+                      "google": {
+                        "type": "boolean"
+                      },
+                      "facebook": {
+                        "type": "boolean"
+                      },
+                      "apple": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": ["emailCode", "emailPassword", "google", "facebook", "apple"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["methods"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "400": {
+            "description": "HTTP 400"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          }
+        },
+        "summary": "PUT /v1/admin/customer-accounts/settings/methods",
+        "tags": ["Customer accounts"],
+        "x-voyant-module": "customer-accounts",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/customer-accounts/settings/account-policy": {
+      "put": {
+        "operationId": "updateCustomerAccountPolicy",
+        "x-voyant-api-id": "@voyant-travel/auth#customer-accounts.api.admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "accountPolicy": {
+                    "type": "object",
+                    "properties": {
+                      "allowedKinds": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "enum": ["personal", "business"]
+                        },
+                        "minItems": 1
+                      },
+                      "personalSignup": {
+                        "type": "string",
+                        "enum": ["open", "disabled"]
+                      },
+                      "businessOnboarding": {
+                        "type": "string",
+                        "enum": ["disabled", "open", "request", "invite-only"]
+                      }
+                    },
+                    "required": ["allowedKinds", "personalSignup", "businessOnboarding"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["accountPolicy"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "400": {
+            "description": "HTTP 400"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          }
+        },
+        "summary": "PUT /v1/admin/customer-accounts/settings/account-policy",
+        "tags": ["Customer accounts"],
+        "x-voyant-module": "customer-accounts",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/customer-accounts/provider-credentials": {
+      "get": {
+        "operationId": "listCustomerProviderCredentials",
+        "x-voyant-api-id": "@voyant-travel/auth#customer-accounts.api.admin",
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          }
+        },
+        "summary": "GET /v1/admin/customer-accounts/provider-credentials",
+        "tags": ["Customer accounts"],
+        "x-voyant-module": "customer-accounts",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/customer-accounts/provider-credentials/{provider}": {
+      "put": {
+        "operationId": "putCustomerProviderCredential",
+        "x-voyant-api-id": "@voyant-travel/auth#customer-accounts.api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["google", "facebook", "apple"]
+            },
+            "required": true,
+            "name": "provider",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "credentials": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  }
+                },
+                "required": ["credentials"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "HTTP 204"
+          },
+          "400": {
+            "description": "HTTP 400"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          }
+        },
+        "summary": "PUT /v1/admin/customer-accounts/provider-credentials/{provider}",
+        "tags": ["Customer accounts"],
+        "x-voyant-module": "customer-accounts",
+        "x-voyant-surface": "admin"
+      },
+      "delete": {
+        "operationId": "deleteCustomerProviderCredential",
+        "x-voyant-api-id": "@voyant-travel/auth#customer-accounts.api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["google", "facebook", "apple"]
+            },
+            "required": true,
+            "name": "provider",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "HTTP 204"
+          },
+          "400": {
+            "description": "HTTP 400"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          }
+        },
+        "summary": "DELETE /v1/admin/customer-accounts/provider-credentials/{provider}",
+        "tags": ["Customer accounts"],
+        "x-voyant-module": "customer-accounts",
+        "x-voyant-surface": "admin"
+      }
+    }
+  }
+}

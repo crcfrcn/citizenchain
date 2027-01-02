@@ -1,0 +1,204 @@
+{
+  "name": "@voyant-travel/flights",
+  "version": "0.240.6",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contract/types": "./src/contract/types.ts",
+    "./contract/adapter": "./src/contract/adapter.ts",
+    "./contract/schemas": "./src/contract/schemas.ts",
+    "./durable-action-runtime-port": "./src/durable-action-runtime-port.ts",
+    "./orchestration/fingerprint": "./src/orchestration/fingerprint.ts",
+    "./orchestration/fan-out": "./src/orchestration/fan-out.ts",
+    "./public-api-booking-lifecycle": "./src/public-api-booking-lifecycle.ts",
+    "./snapshot": "./src/snapshot.ts",
+    "./reference/contract": "./src/reference/contract.ts",
+    "./reference/fixtures": "./src/reference/fixtures.ts",
+    "./reference/local-postgres": "./src/reference/local-postgres.ts",
+    "./reference/static-bundle": "./src/reference/static-bundle.ts",
+    "./api-runtime": "./src/api-runtime.ts",
+    "./payment-integration": "./src/payment-integration.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./mcp-runtime": "./src/mcp-runtime.ts",
+    "./tools": "./src/mcp-runtime.ts",
+    "./voyant": "./src/voyant.ts",
+    "./openapi/admin": "./openapi/admin/flights.json",
+    "./transport-eligibility": "./src/transport-eligibility.ts"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createFlightsRuntimePortContribution"
+    },
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "schema": "./reference/local-postgres",
+    "requiresSchemas": [
+      "@voyant-travel/db",
+      "@voyant-travel/finance"
+    ]
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "db:generate": "drizzle-kit generate --config=drizzle.migrations.config.ts --name=flights_baseline && node ../../scripts/migrations/guard-create-type.mjs ./migrations && node ../../scripts/migrations/ensure-extensions.mjs ./migrations",
+    "generate:openapi": "node --import tsx scripts/generate-openapi.ts && biome format --write openapi/admin/flights.json",
+    "lint": "biome check src/",
+    "prepack": "pnpm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./contract/types": {
+        "types": "./dist/contract/types.d.ts",
+        "import": "./dist/contract/types.js",
+        "default": "./dist/contract/types.js"
+      },
+      "./contract/adapter": {
+        "types": "./dist/contract/adapter.d.ts",
+        "import": "./dist/contract/adapter.js",
+        "default": "./dist/contract/adapter.js"
+      },
+      "./contract/schemas": {
+        "types": "./dist/contract/schemas.d.ts",
+        "import": "./dist/contract/schemas.js",
+        "default": "./dist/contract/schemas.js"
+      },
+      "./durable-action-runtime-port": {
+        "types": "./dist/durable-action-runtime-port.d.ts",
+        "import": "./dist/durable-action-runtime-port.js",
+        "default": "./dist/durable-action-runtime-port.js"
+      },
+      "./orchestration/fingerprint": {
+        "types": "./dist/orchestration/fingerprint.d.ts",
+        "import": "./dist/orchestration/fingerprint.js",
+        "default": "./dist/orchestration/fingerprint.js"
+      },
+      "./orchestration/fan-out": {
+        "types": "./dist/orchestration/fan-out.d.ts",
+        "import": "./dist/orchestration/fan-out.js",
+        "default": "./dist/orchestration/fan-out.js"
+      },
+      "./public-api-booking-lifecycle": {
+        "types": "./dist/public-api-booking-lifecycle.d.ts",
+        "import": "./dist/public-api-booking-lifecycle.js",
+        "default": "./dist/public-api-booking-lifecycle.js"
+      },
+      "./snapshot": {
+        "types": "./dist/snapshot.d.ts",
+        "import": "./dist/snapshot.js",
+        "default": "./dist/snapshot.js"
+      },
+      "./reference/contract": {
+        "types": "./dist/reference/contract.d.ts",
+        "import": "./dist/reference/contract.js",
+        "default": "./dist/reference/contract.js"
+      },
+      "./reference/fixtures": {
+        "types": "./dist/reference/fixtures.d.ts",
+        "import": "./dist/reference/fixtures.js",
+        "default": "./dist/reference/fixtures.js"
+      },
+      "./reference/local-postgres": {
+        "types": "./dist/reference/local-postgres.d.ts",
+        "import": "./dist/reference/local-postgres.js",
+        "default": "./dist/reference/local-postgres.js"
+      },
+      "./reference/static-bundle": {
+        "types": "./dist/reference/static-bundle.d.ts",
+        "import": "./dist/reference/static-bundle.js",
+        "default": "./dist/reference/static-bundle.js"
+      },
+      "./api-runtime": {
+        "types": "./dist/api-runtime.d.ts",
+        "import": "./dist/api-runtime.js",
+        "default": "./dist/api-runtime.js"
+      },
+      "./payment-integration": {
+        "types": "./dist/payment-integration.d.ts",
+        "import": "./dist/payment-integration.js",
+        "default": "./dist/payment-integration.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./mcp-runtime": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./tools": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./openapi/admin": "./openapi/admin/flights.json",
+      "./transport-eligibility": {
+        "types": "./dist/transport-eligibility.d.ts",
+        "default": "./dist/transport-eligibility.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/action-ledger": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/finance": "workspace:^",
+    "@voyant-travel/catalog": "workspace:^",
+    "@voyant-travel/catalog-contracts": "workspace:^",
+    "@voyant-travel/flights-contracts": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/tools": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/flights"
+  },
+  "private": true
+}

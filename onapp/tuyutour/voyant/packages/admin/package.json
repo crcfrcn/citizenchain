@@ -1,0 +1,285 @@
+{
+  "name": "@voyant-travel/admin",
+  "version": "0.138.2",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./styles.css": "./src/styles.css",
+    "./app": "./src/app/index.ts",
+    "./app/root": "./src/app/root.tsx",
+    "./app/router": "./src/app/router.tsx",
+    "./app/workspace": "./src/app/workspace.tsx",
+    "./app/extension-routes": "./src/app/extension-routes.tsx",
+    "./components/admin-breadcrumbs": "./src/components/admin-breadcrumbs.tsx",
+    "./components/admin-nav-group": "./src/components/admin-nav-group.tsx",
+    "./components/admin-nav-link": "./src/components/admin-nav-link.tsx",
+    "./components/admin-page-head": "./src/components/admin-page-head.tsx",
+    "./components/admin-widget-slot": "./src/components/admin-widget-slot.tsx",
+    "./components/operator-admin-bootstrap-gate": "./src/components/operator-admin-bootstrap-gate.tsx",
+    "./components/operator-admin-page-shell": "./src/components/operator-admin-page-shell.tsx",
+    "./components/operator-admin-sidebar": "./src/components/operator-admin-sidebar.tsx",
+    "./components/operator-admin-user-menu": "./src/components/operator-admin-user-menu.tsx",
+    "./dashboard": "./src/dashboard/dashboard-page.tsx",
+    "./dashboard/query-options": "./src/dashboard/dashboard-query-options.ts",
+    "./dashboard/layout": "./src/dashboard/dashboard-layout.ts",
+    "./dashboard/skeleton": "./src/dashboard/dashboard-skeleton.tsx",
+    "./extensions": "./src/extensions.ts",
+    "./navigation/destinations": "./src/navigation/destinations.tsx",
+    "./navigation/operator-navigation": "./src/navigation/operator-navigation.ts",
+    "./navigation/preferences": "./src/navigation/preferences.ts",
+    "./providers/admin-extensions": "./src/providers/admin-extensions.tsx",
+    "./providers/locale-preferences": "./src/providers/locale-preferences.tsx",
+    "./providers/operator-admin-shell": "./src/providers/operator-admin-shell.tsx",
+    "./providers/operator-admin-messages": "./src/providers/operator-admin-messages.tsx",
+    "./providers/theme": "./src/providers/theme.tsx",
+    "./providers/locale": "./src/providers/locale.tsx",
+    "./providers/query-client": "./src/providers/query-client.ts",
+    "./providers/admin-provider": "./src/providers/admin-provider.tsx",
+    "./lib/i18n": "./src/lib/i18n.tsx",
+    "./lib/initials": "./src/lib/initials.ts",
+    "./types": "./src/types.ts",
+    "./ui-extensions": "./src/ui-extensions/index.ts",
+    "./ui-extensions/registry": "./src/ui-extensions/registry.ts"
+  },
+  "scripts": {
+    "build": "pnpm run clean && tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig*.tsbuildinfo",
+    "prepack": "pnpm run build",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run --passWithNoTests"
+  },
+  "peerDependencies": {
+    "@tanstack/react-query": "^5.0.0",
+    "@tanstack/react-router": "^1.0.0",
+    "@voyant-travel/ui": "workspace:^",
+    "lucide-react": "^0.475.0 || ^1.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "recharts": "^3.0.0"
+  },
+  "dependencies": {
+    "@voyant-travel/admin-extension-sdk": "workspace:^",
+    "@voyant-travel/i18n": "workspace:^",
+    "@voyant-travel/react": "workspace:^",
+    "@voyant-travel/types": "workspace:^"
+  },
+  "devDependencies": {
+    "@tanstack/react-query": "^5.101.2",
+    "@tanstack/react-router": "^1.170.17",
+    "@testing-library/react": "^16.0.0",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "@voyant-travel/ui": "workspace:^",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "jsdom": "^29.1.1",
+    "lucide-react": "^1.23.0",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "recharts": "3.9.1",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "files": [
+    "dist",
+    "src/styles.css"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./styles.css": {
+        "default": "./src/styles.css"
+      },
+      "./app": {
+        "types": "./dist/app/index.d.ts",
+        "import": "./dist/app/index.js",
+        "default": "./dist/app/index.js"
+      },
+      "./app/root": {
+        "types": "./dist/app/root.d.ts",
+        "import": "./dist/app/root.js",
+        "default": "./dist/app/root.js"
+      },
+      "./app/router": {
+        "types": "./dist/app/router.d.ts",
+        "import": "./dist/app/router.js",
+        "default": "./dist/app/router.js"
+      },
+      "./app/workspace": {
+        "types": "./dist/app/workspace.d.ts",
+        "import": "./dist/app/workspace.js",
+        "default": "./dist/app/workspace.js"
+      },
+      "./app/extension-routes": {
+        "types": "./dist/app/extension-routes.d.ts",
+        "import": "./dist/app/extension-routes.js",
+        "default": "./dist/app/extension-routes.js"
+      },
+      "./components/admin-breadcrumbs": {
+        "types": "./dist/components/admin-breadcrumbs.d.ts",
+        "import": "./dist/components/admin-breadcrumbs.js",
+        "default": "./dist/components/admin-breadcrumbs.js"
+      },
+      "./components/admin-nav-group": {
+        "types": "./dist/components/admin-nav-group.d.ts",
+        "import": "./dist/components/admin-nav-group.js",
+        "default": "./dist/components/admin-nav-group.js"
+      },
+      "./components/admin-nav-link": {
+        "types": "./dist/components/admin-nav-link.d.ts",
+        "import": "./dist/components/admin-nav-link.js",
+        "default": "./dist/components/admin-nav-link.js"
+      },
+      "./components/admin-page-head": {
+        "types": "./dist/components/admin-page-head.d.ts",
+        "import": "./dist/components/admin-page-head.js",
+        "default": "./dist/components/admin-page-head.js"
+      },
+      "./components/admin-widget-slot": {
+        "types": "./dist/components/admin-widget-slot.d.ts",
+        "import": "./dist/components/admin-widget-slot.js",
+        "default": "./dist/components/admin-widget-slot.js"
+      },
+      "./components/operator-admin-bootstrap-gate": {
+        "types": "./dist/components/operator-admin-bootstrap-gate.d.ts",
+        "import": "./dist/components/operator-admin-bootstrap-gate.js",
+        "default": "./dist/components/operator-admin-bootstrap-gate.js"
+      },
+      "./components/operator-admin-page-shell": {
+        "types": "./dist/components/operator-admin-page-shell.d.ts",
+        "import": "./dist/components/operator-admin-page-shell.js",
+        "default": "./dist/components/operator-admin-page-shell.js"
+      },
+      "./components/operator-admin-sidebar": {
+        "types": "./dist/components/operator-admin-sidebar.d.ts",
+        "import": "./dist/components/operator-admin-sidebar.js",
+        "default": "./dist/components/operator-admin-sidebar.js"
+      },
+      "./components/operator-admin-user-menu": {
+        "types": "./dist/components/operator-admin-user-menu.d.ts",
+        "import": "./dist/components/operator-admin-user-menu.js",
+        "default": "./dist/components/operator-admin-user-menu.js"
+      },
+      "./dashboard": {
+        "types": "./dist/dashboard/dashboard-page.d.ts",
+        "import": "./dist/dashboard/dashboard-page.js",
+        "default": "./dist/dashboard/dashboard-page.js"
+      },
+      "./dashboard/query-options": {
+        "types": "./dist/dashboard/dashboard-query-options.d.ts",
+        "import": "./dist/dashboard/dashboard-query-options.js",
+        "default": "./dist/dashboard/dashboard-query-options.js"
+      },
+      "./dashboard/layout": {
+        "types": "./dist/dashboard/dashboard-layout.d.ts",
+        "import": "./dist/dashboard/dashboard-layout.js",
+        "default": "./dist/dashboard/dashboard-layout.js"
+      },
+      "./dashboard/skeleton": {
+        "types": "./dist/dashboard/dashboard-skeleton.d.ts",
+        "import": "./dist/dashboard/dashboard-skeleton.js",
+        "default": "./dist/dashboard/dashboard-skeleton.js"
+      },
+      "./extensions": {
+        "types": "./dist/extensions.d.ts",
+        "import": "./dist/extensions.js",
+        "default": "./dist/extensions.js"
+      },
+      "./navigation/destinations": {
+        "types": "./dist/navigation/destinations.d.ts",
+        "import": "./dist/navigation/destinations.js",
+        "default": "./dist/navigation/destinations.js"
+      },
+      "./navigation/operator-navigation": {
+        "types": "./dist/navigation/operator-navigation.d.ts",
+        "import": "./dist/navigation/operator-navigation.js",
+        "default": "./dist/navigation/operator-navigation.js"
+      },
+      "./navigation/preferences": {
+        "types": "./dist/navigation/preferences.d.ts",
+        "import": "./dist/navigation/preferences.js",
+        "default": "./dist/navigation/preferences.js"
+      },
+      "./providers/admin-extensions": {
+        "types": "./dist/providers/admin-extensions.d.ts",
+        "import": "./dist/providers/admin-extensions.js",
+        "default": "./dist/providers/admin-extensions.js"
+      },
+      "./providers/locale-preferences": {
+        "types": "./dist/providers/locale-preferences.d.ts",
+        "import": "./dist/providers/locale-preferences.js",
+        "default": "./dist/providers/locale-preferences.js"
+      },
+      "./providers/operator-admin-shell": {
+        "types": "./dist/providers/operator-admin-shell.d.ts",
+        "import": "./dist/providers/operator-admin-shell.js",
+        "default": "./dist/providers/operator-admin-shell.js"
+      },
+      "./providers/operator-admin-messages": {
+        "types": "./dist/providers/operator-admin-messages.d.ts",
+        "import": "./dist/providers/operator-admin-messages.js",
+        "default": "./dist/providers/operator-admin-messages.js"
+      },
+      "./providers/theme": {
+        "types": "./dist/providers/theme.d.ts",
+        "import": "./dist/providers/theme.js",
+        "default": "./dist/providers/theme.js"
+      },
+      "./providers/locale": {
+        "types": "./dist/providers/locale.d.ts",
+        "import": "./dist/providers/locale.js",
+        "default": "./dist/providers/locale.js"
+      },
+      "./providers/query-client": {
+        "types": "./dist/providers/query-client.d.ts",
+        "import": "./dist/providers/query-client.js",
+        "default": "./dist/providers/query-client.js"
+      },
+      "./providers/admin-provider": {
+        "types": "./dist/providers/admin-provider.d.ts",
+        "import": "./dist/providers/admin-provider.js",
+        "default": "./dist/providers/admin-provider.js"
+      },
+      "./lib/i18n": {
+        "types": "./dist/lib/i18n.d.ts",
+        "import": "./dist/lib/i18n.js",
+        "default": "./dist/lib/i18n.js"
+      },
+      "./lib/initials": {
+        "types": "./dist/lib/initials.d.ts",
+        "import": "./dist/lib/initials.js",
+        "default": "./dist/lib/initials.js"
+      },
+      "./types": {
+        "types": "./dist/types.d.ts",
+        "import": "./dist/types.js",
+        "default": "./dist/types.js"
+      },
+      "./ui-extensions": {
+        "types": "./dist/ui-extensions/index.d.ts",
+        "import": "./dist/ui-extensions/index.js",
+        "default": "./dist/ui-extensions/index.js"
+      },
+      "./ui-extensions/registry": {
+        "types": "./dist/ui-extensions/registry.d.ts",
+        "import": "./dist/ui-extensions/registry.js",
+        "default": "./dist/ui-extensions/registry.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/admin"
+  },
+  "private": true
+}

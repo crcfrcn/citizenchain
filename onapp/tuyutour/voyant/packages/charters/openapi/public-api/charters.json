@@ -1,0 +1,1143 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Operator API",
+    "version": "0.0.0",
+    "description": "Generated from the composed operator app. Do not edit by hand."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This deployment (same origin)"
+    }
+  ],
+  "components": {
+    "schemas": {
+      "CatalogSearchFilter": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["eq"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
+            "required": ["kind", "field", "value"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["in"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": ["kind", "field", "values"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["range"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "gte": {
+                "type": "number"
+              },
+              "lte": {
+                "type": "number"
+              }
+            },
+            "required": ["kind", "field"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["and"]
+              },
+              "clauses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSearchFilter"
+                }
+              }
+            },
+            "required": ["kind", "clauses"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["or"]
+              },
+              "clauses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSearchFilter"
+                }
+              }
+            },
+            "required": ["kind", "clauses"]
+          }
+        ]
+      }
+    },
+    "parameters": {}
+  },
+  "paths": {
+    "/v1/public/charters": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/charters#api.public",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["draft", "awaiting_review", "live", "archived"]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "lineSupplierId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "region",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "search",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "default": 0
+            },
+            "required": false,
+            "name": "offset",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unified charter browse: local `live` products fanned in with every registered adapter's entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "source": {
+                            "type": "string",
+                            "enum": ["local", "external"]
+                          },
+                          "sourceProvider": {
+                            "type": ["string", "null"]
+                          },
+                          "sourceRef": {},
+                          "key": {
+                            "type": "string"
+                          },
+                          "product": {}
+                        },
+                        "required": ["source", "sourceProvider", "key"]
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["data", "total", "limit", "offset"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getPublicCharters",
+        "summary": "GET /v1/public/charters",
+        "tags": ["charters"],
+        "x-voyant-module": "charters",
+        "x-voyant-surface": "public-api"
+      }
+    },
+    "/v1/public/charters/voyages": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/charters#api.public",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "productId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "yachtId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "name": "dateFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+            },
+            "required": false,
+            "name": "dateTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["open", "on_request", "wait_list", "sold_out", "closed"]
+            },
+            "required": false,
+            "name": "salesStatus",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["per_suite", "whole_yacht"]
+            },
+            "required": false,
+            "name": "bookingMode",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "default": 0
+            },
+            "required": false,
+            "name": "offset",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated list of local charter voyages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "productId": {
+                            "type": "string"
+                          },
+                          "yachtId": {
+                            "type": "string"
+                          },
+                          "voyageCode": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": ["string", "null"]
+                          },
+                          "embarkPortFacilityId": {
+                            "type": ["string", "null"]
+                          },
+                          "embarkPortName": {
+                            "type": ["string", "null"]
+                          },
+                          "disembarkPortFacilityId": {
+                            "type": ["string", "null"]
+                          },
+                          "disembarkPortName": {
+                            "type": ["string", "null"]
+                          },
+                          "departureDate": {
+                            "type": "string"
+                          },
+                          "returnDate": {
+                            "type": "string"
+                          },
+                          "nights": {
+                            "type": "integer"
+                          },
+                          "bookingModes": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "enum": ["per_suite", "whole_yacht"]
+                            }
+                          },
+                          "appointmentOnly": {
+                            "type": "boolean"
+                          },
+                          "wholeYachtPricesByCurrency": {
+                            "type": "object",
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "apaPercentOverride": {
+                            "type": ["string", "null"]
+                          },
+                          "mybaTemplateIdOverride": {
+                            "type": ["string", "null"]
+                          },
+                          "charterAreaOverride": {
+                            "type": ["string", "null"]
+                          },
+                          "salesStatus": {
+                            "type": "string",
+                            "enum": ["open", "on_request", "wait_list", "sold_out", "closed"]
+                          },
+                          "availabilityNote": {
+                            "type": ["string", "null"]
+                          },
+                          "externalRefs": {
+                            "type": ["object", "null"],
+                            "additionalProperties": {
+                              "type": "string"
+                            }
+                          },
+                          "lastSyncedAt": {
+                            "type": ["string", "null"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "productId",
+                          "yachtId",
+                          "voyageCode",
+                          "name",
+                          "embarkPortFacilityId",
+                          "embarkPortName",
+                          "disembarkPortFacilityId",
+                          "disembarkPortName",
+                          "departureDate",
+                          "returnDate",
+                          "nights",
+                          "bookingModes",
+                          "appointmentOnly",
+                          "wholeYachtPricesByCurrency",
+                          "apaPercentOverride",
+                          "mybaTemplateIdOverride",
+                          "charterAreaOverride",
+                          "salesStatus",
+                          "availabilityNote",
+                          "externalRefs",
+                          "lastSyncedAt",
+                          "createdAt",
+                          "updatedAt"
+                        ]
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["data", "total", "limit", "offset"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getPublicChartersVoyages",
+        "summary": "GET /v1/public/charters/voyages",
+        "tags": ["charters"],
+        "x-voyant-module": "charters",
+        "x-voyant-surface": "public-api"
+      }
+    },
+    "/v1/public/charters/voyages/{key}": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/charters#api.public",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A voyage by unified key (local row or external adapter shape)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "productId": {
+                              "type": "string"
+                            },
+                            "yachtId": {
+                              "type": "string"
+                            },
+                            "voyageCode": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": ["string", "null"]
+                            },
+                            "embarkPortFacilityId": {
+                              "type": ["string", "null"]
+                            },
+                            "embarkPortName": {
+                              "type": ["string", "null"]
+                            },
+                            "disembarkPortFacilityId": {
+                              "type": ["string", "null"]
+                            },
+                            "disembarkPortName": {
+                              "type": ["string", "null"]
+                            },
+                            "departureDate": {
+                              "type": "string"
+                            },
+                            "returnDate": {
+                              "type": "string"
+                            },
+                            "nights": {
+                              "type": "integer"
+                            },
+                            "bookingModes": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "enum": ["per_suite", "whole_yacht"]
+                              }
+                            },
+                            "appointmentOnly": {
+                              "type": "boolean"
+                            },
+                            "wholeYachtPricesByCurrency": {
+                              "type": "object",
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "apaPercentOverride": {
+                              "type": ["string", "null"]
+                            },
+                            "mybaTemplateIdOverride": {
+                              "type": ["string", "null"]
+                            },
+                            "charterAreaOverride": {
+                              "type": ["string", "null"]
+                            },
+                            "salesStatus": {
+                              "type": "string",
+                              "enum": ["open", "on_request", "wait_list", "sold_out", "closed"]
+                            },
+                            "availabilityNote": {
+                              "type": ["string", "null"]
+                            },
+                            "externalRefs": {
+                              "type": ["object", "null"],
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            },
+                            "lastSyncedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            },
+                            "suites": {
+                              "type": "array",
+                              "items": {}
+                            },
+                            "schedule": {
+                              "type": "array",
+                              "items": {}
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "productId",
+                            "yachtId",
+                            "voyageCode",
+                            "name",
+                            "embarkPortFacilityId",
+                            "embarkPortName",
+                            "disembarkPortFacilityId",
+                            "disembarkPortName",
+                            "departureDate",
+                            "returnDate",
+                            "nights",
+                            "bookingModes",
+                            "appointmentOnly",
+                            "wholeYachtPricesByCurrency",
+                            "apaPercentOverride",
+                            "mybaTemplateIdOverride",
+                            "charterAreaOverride",
+                            "salesStatus",
+                            "availabilityNote",
+                            "externalRefs",
+                            "lastSyncedAt",
+                            "createdAt",
+                            "updatedAt"
+                          ]
+                        },
+                        {
+                          "type": "object",
+                          "properties": {
+                            "source": {
+                              "type": "string",
+                              "enum": ["external"]
+                            },
+                            "sourceProvider": {
+                              "type": "string"
+                            },
+                            "sourceRef": {},
+                            "voyage": {},
+                            "suites": {},
+                            "schedule": {}
+                          },
+                          "required": ["source", "sourceProvider"],
+                          "additionalProperties": {}
+                        }
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Key is not a valid local id or external key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Voyage not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Referenced adapter is not registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getPublicChartersVoyagesByKey",
+        "summary": "GET /v1/public/charters/voyages/{key}",
+        "tags": ["charters"],
+        "x-voyant-module": "charters",
+        "x-voyant-surface": "public-api"
+      }
+    },
+    "/v1/public/charters/voyages/{key}/quote/per-suite": {
+      "post": {
+        "x-voyant-api-id": "@voyant-travel/charters#api.public",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "suiteId": {
+                    "type": "string"
+                  },
+                  "currency": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 3,
+                    "pattern": "^[A-Z]{3}$"
+                  }
+                },
+                "required": ["suiteId", "currency"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A composed per-suite quote for the requested suite/currency",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "type": "string",
+                          "enum": ["per_suite"]
+                        },
+                        "voyageId": {
+                          "type": "string"
+                        },
+                        "suiteId": {
+                          "type": "string"
+                        },
+                        "suiteName": {
+                          "type": "string"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "suitePrice": {
+                          "type": "string"
+                        },
+                        "portFee": {
+                          "type": ["string", "null"]
+                        },
+                        "total": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "voyageId",
+                        "suiteId",
+                        "suiteName",
+                        "currency",
+                        "suitePrice",
+                        "portFee",
+                        "total"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Key is not a valid local id or external key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No matching suite for the requested key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Referenced adapter is not registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postPublicChartersVoyagesByKeyQuotePerSuite",
+        "summary": "POST /v1/public/charters/voyages/{key}/quote/per-suite",
+        "tags": ["charters"],
+        "x-voyant-module": "charters",
+        "x-voyant-surface": "public-api"
+      }
+    },
+    "/v1/public/charters/voyages/{key}/quote/whole-yacht": {
+      "post": {
+        "x-voyant-api-id": "@voyant-travel/charters#api.public",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "currency": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 3,
+                    "pattern": "^[A-Z]{3}$"
+                  }
+                },
+                "required": ["currency"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A composed whole-yacht quote for the requested currency",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "mode": {
+                          "type": "string",
+                          "enum": ["whole_yacht"]
+                        },
+                        "voyageId": {
+                          "type": "string"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "charterFee": {
+                          "type": "string"
+                        },
+                        "apaPercent": {
+                          "type": "string"
+                        },
+                        "apaAmount": {
+                          "type": "string"
+                        },
+                        "total": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "mode",
+                        "voyageId",
+                        "currency",
+                        "charterFee",
+                        "apaPercent",
+                        "apaAmount",
+                        "total"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Key is not a valid local id or external key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Voyage not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Referenced adapter is not registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postPublicChartersVoyagesByKeyQuoteWholeYacht",
+        "summary": "POST /v1/public/charters/voyages/{key}/quote/whole-yacht",
+        "tags": ["charters"],
+        "x-voyant-module": "charters",
+        "x-voyant-surface": "public-api"
+      }
+    },
+    "/v1/public/charters/yachts/{key}": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/charters#api.public",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A yacht by unified key (local aggregate or external adapter shape)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {}
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Key is not a valid local id or external key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Yacht not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Referenced adapter is not registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getPublicChartersYachtsByKey",
+        "summary": "GET /v1/public/charters/yachts/{key}",
+        "tags": ["charters"],
+        "x-voyant-module": "charters",
+        "x-voyant-surface": "public-api"
+      }
+    },
+    "/v1/public/charters/products/{key}": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/charters#api.public",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "key",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A charter product by unified key (local aggregate or external adapter shape)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {}
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Referenced adapter is not registered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"],
+                  "additionalProperties": {}
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getPublicChartersProductsByKey",
+        "summary": "GET /v1/public/charters/products/{key}",
+        "tags": ["charters"],
+        "x-voyant-module": "charters",
+        "x-voyant-surface": "public-api"
+      }
+    }
+  },
+  "webhooks": {}
+}

@@ -1,0 +1,71 @@
+{
+  "name": "@voyant-travel/schema-kit",
+  "version": "0.119.3",
+  "description": "Shared schema primitives for Voyant contract packages — TypeID validators and query-parameter coercion.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./email": "./src/email.ts",
+    "./typeid": "./src/typeid/index.ts",
+    "./query-params": "./src/query-params.ts",
+    "./kms": "./src/kms.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run --passWithNoTests",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./email": {
+        "types": "./dist/email.d.ts",
+        "import": "./dist/email.js",
+        "default": "./dist/email.js"
+      },
+      "./typeid": {
+        "types": "./dist/typeid/index.d.ts",
+        "import": "./dist/typeid/index.js",
+        "default": "./dist/typeid/index.js"
+      },
+      "./query-params": {
+        "types": "./dist/query-params.d.ts",
+        "import": "./dist/query-params.js",
+        "default": "./dist/query-params.js"
+      },
+      "./kms": {
+        "types": "./dist/kms.d.ts",
+        "import": "./dist/kms.js",
+        "default": "./dist/kms.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "dependencies": {
+    "typeid-js": "^1.2.0",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/schema-kit"
+  }
+}

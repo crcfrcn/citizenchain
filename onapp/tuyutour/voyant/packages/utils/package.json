@@ -1,0 +1,170 @@
+{
+  "name": "@voyant-travel/utils",
+  "version": "0.111.1",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/utils"
+  },
+  "description": "Utility functions for the workspace",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./countries": "./src/countries.ts",
+    "./currencies": "./src/currencies.ts",
+    "./languages": "./src/languages.ts",
+    "./timezones": "./src/timezones.ts",
+    "./localized-countries-regions": "./src/localized-countries-regions.ts",
+    "./localized-regions": "./src/localized-regions.ts",
+    "./geographic-regions": "./src/geographic-regions.ts",
+    "./rate-limits": "./src/rate-limits.ts",
+    "./kv": "./src/kv.ts",
+    "./kms": "./src/kms.ts",
+    "./session-claims": "./src/session-claims.ts",
+    "./cache": "./src/cache.ts",
+    "./memory-kv": "./src/memory-kv.ts",
+    "./redis-client": "./src/redis-client.ts",
+    "./redis-kv": "./src/redis-kv.ts",
+    "./tiered-kv": "./src/tiered-kv.ts",
+    "./resilience": "./src/resilience.ts",
+    "./template-renderer": "./src/template-renderer.ts",
+    "./pdf-renderer": "./src/pdf-renderer.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./countries": {
+        "types": "./dist/countries.d.ts",
+        "import": "./dist/countries.js",
+        "default": "./dist/countries.js"
+      },
+      "./currencies": {
+        "types": "./dist/currencies.d.ts",
+        "import": "./dist/currencies.js",
+        "default": "./dist/currencies.js"
+      },
+      "./languages": {
+        "types": "./dist/languages.d.ts",
+        "import": "./dist/languages.js",
+        "default": "./dist/languages.js"
+      },
+      "./timezones": {
+        "types": "./dist/timezones.d.ts",
+        "import": "./dist/timezones.js",
+        "default": "./dist/timezones.js"
+      },
+      "./localized-countries-regions": {
+        "types": "./dist/localized-countries-regions.d.ts",
+        "import": "./dist/localized-countries-regions.js",
+        "default": "./dist/localized-countries-regions.js"
+      },
+      "./localized-regions": {
+        "types": "./dist/localized-regions.d.ts",
+        "import": "./dist/localized-regions.js",
+        "default": "./dist/localized-regions.js"
+      },
+      "./geographic-regions": {
+        "types": "./dist/geographic-regions.d.ts",
+        "import": "./dist/geographic-regions.js",
+        "default": "./dist/geographic-regions.js"
+      },
+      "./rate-limits": {
+        "types": "./dist/rate-limits.d.ts",
+        "import": "./dist/rate-limits.js",
+        "default": "./dist/rate-limits.js"
+      },
+      "./kv": {
+        "types": "./dist/kv.d.ts",
+        "import": "./dist/kv.js",
+        "default": "./dist/kv.js"
+      },
+      "./kms": {
+        "types": "./dist/kms.d.ts",
+        "import": "./dist/kms.js",
+        "default": "./dist/kms.js"
+      },
+      "./session-claims": {
+        "types": "./dist/session-claims.d.ts",
+        "import": "./dist/session-claims.js",
+        "default": "./dist/session-claims.js"
+      },
+      "./cache": {
+        "types": "./dist/cache.d.ts",
+        "import": "./dist/cache.js",
+        "default": "./dist/cache.js"
+      },
+      "./memory-kv": {
+        "types": "./dist/memory-kv.d.ts",
+        "import": "./dist/memory-kv.js",
+        "default": "./dist/memory-kv.js"
+      },
+      "./redis-client": {
+        "types": "./dist/redis-client.d.ts",
+        "import": "./dist/redis-client.js",
+        "default": "./dist/redis-client.js"
+      },
+      "./redis-kv": {
+        "types": "./dist/redis-kv.d.ts",
+        "import": "./dist/redis-kv.js",
+        "default": "./dist/redis-kv.js"
+      },
+      "./tiered-kv": {
+        "types": "./dist/tiered-kv.d.ts",
+        "import": "./dist/tiered-kv.js",
+        "default": "./dist/tiered-kv.js"
+      },
+      "./resilience": {
+        "types": "./dist/resilience.d.ts",
+        "import": "./dist/resilience.js",
+        "default": "./dist/resilience.js"
+      },
+      "./template-renderer": {
+        "types": "./dist/template-renderer.d.ts",
+        "import": "./dist/template-renderer.js",
+        "default": "./dist/template-renderer.js"
+      },
+      "./pdf-renderer": {
+        "types": "./dist/pdf-renderer.d.ts",
+        "import": "./dist/pdf-renderer.js",
+        "default": "./dist/pdf-renderer.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "lint": "biome check src/",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "test": "vitest run",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@pdf-lib/fontkit": "^1.1.1",
+    "@voyant-travel/templating": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "pdf-lib": "^1.17.1",
+    "zod": "catalog:"
+  },
+  "optionalDependencies": {
+    "@upstash/redis": "^1.35.6"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "private": true
+}

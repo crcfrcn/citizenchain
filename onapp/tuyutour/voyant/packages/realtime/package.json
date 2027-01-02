@@ -1,0 +1,148 @@
+{
+  "name": "@voyant-travel/realtime",
+  "version": "0.9.4",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./types": "./src/types.ts",
+    "./service": "./src/service.ts",
+    "./bridge": "./src/bridge.ts",
+    "./admin-invalidation-subscriber": "./src/admin-invalidation-subscriber.ts",
+    "./capabilities": "./src/capabilities.ts",
+    "./routes": "./src/routes.ts",
+    "./providers/local": "./src/providers/local.ts",
+    "./providers/voyant-cloud": "./src/providers/voyant-cloud.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./runtime-port": "./src/runtime-port.ts",
+    "./runtime": "./src/runtime.ts",
+    "./voyant": "./src/voyant.ts",
+    "./openapi/admin": "./openapi/admin/realtime-admin.json",
+    "./openapi/public-api": "./openapi/public-api/realtime-public.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "generate:openapi": "node --import tsx scripts/generate-admin-openapi.ts && node --import tsx scripts/generate-public-openapi.ts && biome format --write openapi/admin/realtime-admin.json openapi/public-api/realtime-public.json",
+    "lint": "biome check src/",
+    "prepack": "pnpm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/cloud-sdk": "^0.11.0",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "hono": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "files": [
+    "dist",
+    "openapi"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./types": {
+        "types": "./dist/types.d.ts",
+        "import": "./dist/types.js",
+        "default": "./dist/types.js"
+      },
+      "./service": {
+        "types": "./dist/service.d.ts",
+        "import": "./dist/service.js",
+        "default": "./dist/service.js"
+      },
+      "./bridge": {
+        "types": "./dist/bridge.d.ts",
+        "import": "./dist/bridge.js",
+        "default": "./dist/bridge.js"
+      },
+      "./admin-invalidation-subscriber": {
+        "types": "./dist/admin-invalidation-subscriber.d.ts",
+        "import": "./dist/admin-invalidation-subscriber.js",
+        "default": "./dist/admin-invalidation-subscriber.js"
+      },
+      "./capabilities": {
+        "types": "./dist/capabilities.d.ts",
+        "import": "./dist/capabilities.js",
+        "default": "./dist/capabilities.js"
+      },
+      "./routes": {
+        "types": "./dist/routes.d.ts",
+        "import": "./dist/routes.js",
+        "default": "./dist/routes.js"
+      },
+      "./providers/local": {
+        "types": "./dist/providers/local.d.ts",
+        "import": "./dist/providers/local.js",
+        "default": "./dist/providers/local.js"
+      },
+      "./providers/voyant-cloud": {
+        "types": "./dist/providers/voyant-cloud.d.ts",
+        "import": "./dist/providers/voyant-cloud.js",
+        "default": "./dist/providers/voyant-cloud.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./runtime-port": {
+        "types": "./dist/runtime-port.d.ts",
+        "import": "./dist/runtime-port.js",
+        "default": "./dist/runtime-port.js"
+      },
+      "./runtime": {
+        "types": "./dist/runtime.d.ts",
+        "import": "./dist/runtime.js",
+        "default": "./dist/runtime.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./openapi/admin": "./openapi/admin/realtime-admin.json",
+      "./openapi/public-api": "./openapi/public-api/realtime-public.json"
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/realtime"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createRealtimeRuntimePortContribution"
+    },
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    }
+  },
+  "private": true
+}

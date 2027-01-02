@@ -1,0 +1,53 @@
+{
+  "$comment": [
+    "Facts each package must contribute to the resolved deployment graph.",
+    "These replace source-text substring pins in the *authority* scripts, which",
+    "matched how a module was written rather than what it contributes.",
+    "See docs/adr/0016-modules-as-components-of-one-deployable.md and issue #3898."
+  ],
+  "actionIds": {
+    "$comment": [
+      "Every declared graph action id must be qualified by its own package, as",
+      "'<packageName>#...'. This is an authoring convention, not a wire contract:",
+      "actionPolicy.id stays an opaque lookup key and a consumer must not infer",
+      "ownership from its shape. See voyant#4596, where two shapes for one field",
+      "invited exactly that inference. Add to 'allow' only with the reason an id",
+      "cannot move; a stale entry fails the check."
+    ],
+    "allow": {}
+  },
+  "packages": {
+    "@voyant-travel/flights": {
+      "requiresSchemas": ["@voyant-travel/finance"],
+      "requiredCapabilities": ["finance.payment-sessions"],
+      "portIds": ["flights.runtime", "flights.durable-action-runtime"],
+      "runtimeExport": "createFlightsRuntimePortContribution"
+    },
+    "@voyant-travel/relationships": {
+      "requiresSchemas": ["@voyant-travel/db", "@voyant-travel/identity"],
+      "portIds": [
+        "relationships.route-runtime",
+        "relationships.mice.runtime",
+        "custom-fields.runtime",
+        "proposals.inquiry-conversion.runtime",
+        "catalog.inquiry-booking-session.runtime",
+        "relationships.booking-enrichment-database"
+      ],
+      "runtimeExport": "createRelationshipsRuntimePortContribution"
+    },
+    "@voyant-travel/trips": {
+      "requiresSchemas": ["@voyant-travel/db"],
+      "portIds": [
+        "trips.routes-runtime",
+        "trips.database-runtime",
+        "public-api.shopping.opaque-reference-issuer",
+        "trips.public-offer-resolver.runtime",
+        "public-api.shopping.runtime",
+        "catalog.runtime-services",
+        "commerce.checkout-api-options",
+        "flights.runtime"
+      ],
+      "runtimeExport": "createTripsRuntimePortContribution"
+    }
+  }
+}

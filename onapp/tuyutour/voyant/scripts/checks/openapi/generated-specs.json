@@ -1,0 +1,387 @@
+{
+  "$comment": [
+    "Checked-in OpenAPI documents that are generated from route modules, and the",
+    "command that generates them. Nothing regenerated-and-diffed them before, so",
+    "three PRs merged green with stale specs (voyant#4193, #4204, #4210).",
+    "A spec belongs here as soon as it is generated rather than hand-written.",
+    "Adding one costs a few seconds of check time; leaving one out costs a",
+    "published contract that silently stops describing the deployment."
+  ],
+  "generators": [
+    {
+      "command": "pnpm --filter @voyant-travel/accommodations generate:openapi",
+      "files": [
+        "packages/accommodations/openapi/admin/accommodations.json",
+        "packages/accommodations/openapi/public-api/accommodations-content-public.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/action-ledger generate:openapi",
+      "files": [
+        "packages/action-ledger/openapi/admin/action-ledger.json",
+        "packages/action-ledger/openapi/admin/action-ledger-health.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/apps generate:openapi",
+      "files": ["packages/apps/openapi/admin/apps.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/auth generate:openapi",
+      "files": [
+        "packages/auth/openapi/admin/team.json",
+        "packages/auth/openapi/admin/customer-business-accounts.json",
+        "packages/auth/openapi/admin/invitations.json",
+        "packages/auth/openapi/admin/public-api-keys.json",
+        "packages/auth/openapi/admin/customer-accounts.json",
+        "packages/auth/openapi/public-api/invitations.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/bookings generate:openapi",
+      "files": [
+        "packages/bookings/openapi/admin/bookings.json",
+        "packages/bookings/openapi/admin/booking-extras.json",
+        "packages/bookings/openapi/admin/booking-requirements.json",
+        "packages/bookings/openapi/public-api/booking-requirements.json",
+        "packages/bookings/openapi/public-api/bookings.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/catalog generate:openapi",
+      "files": [
+        "packages/catalog/openapi/admin/catalog-booking.json",
+        "packages/catalog/openapi/public-api/catalog-booking.json",
+        "packages/catalog/openapi/admin/catalog.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/charters generate:openapi",
+      "files": [
+        "packages/charters/openapi/admin/charters.json",
+        "packages/charters/openapi/public-api/charters.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/commerce generate:openapi",
+      "files": [
+        "packages/commerce/openapi/admin/markets.json",
+        "packages/commerce/openapi/admin/pricing.json",
+        "packages/commerce/openapi/admin/sellability.json",
+        "packages/commerce/openapi/admin/promotions.json",
+        "packages/commerce/openapi/public-api/markets.json",
+        "packages/commerce/openapi/public-api/pricing.json",
+        "packages/catalog/openapi/public-api/catalog.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/cruises generate:openapi",
+      "files": [
+        "packages/cruises/openapi/admin/cruises.json",
+        "packages/cruises/openapi/public-api/cruises.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/custom-fields generate:openapi",
+      "files": ["packages/custom-fields/openapi/admin/custom-fields.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/distribution generate:openapi",
+      "files": [
+        "packages/distribution/openapi/admin/distribution.json",
+        "packages/distribution/openapi/admin/suppliers.json",
+        "packages/distribution/openapi/admin/external-refs.json",
+        "packages/distribution/openapi/admin/distribution-channel-push.json",
+        "packages/distribution/openapi/admin/distribution-booking.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/event-catalog generate:openapi",
+      "files": ["packages/event-catalog/openapi/admin/event-catalog.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/finance generate:openapi",
+      "files": [
+        "packages/finance/openapi/admin/finance.json",
+        "packages/finance/openapi/public-api/finance.json",
+        "packages/finance/openapi/admin/booking-tax-settings.json",
+        "packages/finance/openapi/admin/booking-tax-preview.json",
+        "packages/finance/openapi/public-api/payment-link.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/flights generate:openapi",
+      "files": ["packages/flights/openapi/admin/flights.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/identity generate:openapi",
+      "files": [
+        "packages/identity/openapi/admin/identity.json",
+        "packages/identity/openapi/public-api/identity-verification.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/insurance generate:openapi",
+      "files": ["packages/insurance/openapi/admin/insurance.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/inventory generate:openapi",
+      "files": [
+        "packages/inventory/openapi/admin/inventory-authoring.json",
+        "packages/inventory/openapi/admin/products.json",
+        "packages/inventory/openapi/public-api/products.json",
+        "packages/inventory/openapi/admin/extras.json",
+        "packages/inventory/openapi/admin/inventory-booking.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/legal generate:openapi",
+      "files": [
+        "packages/legal/openapi/admin/legal.json",
+        "packages/legal/openapi/public-api/legal.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/mcp generate:openapi",
+      "files": ["packages/mcp/openapi/admin/mcp.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/media generate:openapi",
+      "files": ["packages/media/openapi/admin/media-library.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/mice generate:openapi",
+      "files": ["packages/mice/openapi/admin/mice.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/navigation-preferences generate:openapi",
+      "files": ["packages/navigation-preferences/openapi/admin/navigation-preferences.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/notifications generate:openapi",
+      "files": ["packages/notifications/openapi/admin/notifications.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/operations generate:openapi",
+      "files": ["packages/operations/openapi/admin/operations.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/operator-settings openapi:generate",
+      "files": [
+        "packages/operator-settings/openapi/admin/operator-settings.json",
+        "packages/operator-settings/openapi/public-api/operator-settings.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/proposals generate:openapi",
+      "files": [
+        "packages/proposals/openapi/admin/proposals.json",
+        "packages/proposals/openapi/admin/proposals-booking.json",
+        "packages/proposals/openapi/public-api/proposals-public.json",
+        "packages/proposals/openapi/admin/proposal-version-snapshot.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/public-api generate:openapi",
+      "files": [
+        "packages/public-api/openapi/public-api/public-api.json",
+        "packages/public-api/openapi/admin/public-api.json",
+        "packages/public-api/openapi/public-api/customer-portal.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/public-document-delivery generate:openapi",
+      "files": [
+        "packages/public-document-delivery/openapi/public-api/public-document-delivery.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/realtime generate:openapi",
+      "files": [
+        "packages/realtime/openapi/admin/realtime-admin.json",
+        "packages/realtime/openapi/public-api/realtime-public.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/relationships generate:openapi",
+      "files": [
+        "packages/relationships/openapi/admin/relationships.json",
+        "packages/relationships/openapi/public-api/relationships.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/setup generate:openapi",
+      "files": ["packages/setup/openapi/admin/setup.json"]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/storage generate:openapi",
+      "files": [
+        "packages/storage/openapi/admin/storage-uploads.json",
+        "packages/storage/openapi/admin/storage-video-upload-ticket.json",
+        "packages/storage/openapi/admin/storage-media.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/trips generate:openapi",
+      "files": [
+        "packages/trips/openapi/admin/trips.json",
+        "packages/trips/openapi/public-api/trips.json"
+      ]
+    },
+    {
+      "command": "pnpm --filter @voyant-travel/webhook-delivery generate:openapi",
+      "files": ["packages/webhook-delivery/openapi/admin/operator-webhooks.json"]
+    },
+    {
+      "command": "pnpm generate:api-client",
+      "files": [
+        "packages/admin-api-client/src/generated/accommodations.ts",
+        "packages/admin-api-client/src/generated/action-ledger-health.ts",
+        "packages/admin-api-client/src/generated/action-ledger.ts",
+        "packages/admin-api-client/src/generated/apps.ts",
+        "packages/admin-api-client/src/generated/booking-extras.ts",
+        "packages/admin-api-client/src/generated/booking-requirements.ts",
+        "packages/admin-api-client/src/generated/booking-tax-preview.ts",
+        "packages/admin-api-client/src/generated/booking-tax-settings.ts",
+        "packages/admin-api-client/src/generated/bookings.ts",
+        "packages/admin-api-client/src/generated/catalog-booking.ts",
+        "packages/admin-api-client/src/generated/catalog.ts",
+        "packages/admin-api-client/src/generated/charters.ts",
+        "packages/admin-api-client/src/generated/contract-document.ts",
+        "packages/admin-api-client/src/generated/cruises.ts",
+        "packages/admin-api-client/src/generated/custom-fields.ts",
+        "packages/admin-api-client/src/generated/customer-accounts.ts",
+        "packages/admin-api-client/src/generated/customer-business-accounts.ts",
+        "packages/admin-api-client/src/generated/distribution-booking.ts",
+        "packages/admin-api-client/src/generated/distribution-channel-push.ts",
+        "packages/admin-api-client/src/generated/distribution.ts",
+        "packages/admin-api-client/src/generated/event-catalog.ts",
+        "packages/admin-api-client/src/generated/external-refs.ts",
+        "packages/admin-api-client/src/generated/extras.ts",
+        "packages/admin-api-client/src/generated/finance.ts",
+        "packages/admin-api-client/src/generated/flights.ts",
+        "packages/admin-api-client/src/generated/identity.ts",
+        "packages/admin-api-client/src/generated/insurance.ts",
+        "packages/admin-api-client/src/generated/inventory-authoring.ts",
+        "packages/admin-api-client/src/generated/inventory-booking.ts",
+        "packages/admin-api-client/src/generated/invitations.ts",
+        "packages/admin-api-client/src/generated/legal.ts",
+        "packages/admin-api-client/src/generated/markets.ts",
+        "packages/admin-api-client/src/generated/mcp.ts",
+        "packages/admin-api-client/src/generated/media-library.ts",
+        "packages/admin-api-client/src/generated/mice-booking.ts",
+        "packages/admin-api-client/src/generated/mice.ts",
+        "packages/admin-api-client/src/generated/navigation-preferences.ts",
+        "packages/admin-api-client/src/generated/notifications.ts",
+        "packages/admin-api-client/src/generated/operations.ts",
+        "packages/admin-api-client/src/generated/operator-settings.ts",
+        "packages/admin-api-client/src/generated/operator-webhooks.ts",
+        "packages/admin-api-client/src/generated/pricing.ts",
+        "packages/admin-api-client/src/generated/products.ts",
+        "packages/admin-api-client/src/generated/promotions.ts",
+        "packages/admin-api-client/src/generated/proposal-version-snapshot.ts",
+        "packages/admin-api-client/src/generated/proposals-booking.ts",
+        "packages/admin-api-client/src/generated/proposals.ts",
+        "packages/admin-api-client/src/generated/public-api-keys.ts",
+        "packages/admin-api-client/src/generated/public-api.ts",
+        "packages/admin-api-client/src/generated/realtime-admin.ts",
+        "packages/admin-api-client/src/generated/relationships.ts",
+        "packages/admin-api-client/src/generated/reporting.ts",
+        "packages/admin-api-client/src/generated/sellability.ts",
+        "packages/admin-api-client/src/generated/setup.ts",
+        "packages/admin-api-client/src/generated/storage-media.ts",
+        "packages/admin-api-client/src/generated/storage-uploads.ts",
+        "packages/admin-api-client/src/generated/storage-video-upload-ticket.ts",
+        "packages/admin-api-client/src/generated/suppliers.ts",
+        "packages/admin-api-client/src/generated/team.ts",
+        "packages/admin-api-client/src/generated/trips.ts",
+        "packages/public-api-client/src/generated/paths.ts",
+        "packages/public-api-client/src/generated/key-kind.ts",
+        "packages/public-api-client/src/generated/operation-metadata.ts",
+        "packages/public-api-client/src/generated/index.ts"
+      ],
+      "reads": [
+        "packages/accommodations/openapi/admin/accommodations.json",
+        "packages/accommodations/openapi/public-api/accommodations-content-public.json",
+        "packages/action-ledger/openapi/admin/action-ledger-health.json",
+        "packages/action-ledger/openapi/admin/action-ledger.json",
+        "packages/apps/openapi/admin/apps.json",
+        "packages/auth/openapi/admin/customer-accounts.json",
+        "packages/auth/openapi/admin/customer-business-accounts.json",
+        "packages/auth/openapi/admin/invitations.json",
+        "packages/auth/openapi/admin/public-api-keys.json",
+        "packages/auth/openapi/admin/team.json",
+        "packages/auth/openapi/public-api/invitations.json",
+        "packages/bookings/openapi/admin/booking-extras.json",
+        "packages/bookings/openapi/admin/booking-requirements.json",
+        "packages/bookings/openapi/admin/bookings.json",
+        "packages/bookings/openapi/public-api/booking-requirements.json",
+        "packages/bookings/openapi/public-api/bookings.json",
+        "packages/catalog/openapi/admin/catalog-booking.json",
+        "packages/catalog/openapi/admin/catalog.json",
+        "packages/catalog/openapi/public-api/catalog-booking.json",
+        "packages/catalog/openapi/public-api/catalog.json",
+        "packages/charters/openapi/admin/charters.json",
+        "packages/charters/openapi/public-api/charters.json",
+        "packages/commerce/openapi/admin/markets.json",
+        "packages/commerce/openapi/admin/pricing.json",
+        "packages/commerce/openapi/admin/promotions.json",
+        "packages/commerce/openapi/admin/sellability.json",
+        "packages/commerce/openapi/public-api/markets.json",
+        "packages/commerce/openapi/public-api/pricing.json",
+        "packages/cruises/openapi/admin/cruises.json",
+        "packages/cruises/openapi/public-api/cruises.json",
+        "packages/custom-fields/openapi/admin/custom-fields.json",
+        "packages/distribution/openapi/admin/distribution-booking.json",
+        "packages/distribution/openapi/admin/distribution-channel-push.json",
+        "packages/distribution/openapi/admin/distribution.json",
+        "packages/distribution/openapi/admin/external-refs.json",
+        "packages/distribution/openapi/admin/suppliers.json",
+        "packages/event-catalog/openapi/admin/event-catalog.json",
+        "packages/finance/openapi/admin/booking-tax-preview.json",
+        "packages/finance/openapi/admin/booking-tax-settings.json",
+        "packages/finance/openapi/admin/finance.json",
+        "packages/finance/openapi/public-api/finance.json",
+        "packages/finance/openapi/public-api/payment-link.json",
+        "packages/flights/openapi/admin/flights.json",
+        "packages/identity/openapi/admin/identity.json",
+        "packages/identity/openapi/public-api/identity-verification.json",
+        "packages/insurance/openapi/admin/insurance.json",
+        "packages/inventory/openapi/admin/extras.json",
+        "packages/inventory/openapi/admin/inventory-authoring.json",
+        "packages/inventory/openapi/admin/inventory-booking.json",
+        "packages/inventory/openapi/admin/products.json",
+        "packages/inventory/openapi/public-api/products.json",
+        "packages/legal/openapi/admin/legal.json",
+        "packages/legal/openapi/public-api/legal.json",
+        "packages/mcp/openapi/admin/mcp.json",
+        "packages/media/openapi/admin/media-library.json",
+        "packages/mice/openapi/admin/mice.json",
+        "packages/navigation-preferences/openapi/admin/navigation-preferences.json",
+        "packages/notifications/openapi/admin/notifications.json",
+        "packages/operations/openapi/admin/operations.json",
+        "packages/operator-settings/openapi/admin/operator-settings.json",
+        "packages/operator-settings/openapi/public-api/operator-settings.json",
+        "packages/proposals/openapi/admin/proposal-version-snapshot.json",
+        "packages/proposals/openapi/admin/proposals-booking.json",
+        "packages/proposals/openapi/admin/proposals.json",
+        "packages/proposals/openapi/public-api/proposals-public.json",
+        "packages/public-api/openapi/admin/public-api.json",
+        "packages/public-api/openapi/public-api/customer-portal.json",
+        "packages/public-api/openapi/public-api/public-api.json",
+        "packages/public-document-delivery/openapi/public-api/public-document-delivery.json",
+        "packages/realtime/openapi/admin/realtime-admin.json",
+        "packages/realtime/openapi/public-api/realtime-public.json",
+        "packages/relationships/openapi/admin/relationships.json",
+        "packages/relationships/openapi/public-api/relationships.json",
+        "packages/setup/openapi/admin/setup.json",
+        "packages/storage/openapi/admin/storage-media.json",
+        "packages/storage/openapi/admin/storage-uploads.json",
+        "packages/storage/openapi/admin/storage-video-upload-ticket.json",
+        "packages/trips/openapi/admin/trips.json",
+        "packages/trips/openapi/public-api/trips.json",
+        "packages/webhook-delivery/openapi/admin/operator-webhooks.json"
+      ]
+    }
+  ]
+}

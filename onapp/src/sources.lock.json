@@ -1,10 +1,12 @@
 {
   "apps": {
     "frappe": {
+      "path": "onapp/tuyufactory/frappe",
       "repository": "https://github.com/tuyutata/frappe.git",
       "commit": "efe1520babc9ed31be11a38fbad34c62188deb8d"
     },
     "erpnext": {
+      "path": "onapp/tuyufactory/erpnext",
       "repository": "https://github.com/tuyutata/erpnext.git",
       "commit": "2c0ff8a59d096f306ec0508c6cfb24a40b76e95b"
     },
@@ -13,18 +15,22 @@
       "commit": "6fd318b404c0fddc2519d5cdc603c546fe081342"
     },
     "ury": {
+      "path": "onapp/tuyufood/ury",
       "repository": "https://github.com/tuyutata/ury.git",
       "commit": "4d2c559d3219cc61687cae6586af8560993ea70c"
     },
     "kamra": {
+      "path": "onapp/tuyuhotel/kamra",
       "repository": "https://github.com/tuyutata/kamra-pms.git",
       "commit": "3d3c1eb96b1331769c1c110b15476801ecb2adce"
     },
     "hi-events": {
+      "path": "onapp/tuyuticket/hi-events",
       "repository": "https://github.com/tuyutata/Hi.Events.git",
       "commit": "048243e2a99a65c8e77fc6f3cb44de158169855e"
     },
     "voyant": {
+      "path": "onapp/tuyutour/voyant",
       "repository": "https://github.com/tuyutata/voyant.git",
       "commit": "ea7f1b1f858650ebcf3e66ae215d82d1ff09424f"
     }

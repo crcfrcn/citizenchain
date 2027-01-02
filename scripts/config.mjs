@@ -311,154 +311,76 @@ export function moduleReleaseProof(release) {
   try { return JSON.parse(lines[0].slice('<!-- automation:'.length, -4)); } catch { return null; }
 }
 
-// 核对 GitHub 发布记录、Tag 与本轮构建证明。
-export function wasmReleaseDecision(release, reference, expected) {
-  if (!release && !reference) return 'create';
-  const proof = release && moduleReleaseProof(release);
-  const identity = ['schema','repository','product_id','platform','workflow','version','tag'];
-  const runtime = ['spec_name','genesis_hash','base_spec_version','base_transaction_version','spec_version','transaction_version'];
-  const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/u.test(value);
-  if (!proof || release.draft !== false || release.prerelease !== false
-      || !Number.isSafeInteger(release.id) || release.id < 1
-      || !sha(proof.source_sha) || !sha(expected.source_sha)
-      || release.tag_name !== expected.tag || release.target_commitish !== proof.source_sha
-      || reference?.object?.type !== 'commit' || reference.object.sha !== proof.source_sha
-      || !identity.every(field => proof[field] === expected[field])
-      || proof.runtime?.source_sha !== proof.source_sha || expected.runtime?.source_sha !== expected.source_sha
-      || !runtime.every(field => proof.runtime?.[field] === expected.runtime?.[field])
-      || proof.assets?.length !== expected.assets.length || release.assets?.length !== expected.assets.length
-      || !expected.assets.every(asset => {
-        const recorded = proof.assets.find(item => item.name === asset.name);
-        const uploaded = release.assets.find(item => item.name === asset.name);
-        return Number.isSafeInteger(recorded?.size) && recorded.size > 0 && /^[a-f0-9]{64}$/u.test(recorded.sha256)
-          && uploaded?.size === recorded.size && uploaded.digest === 'sha256:' + recorded.sha256;
-      })) {
-    throw Error('同版本 WASM 的发布身份、Runtime 基线或附件无法核验，保留现有发布');
-  }
-  if (proof.source_sha !== expected.source_sha) {
-    if (release.immutable === true) throw Error('旧 WASM 发布已锁定，保留现有发布');
-    return 'replace';
-  }
-  if (!expected.assets.every(asset => proof.assets.some(recorded =>
-    recorded.name === asset.name && recorded.size === asset.size && recorded.sha256 === asset.sha256))) {
-    throw Error('同一提交的 WASM 附件不同，保留现有发布');
-  }
-  return 'reuse';
-}
-
-export function wasmReplacementIdentity(release, reference, expected) {
-  if (wasmReleaseDecision(release, reference, expected) !== 'replace') {
-    throw Error('当前 WASM 发布不需要替换');
-  }
-  const proof = moduleReleaseProof(release);
-  return {
-    releaseId: release.id,
-    source: reference.object.sha,
-    tag: release.tag_name,
-    artifacts: proof.assets.map(({name, size, sha256}) => ({name, size, sha256}))
-      .sort((a, b) => a.name.localeCompare(b.name)),
+// 只清理目标正式版本，以及发布证明明确属于该版本的旧草稿。
+export async function cleanWasmRelease(tag, api) {
+  const belongs = release => {
+    if (release.tag_name === tag) return true;
+    const proof = release.draft === true && moduleReleaseProof(release);
+    return proof?.tag === tag && proof.repository === product.repository && proof.product_id === product.id
+      && proof.platform === 'wasm' && proof.workflow === '.github/workflows/' + product.platforms.wasm.workflow;
   };
+  const targets = async () => (await api.listReleases()).filter(belongs);
+  const assetIds = new Set();
+  const old = await targets();
+
+  for (const listed of old) {
+    const release = await api.releaseById(listed.id);
+    if (release && (release.id !== listed.id || !belongs(release))) {
+      throw Error('旧 WASM Release 归属已变化，停止清理');
+    }
+    for (const asset of [...listed.assets, ...(release?.assets ?? [])]) assetIds.add(asset.id);
+    if (release) await api.deleteRelease(release.id);
+  }
+
+  // GitHub 列表和单项的删除可见时间不同，两处均须回读消失。
+  const confirm = async (absent, message) => {
+    for (const delay of [0, 250, 500, 1000, 2000, 4000]) {
+      if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+      if (await absent()) return;
+    }
+    throw Error(message);
+  };
+  await confirm(async () => {
+    if ((await targets()).length) return false;
+    const remaining = await Promise.all([
+      ...old.map(release => api.releaseById(release.id)),
+      ...Array.from(assetIds, id => api.assetById(id)),
+    ]);
+    return remaining.every(item => !item);
+  }, '旧 WASM Release 或附件未确认删除');
+
+  if (await api.readTag(tag)) await api.deleteTag(tag);
+  await confirm(async () => !(await api.readTag(tag)), '同名旧 WASM Tag 未确认删除');
 }
 
-// Release 只处理本轮已验收草稿。旧包保留自己的提交、Release 和原附件。
-export async function publishWasmRelease({proof, draft, old, api, warn = console.warn}) {
+// 本阶段只发布通过验收的本轮产物，正式回读失败即判定发布失败。
+export async function publishWasmRelease({proof, draft, api}) {
   const tag = proof.tag;
-  const suffix = proof.run_id + '-' + proof.run_attempt;
-  const previousTag = tag + '-previous-' + suffix;
-  const probeTag = tag + '-probe-' + suffix;
-  const matchesTag = (ref, sha) => ref?.object?.type === 'commit' && ref.object.sha === sha;
-  const verifiedPublication = (release, ref) => {
-    if (release?.id !== draft.id || release.draft !== false) return false;
-    try { return wasmReleaseDecision(release, ref, proof) === 'reuse'; }
-    catch { return false; }
-  };
-  const assertDraft = async () => {
-    const release = await api.releaseById(draft.id);
-    if (release?.id !== draft.id || release.draft !== true || release.tag_name !== draft.tag_name
-        || release.target_commitish !== proof.source_sha
-        || !isDeepStrictEqual(moduleReleaseProof(release), proof)) {
-      throw Error('WASM 草稿归属与本轮任务不符');
-    }
-    if (release.assets?.length !== proof.assets.length
-        || !proof.assets.every(asset => release.assets.some(uploaded =>
-          uploaded.name === asset.name && uploaded.size === asset.size && uploaded.digest === 'sha256:' + asset.sha256))) {
-      return false;
-    }
-    return true;
-  };
-  const readCurrent = async () => wasmReplacementIdentity(
-    await api.releaseByTag(tag), await api.readTag(tag), proof,
-  );
-  const assertOriginal = async () => {
-    if (!isDeepStrictEqual(await readCurrent(), old)) throw Error('旧 WASM 发布已变化，停止替换');
-  };
-  const verifiedTag = async (name, sha) => {
-    if (!matchesTag(await api.readTag(name), sha)) throw Error('WASM Tag 回读不符：' + name);
+  const matches = (release, isDraft) => release?.id === draft.id
+    && release.draft === isDraft && release.prerelease === false
+    && release.tag_name === (isDraft ? draft.tag_name : tag)
+    && release.target_commitish === proof.source_sha
+    && isDeepStrictEqual(moduleReleaseProof(release), proof)
+    && release.assets?.length === proof.assets.length
+    && proof.assets.every(asset => release.assets.some(uploaded =>
+      uploaded.name === asset.name && uploaded.size === asset.size && uploaded.digest === 'sha256:' + asset.sha256));
+  const verified = async () => {
+    const [release, ref] = await Promise.all([api.releaseByTag(tag), api.readTag(tag)]);
+    return matches(release, false) && ref?.object?.type === 'commit' && ref.object.sha === proof.source_sha;
   };
 
-  const draftAssetsMatch = await assertDraft();
-  if (old) {
-    const comparison = await api.compare(old.source, proof.source_sha);
-    if (comparison.status !== 'ahead' || comparison.merge_base_commit?.sha !== old.source) {
-      throw Error('本轮提交必须是原 WASM 发布提交的后继');
-    }
-    await assertOriginal();
-    await api.createTag(probeTag, proof.source_sha);
-    await verifiedTag(probeTag, proof.source_sha);
-    await api.deleteTag(probeTag);
-    const previousRef = await api.readTag(previousTag);
-    if (!previousRef) await api.createTag(previousTag, old.source);
-    await verifiedTag(previousTag, old.source);
-  }
-  if (!(await assertDraft()) || !draftAssetsMatch) warn('WASM 草稿与本轮验收附件不符');
-  if (old) {
-    await assertOriginal();
-  } else if (await api.releaseByTag(tag) || await api.readTag(tag)) {
-    throw Error('WASM 发布期间目标已占用');
-  }
+  if (!matches(await api.releaseById(draft.id), true)) throw Error('WASM 草稿或附件回读不符');
+  if (await api.releaseByTag(tag) || await api.readTag(tag)) throw Error('WASM 发布期间目标已占用');
 
+  await api.createTag(tag, proof.source_sha);
   try {
-    if (old) {
-      await api.updateTag(tag, proof.source_sha, false);
-      await api.updateRelease(old.releaseId, {tag_name:previousTag,target_commitish:old.source,prerelease:true});
-      const archived = await api.releaseById(old.releaseId);
-      if (archived?.id !== old.releaseId || archived.tag_name !== previousTag || archived.prerelease !== true || archived.draft !== false
-          || !isDeepStrictEqual(wasmReplacementIdentity({...archived,tag_name:tag,prerelease:false},
-            await api.readTag(previousTag),proof),old)) throw Error('旧 WASM 归档回读不符');
-    } else {
-      await api.createTag(tag, proof.source_sha);
-    }
-    await api.updateRelease(draft.id, {tag_name:tag,target_commitish:proof.source_sha,draft:false});
+    await api.updateRelease(draft.id, {tag_name:tag,target_commitish:proof.source_sha,draft:false,prerelease:false});
   } catch (error) {
-    const [current, ref, candidate] = await Promise.all([api.releaseByTag(tag),api.readTag(tag),api.releaseById(draft.id)]);
-    // 请求回执丢失时以正式发布回读为准。
-    if (verifiedPublication(current,ref)) return;
-    const ownsCandidate = candidate?.id === draft.id && candidate.target_commitish === proof.source_sha
-      && isDeepStrictEqual(moduleReleaseProof(candidate),proof);
-    const stillDraft = candidate?.draft === true && candidate.tag_name === draft.tag_name && current?.id !== candidate.id;
-    const promoted = candidate?.draft === false && candidate.tag_name === tag && current?.id === candidate.id;
-    if (ownsCandidate && (stillDraft || promoted) && matchesTag(ref,proof.source_sha)) {
-      if (promoted) await api.updateRelease(draft.id,{tag_name:draft.tag_name,target_commitish:proof.source_sha,draft:true});
-      if (old) {
-        const previous = await api.releaseById(old.releaseId);
-        const archive = previous?.tag_name === previousTag && previous?.prerelease === true;
-        if (previous?.draft === false && (archive || previous.tag_name === tag && previous.prerelease === false)
-            && isDeepStrictEqual(wasmReplacementIdentity({...previous,tag_name:tag,prerelease:false},
-              await api.readTag(previousTag),proof),old)) {
-          await api.updateTag(tag,old.source,true);
-          await verifiedTag(tag,old.source);
-          if (archive) await api.updateRelease(old.releaseId,{tag_name:tag,target_commitish:old.source,prerelease:false});
-          if (!isDeepStrictEqual(await readCurrent(),old)) throw Error('旧 WASM 恢复回读不符，原附件仍在归档中');
-        }
-      } else if (!current || promoted) {
-        await api.deleteTag(tag);
-      }
-    }
+    // 发布请求回执丢失时，以正式 Release 和 Tag 的回读为准。
+    if (await verified()) return;
     throw error;
   }
-  if (!verifiedPublication(await api.releaseByTag(tag), await api.readTag(tag))) {
-    warn('本轮正式 WASM Release、Tag 或附件回读不符');
-  }
+  if (!(await verified())) throw Error('本轮正式 WASM Release、Tag 或附件回读不符');
 }
 
 export function verifyModuleReleaseReceipt(release, id, pending, sha) {

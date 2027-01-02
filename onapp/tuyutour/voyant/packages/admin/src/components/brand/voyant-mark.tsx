@@ -1,0 +1,29 @@
+import type * as React from "react"
+
+/**
+ * Voyant 1.0 brand symbol (the pure mark, no container).
+ *
+ * Uses `currentColor` so it inherits its color from the surrounding
+ * element. To render the app-icon badge, wrap it in a rounded container
+ * (see the sidebar brand lockup): a `bg-foreground text-background` box
+ * with a ~6px radius gives the dark badge + paper-colored mark.
+ */
+export function VoyantMark({ className, ...props }: React.ComponentProps<"svg">) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-label="Voyant"
+      role="img"
+      data-slot="voyant-mark"
+      className={className}
+      {...props}
+    >
+      <path
+        d="M13.7139 0.0351562C16.0237 -0.117801 18.3496 0.166234 19.7334 2.2793C20.0424 2.7512 20.3056 3.32978 20.6221 3.77246C21.0861 4.42135 21.7679 4.98613 22.2383 5.64453C23.7262 7.57957 23.877 9.56376 23.749 11.9424C23.7635 12.5773 23.603 13.5473 23.6816 14.1436C24.0347 16.8223 24.5922 18.1924 22.1729 20.0762C18.4804 22.9515 15.6009 24.5012 10.7988 23.8545C8.38523 23.5239 5.04028 22.821 3.13477 21.2568C1.51051 19.9227 0.212005 17.5639 0.0322266 15.4375C-0.151416 13.266 0.490818 11.0531 0.785156 8.91113C0.982777 7.4218 0.89953 4.95644 1.99512 3.8291C4.67641 1.07088 10.0881 0.336621 13.7139 0.0351562ZM12.043 0.886719C9.28834 1.12143 6.46823 1.95743 4.68359 4.2334C2.37309 7.18044 0.318512 11.0904 0.646484 14.9648C0.987112 18.9875 4.08836 22.7471 8.30273 22.2617C9.39044 22.1364 10.2007 21.8607 11.2334 21.6416C12.8453 21.2297 14.4318 20.8261 16.042 20.5283C18.1156 20.146 21.6713 20.6066 22.915 18.4258C24.1535 16.2535 22.3754 12.8405 21.5596 10.7627C20.9307 9.19252 20.4908 7.56611 20.3359 5.87598C20.2919 5.39492 20.202 4.63515 20.0059 4.20898C19.4542 3.01091 17.9566 2.51429 16.8613 2.04395C15.2949 1.37134 13.7637 0.810511 12.043 0.886719Z"
+        stroke="currentColor"
+      />
+    </svg>
+  )
+}

@@ -1,0 +1,103 @@
+{
+  "name": "@voyant-travel/runtime-core",
+  "version": "0.6.8",
+  "license": "Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts",
+    "./api-dispatch": "./src/api-dispatch.ts",
+    "./ssr-manifest": "./src/ssr-manifest.ts",
+    "./worker-fetch": "./src/worker-fetch.ts",
+    "./node-server": "./src/node-server.ts",
+    "./trust": "./src/trust.ts",
+    "./wait-until": "./src/wait-until.ts",
+    "./env": "./src/env.ts",
+    "./memory-kv": "./src/memory-kv.ts",
+    "./types": "./src/types.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/ tests/",
+    "test": "vitest run",
+    "build": "pnpm run clean && tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig*.tsbuildinfo",
+    "prepack": "pnpm --workspace-concurrency=1 --filter @voyant-travel/runtime-core... run build"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./api-dispatch": {
+        "types": "./dist/api-dispatch.d.ts",
+        "import": "./dist/api-dispatch.js",
+        "default": "./dist/api-dispatch.js"
+      },
+      "./ssr-manifest": {
+        "types": "./dist/ssr-manifest.d.ts",
+        "import": "./dist/ssr-manifest.js",
+        "default": "./dist/ssr-manifest.js"
+      },
+      "./worker-fetch": {
+        "types": "./dist/worker-fetch.d.ts",
+        "import": "./dist/worker-fetch.js",
+        "default": "./dist/worker-fetch.js"
+      },
+      "./node-server": {
+        "types": "./dist/node-server.d.ts",
+        "import": "./dist/node-server.js",
+        "default": "./dist/node-server.js"
+      },
+      "./trust": {
+        "types": "./dist/trust.d.ts",
+        "import": "./dist/trust.js",
+        "default": "./dist/trust.js"
+      },
+      "./wait-until": {
+        "types": "./dist/wait-until.d.ts",
+        "import": "./dist/wait-until.js",
+        "default": "./dist/wait-until.js"
+      },
+      "./env": {
+        "types": "./dist/env.d.ts",
+        "import": "./dist/env.js",
+        "default": "./dist/env.js"
+      },
+      "./memory-kv": {
+        "types": "./dist/memory-kv.d.ts",
+        "import": "./dist/memory-kv.js",
+        "default": "./dist/memory-kv.js"
+      },
+      "./types": {
+        "types": "./dist/types.d.ts",
+        "import": "./dist/types.js",
+        "default": "./dist/types.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.0.6",
+    "@voyant-travel/utils": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/runtime-core"
+  },
+  "private": true
+}

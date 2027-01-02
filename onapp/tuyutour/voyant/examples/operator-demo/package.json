@@ -1,0 +1,39 @@
+{
+  "name": "@voyant-travel/example-operator-demo",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "seed": "tsx scripts/seed.ts",
+    "seed:generated": "tsx scripts/seed-generated.ts",
+    "test": "vitest run scripts/seed-catalog-verticals.test.ts"
+  },
+  "dependencies": {
+    "@voyant-travel/accommodations": "workspace:^",
+    "@voyant-travel/bookings": "workspace:^",
+    "@voyant-travel/charters": "workspace:^",
+    "@voyant-travel/commerce": "workspace:^",
+    "@voyant-travel/cruises": "workspace:^",
+    "@voyant-travel/custom-fields": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/distribution": "workspace:^",
+    "@voyant-travel/finance": "workspace:^",
+    "@voyant-travel/flights": "workspace:^",
+    "@voyant-travel/identity": "workspace:^",
+    "@voyant-travel/inventory": "workspace:^",
+    "@voyant-travel/legal": "workspace:^",
+    "@voyant-travel/operations": "workspace:^",
+    "@voyant-travel/proposals": "workspace:^",
+    "@voyant-travel/relationships": "workspace:^",
+    "better-auth": "1.6.23",
+    "dotenv": "^17.4.2",
+    "drizzle-orm": "catalog:",
+    "postgres": "^3.4.9",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  }
+}

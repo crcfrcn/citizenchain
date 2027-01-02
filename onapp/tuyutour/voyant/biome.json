@@ -1,0 +1,71 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.5.2/schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true,
+    "defaultBranch": "main"
+  },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "recommended": true,
+      "correctness": {
+        "noUnusedImports": "error",
+        "noUnusedVariables": "warn"
+      },
+      "style": {
+        "noNonNullAssertion": "off"
+      }
+    }
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "javascript": {
+    "formatter": {
+      "quoteStyle": "double",
+      "semicolons": "asNeeded"
+    }
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "files": {
+    "includes": [
+      "**",
+      "!**/node_modules",
+      "!**/dist",
+      "!**/.voyant",
+      "!**/.next",
+      "!**/.wrangler",
+      "!**/.vinxi",
+      "!**/.output",
+      "!**/.turbo",
+      "!**/.claude",
+      "!**/docs/open-travel",
+      "!**/*.gen.ts",
+      "!**/*.generated.ts",
+      "!**/migrations",
+      "!packages/admin/src/styles.css",
+      "!packages/operator-standard/src/standard-styles.css",
+      "!packages/ui/src/styles.css",
+      "!packages/ui/src/styles/globals.css",
+      "!packages/*-ui/src/styles.css",
+      "!packages/*-react/src/styles.css",
+      "!packages/commerce-react/src/*/styles.css",
+      "!packages/distribution-react/src/*/styles.css",
+      "!packages/operations-react/src/*/styles.css",
+      "!apps/operator/src/components/ui",
+      "!apps/operator/src/lib/async-utils.ts",
+      "!apps/operator/src/styles.css"
+    ]
+  }
+}

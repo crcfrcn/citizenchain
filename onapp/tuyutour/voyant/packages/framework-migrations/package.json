@@ -1,0 +1,65 @@
+{
+  "name": "@voyant-travel/framework-migrations",
+  "version": "0.10.14",
+  "description": "D.1 multi-source migration collector — applies the framework-shipped bundle then the deployment's own migrations via one version-independent (source, tag, content_hash) ledger.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "pg": "^8.22.0",
+    "@types/pg": "^8.11.10",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "files": [
+    "dist",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json",
+    "cutline.generated.json"
+  ],
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "library",
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/framework-migrations"
+  },
+  "private": true
+}

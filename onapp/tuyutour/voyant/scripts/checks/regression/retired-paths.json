@@ -1,0 +1,514 @@
+{
+  "$comment": [
+    "Paths that were deliberately removed and must stay removed.",
+    "Extracted from the per-module *authority* scripts, which each pinned their own",
+    "literal list. See docs/adr/0016-modules-as-components-of-one-deployable.md.",
+    "Adding a path here is how you retire a surface; deleting one is how you un-retire it."
+  ],
+  "retiredPaths": [
+    {
+      "path": "apps/operator/src/api-dispatch.test.ts",
+      "retiredBy": ["node-host-dispatch-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/app.ts",
+      "retiredBy": [
+        "catalog-subscriber-authority",
+        "commerce-promotion-subscriber-authority",
+        "generic-node-bootstrap-authority",
+        "operator-smartbill-authority",
+        "public-api-subscriber-authority",
+        "trips-subscriber-authority"
+      ]
+    },
+    {
+      "path": "apps/operator/src/api/lib/booking-engine-db.ts",
+      "retiredBy": ["node-runtime-product-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/lib/booking-engine-runtime.ts",
+      "retiredBy": ["node-runtime-product-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/lib/booking-requirements-product-snapshot.ts",
+      "retiredBy": ["node-runtime-product-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/lib/catalog-listability.ts",
+      "retiredBy": ["node-runtime-product-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/lib/catalog-runtime.ts",
+      "retiredBy": ["node-runtime-product-authority", "operator-catalog-backend-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/lib/cruise-adapters-runtime.ts",
+      "retiredBy": ["node-runtime-product-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/lib/owned-booking-handlers.ts",
+      "retiredBy": ["node-runtime-product-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/catalog-booking-runtime.ts",
+      "retiredBy": ["node-runtime-product-authority", "operator-catalog-backend-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/catalog-booking-shape-enricher.ts",
+      "retiredBy": ["node-runtime-product-authority", "operator-catalog-backend-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/catalog-offers-runtime.ts",
+      "retiredBy": ["node-runtime-product-authority", "operator-catalog-backend-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/catalog-subscriber-runtime.ts",
+      "retiredBy": ["node-runtime-product-authority", "operator-catalog-backend-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/contract-document-runtime.ts",
+      "retiredBy": ["legal-document-runtime-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/contract-document-variables.ts",
+      "retiredBy": ["legal-document-runtime-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/operator-workflow-services.ts",
+      "retiredBy": ["commerce-promotion-subscriber-authority", "operator-domain-runtime-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/runtime-adapter.smartbill.test.ts",
+      "retiredBy": ["operator-smartbill-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/runtime-adapter.ts",
+      "retiredBy": [
+        "bookings-runtime-authority",
+        "catalog-runtime-authority",
+        "commerce-application-executable-authority",
+        "commerce-promotion-subscriber-authority",
+        "flights-runtime-authority",
+        "generated-runtime-contributor-authority",
+        "generic-node-bootstrap-authority",
+        "legal-document-runtime-authority",
+        "legal-subscriber-authority",
+        "node-runtime-product-authority",
+        "operator-booking-finance-runtime-authority",
+        "operator-catalog-commerce-runtime-authority",
+        "operator-final-runtime-authority",
+        "operator-smartbill-authority",
+        "operator-storefront-legal-inventory-runtime-authority",
+        "realtime-runtime-authority",
+        "relationships-runtime-authority",
+        "storage-media-runtime-authority",
+        "public-api-subscriber-authority",
+        "trips-runtime-authority",
+        "trips-subscriber-authority"
+      ]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/smartbill-subscriber-runtime.test.ts",
+      "retiredBy": ["operator-smartbill-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/smartbill-subscriber-runtime.ts",
+      "retiredBy": ["operator-smartbill-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/public-api-intake-runtime.ts",
+      "retiredBy": ["public-api-presentation-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/trips-catalog-runtime.ts",
+      "retiredBy": ["operator-domain-runtime-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/trips-checkout-runtime.ts",
+      "retiredBy": ["operator-domain-runtime-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/trips-flight-runtime.ts",
+      "retiredBy": ["operator-domain-runtime-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/runtime/trips-runtime.ts",
+      "retiredBy": ["operator-domain-runtime-authority", "trips-subscriber-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/subscribers/smartbill-bundle.ts",
+      "retiredBy": ["operator-smartbill-authority"]
+    },
+    {
+      "path": "apps/operator/src/api/subscribers/smartbill.ts",
+      "retiredBy": ["operator-smartbill-authority"]
+    },
+    {
+      "path": "apps/operator/src/components/voyant/booking-journey/resolve-contract-variables.test.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/components/voyant/booking-journey/resolve-contract-variables.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/components/voyant/booking-journey/storefront-booking-errors.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/components/voyant/booking-journey/storefront-booking-journey.test.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/components/voyant/booking-journey/storefront-booking-journey.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/components/voyant/checkout/payment-link-booking-summary.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/components/voyant/checkout/payment-link-trip-summary.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/components/voyant/trips/public-api-composer-block.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/custom-fields",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/lib/customer-account.test.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/lib/customer-account.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/lib/storefront-i18n.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/lib/storefront-scope.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/operator-node-provider-plan.ts",
+      "retiredBy": ["generic-node-bootstrap-authority"]
+    },
+    {
+      "path": "apps/operator/src/routeTree.gen.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop-product-detail-accommodations-ui.test.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop-product-detail-accommodations.test.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop-product-detail-accommodations.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop-product-detail-content.test.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop-product-detail-content.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop-product-detail-cruises.test.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop-product-detail-cruises.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop-product-detail-products.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop-product-detail-shared.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop-product-detail-slots.test.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop-product-detail-slots.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/shop.test.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/(storefront)/storefront-market-selector.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/__root.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/routes/_workspace/route.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "apps/operator/src/scheduled-crons.test.ts",
+      "retiredBy": ["node-host-dispatch-authority"]
+    },
+    {
+      "path": "apps/operator/src/workflow-runtime.test.ts",
+      "retiredBy": ["node-host-dispatch-authority"]
+    },
+    {
+      "path": "packages/admin-host/src/standard-api-docs.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "packages/admin-host/src/standard-frontend.tsx",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "packages/admin-host/src/standard-route-files.ts",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "packages/admin-host/src/standard-styles.css",
+      "retiredBy": ["operator-product-ui-authority"]
+    },
+    {
+      "path": "packages/auth-react/src/components/storefront-account-sections.tsx",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth-react/src/components/storefront-detail.tsx",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth-react/src/components/storefront-sites-page.tsx",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth-react/src/components/storefronts-page.tsx",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth-react/src/storefronts-admin-api.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth/openapi/admin/storefronts.json",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth/src/linkables.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth/src/standard-links.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth/src/storefront-admin-contracts.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth/src/storefront-channel-binding-provider.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth/src/storefront-customer-auth-resolver.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth/src/storefront-graph-runtime.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth/src/storefront-local-adapter.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth/src/storefront-origins.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth/src/storefront-routes.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/auth/src/storefront-runtime-port.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/bookings-node/package.json",
+      "retiredBy": ["node-runtime-product-authority"]
+    },
+    {
+      "path": "packages/catalog-node",
+      "retiredBy": ["catalog-runtime-authority", "node-runtime-product-authority"]
+    },
+    {
+      "path": "packages/catalog/src/booking-engine/book.ts",
+      "retiredBy": ["booking-create-authority"],
+      "$comment": [
+        "Kept deliberately. This was a whole route module, and a route is",
+        "registered by shape rather than by naming an owned identifier, so the",
+        "booking-create-authority symbol policy cannot police it. Its sibling",
+        "entries moved to that policy in voyant#4188."
+      ]
+    },
+    {
+      "path": "packages/catalog/src/booking-engine/quote-enricher.test.ts",
+      "retiredBy": ["beta-quote-path-authority"]
+    },
+    {
+      "path": "packages/catalog/src/booking-engine/quote.ts",
+      "retiredBy": ["beta-quote-path-authority"],
+      "$comment": [
+        "The beta `quoteEntity` / `quoteEntitiesBatch` lifecycle, deleted in",
+        "voyant#4188. Its identifiers are pinned to nowhere by the",
+        "beta-quote-path-authority symbol policy; this entry holds the path as",
+        "well, because a file can return carrying different names."
+      ]
+    },
+    {
+      "path": "packages/catalog/src/indexer/contract.ts",
+      "retiredBy": ["catalog-runtime-authority"],
+      "$comment": [
+        "Compatibility re-export of",
+        "`@voyant-travel/catalog-contracts/indexer/contract`, plus the",
+        "`./indexer/contract` subpath that pointed at it. Nothing imported the",
+        "re-export; every consumer already names the contracts package."
+      ]
+    },
+    {
+      "path": "packages/charters/src/service-bookings-local.ts",
+      "retiredBy": ["booking-create-authority"],
+      "$comment": [
+        "Kept deliberately. Its exports were `createPerSuiteBooking` and",
+        "`createWholeYachtBooking`, which are still legitimate CharterAdapter",
+        "contract methods in packages/charters/src/adapters \u2014 so neither name can",
+        "be pinned to nowhere. The path is the only thing left to hold."
+      ]
+    },
+    {
+      "path": "packages/db/src/schema/iam/storefronts.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/distribution/src/storefront-channel-binding-setup.ts",
+      "retiredBy": ["storefront-entity-retirement"]
+    },
+    {
+      "path": "packages/finance/src/standard-node-runtime.ts",
+      "retiredBy": ["node-runtime-product-authority"]
+    },
+    {
+      "path": "packages/framework/src/managed-jobs.ts",
+      "retiredBy": ["operator-application-executable-surface-authority"]
+    },
+    {
+      "path": "packages/framework/src/runtime-contributors.generated.ts",
+      "retiredBy": ["catalog-runtime-authority", "generated-runtime-contributor-authority"]
+    },
+    {
+      "path": "packages/framework/src/runtime-packages.generated.ts",
+      "retiredBy": ["catalog-runtime-authority", "generated-runtime-contributor-authority"]
+    },
+    {
+      "path": "packages/inventory-react/src/extras-compat.ts",
+      "retiredBy": ["client-package-boundaries"],
+      "$comment": [
+        "A two-line forwarder to `./extras.js` that existed only to hold an",
+        "older import path stable. Both importers were inside the package and",
+        "now name `./extras.js` directly."
+      ]
+    },
+    {
+      "path": "packages/inventory/src/catalog-runtime-extension.test.ts",
+      "retiredBy": ["beta-quote-path-authority"],
+      "$comment": [
+        "Covered only `enrichProductQuoteShape`, the beta shape-enrichment seam",
+        "superseded by the owned handler's `computeRequirements`."
+      ]
+    },
+    {
+      "path": "packages/legal-node",
+      "retiredBy": ["legal-document-runtime-authority"]
+    },
+    {
+      "path": "packages/operations-react/src/availability/components/availability-slot-detail-financials.tsx",
+      "retiredBy": ["operations-departure-workspace-authority"],
+      "$comment": [
+        "`KpiStrip` and `aggregateSlotFinancials` \u2014 a browser-side settlement",
+        "roll-up over one loaded page of the allocation manifest, superseded by",
+        "the whole-departure `GET /slots/{id}/summary` figures the departure",
+        "workspace headline reads. Nothing mounted or called either."
+      ]
+    },
+    {
+      "path": "packages/operator-runtime",
+      "retiredBy": ["node-runtime-authority"]
+    },
+    {
+      "path": "packages/relationships-contracts/src/validation/custom-fields.ts",
+      "retiredBy": ["custom-fields-settings-authority"]
+    },
+    {
+      "path": "packages/relationships/src/routes/custom-fields.ts",
+      "retiredBy": ["custom-fields-settings-authority"]
+    },
+    {
+      "path": "packages/relationships/src/service/custom-fields-registry.ts",
+      "retiredBy": ["custom-fields-settings-authority"]
+    },
+    {
+      "path": "packages/relationships/src/service/custom-fields-value-mapping.ts",
+      "retiredBy": ["custom-fields-settings-authority"]
+    },
+    {
+      "path": "packages/relationships/src/service/custom-fields.ts",
+      "retiredBy": ["custom-fields-settings-authority"]
+    },
+    {
+      "path": "packages/relationships/tests/integration/custom-fields-values.test.ts",
+      "retiredBy": ["custom-fields-settings-authority"]
+    },
+    {
+      "path": "packages/relationships/tests/integration/custom-fields.test.ts",
+      "retiredBy": ["custom-fields-settings-authority"]
+    },
+    {
+      "path": "packages/relationships/tests/unit/custom-fields-value-mapping.test.ts",
+      "retiredBy": ["custom-fields-settings-authority"]
+    },
+    {
+      "path": "packages/public-api/src/booking-bootstrap-subscriber-runtime.ts",
+      "retiredBy": ["public-api-subscriber-authority"]
+    },
+    {
+      "path": "packages/proposals-contracts/src/checkout-inquiry.ts",
+      "retiredBy": ["canonical-inquiry-cutover"]
+    },
+    {
+      "path": "packages/proposals/src/checkout-inquiry-runtime.ts",
+      "retiredBy": ["canonical-inquiry-cutover"]
+    },
+    {
+      "path": "packages/proposals/tests/unit/checkout-inquiry-runtime.test.ts",
+      "retiredBy": ["canonical-inquiry-cutover"]
+    }
+  ]
+}

@@ -1,0 +1,282 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Booking Distribution Details API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/admin/bookings/{bookingId}/distribution-details": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/distribution#extension.api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "bookingId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking distribution details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "bookingId": {
+                          "type": "string"
+                        },
+                        "marketId": {
+                          "type": ["string", "null"]
+                        },
+                        "sourceChannelId": {
+                          "type": ["string", "null"]
+                        },
+                        "fxRateSetId": {
+                          "type": ["string", "null"]
+                        },
+                        "paymentOwner": {
+                          "type": "string",
+                          "enum": ["operator", "channel", "split"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "bookingId",
+                        "marketId",
+                        "sourceChannelId",
+                        "fxRateSetId",
+                        "paymentOwner",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminBookingsByBookingIdDistributionDetails",
+        "summary": "Get distribution details for a booking",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      },
+      "put": {
+        "x-voyant-api-id": "@voyant-travel/distribution#extension.api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "bookingId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "marketId": {
+                    "type": ["string", "null"]
+                  },
+                  "sourceChannelId": {
+                    "type": ["string", "null"]
+                  },
+                  "fxRateSetId": {
+                    "type": ["string", "null"]
+                  },
+                  "paymentOwner": {
+                    "type": "string",
+                    "enum": ["operator", "channel", "split"],
+                    "default": "operator"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Updated booking distribution details",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "bookingId": {
+                          "type": "string"
+                        },
+                        "marketId": {
+                          "type": ["string", "null"]
+                        },
+                        "sourceChannelId": {
+                          "type": ["string", "null"]
+                        },
+                        "fxRateSetId": {
+                          "type": ["string", "null"]
+                        },
+                        "paymentOwner": {
+                          "type": "string",
+                          "enum": ["operator", "channel", "split"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "bookingId",
+                        "marketId",
+                        "sourceChannelId",
+                        "fxRateSetId",
+                        "paymentOwner",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "putAdminBookingsByBookingIdDistributionDetails",
+        "summary": "Create or replace distribution details for a booking",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      },
+      "delete": {
+        "x-voyant-api-id": "@voyant-travel/distribution#extension.api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "bookingId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking distribution details deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": {
+                      "type": "boolean",
+                      "enum": [true]
+                    }
+                  },
+                  "required": ["success"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Booking distribution details not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "deleteAdminBookingsByBookingIdDistributionDetails",
+        "summary": "Remove distribution details from a booking",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BookingDistributionDetailsInput": {
+        "type": "object",
+        "properties": {
+          "marketId": {
+            "type": ["string", "null"]
+          },
+          "sourceChannelId": {
+            "type": ["string", "null"]
+          },
+          "fxRateSetId": {
+            "type": ["string", "null"]
+          },
+          "paymentOwner": {
+            "type": "string",
+            "enum": ["operator", "channel", "split"],
+            "default": "operator"
+          }
+        }
+      },
+      "BookingDistributionDetails": {
+        "anyOf": [
+          {
+            "type": "null"
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/BookingDistributionDetailsInput"
+              },
+              {
+                "type": "object",
+                "required": ["bookingId", "paymentOwner", "createdAt", "updatedAt"],
+                "properties": {
+                  "bookingId": {
+                    "type": "string"
+                  },
+                  "createdAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "updatedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,93 @@
+{
+ "actions": [],
+ "creation": "2026-11-23 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "property",
+  "therapist_name",
+  "disabled",
+  "skills",
+  "hours"
+ ],
+ "fields": [
+  {
+   "fieldname": "property",
+   "fieldtype": "Link",
+   "label": "Property",
+   "options": "Property",
+   "reqd": 1
+  },
+  {
+   "fieldname": "therapist_name",
+   "fieldtype": "Data",
+   "label": "Therapist",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "disabled",
+   "fieldtype": "Check",
+   "label": "Disabled"
+  },
+  {
+   "fieldname": "skills",
+   "fieldtype": "Table",
+   "label": "Treatments",
+   "options": "Recreation Treatment Item",
+   "description": "The treatments this therapist gives. None: every treatment."
+  },
+  {
+   "fieldname": "hours",
+   "fieldtype": "Table",
+   "label": "Working Hours",
+   "options": "Recreation Therapist Hours",
+   "description": "Weekly hours, breaks and days off. None: no limits."
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-14 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "Kamra",
+ "name": "Recreation Therapist",
+ "owner": "Administrator",
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "report": 1
+  },
+  {
+   "role": "Hotel Admin",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "report": 1
+  },
+  {
+   "role": "Front Desk",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "F&B Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "Finance",
+   "read": 1,
+   "report": 1
+  }
+ ],
+ "autoname": "format:RTH-{#####}",
+ "naming_rule": "Expression",
+ "title_field": "therapist_name"
+}

@@ -1,0 +1,308 @@
+name: CI on demand
+
+on: workflow_dispatch
+
+concurrency:
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  HUSKY: 0
+  TURBO_RUN_SUMMARY: "true"
+
+# Routine validation runs for free on standard GitHub-hosted runners via
+# `.github/workflows/ci.yml`. Keep this as an explicit escape hatch for jobs
+# that benefit from Depot's custom image, local patches, metrics, or SSH.
+
+jobs:
+  checks:
+    name: checks
+    runs-on:
+      size: 8x32
+      image: 5ctgrq9prr.registry.depot.dev/voyant/ci:node24-pnpm10-playwright1.61.1-workspace
+    timeout-minutes: 15
+    env:
+      NODE_OPTIONS: --conditions=development --max-old-space-size=24576
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          filter: blob:none
+
+      - uses: ./.depot/actions/setup-workspace
+
+      # Several architecture gates regenerate and then inspect the Operator's
+      # `.voyant` graph artifacts. Keep them outside the parallel block so the
+      # starter typecheck/test `prepare:verify` hooks cannot rewrite those
+      # files while a gate is reading them.
+      - name: Architecture checks
+        run: pnpm verify:architecture
+
+      - fail-fast: false
+        parallel:
+          - name: Lint
+            run: pnpm lint
+
+          - name: Selective typecheck
+            run: pnpm typecheck:ci --concurrency=2
+
+          - name: Test
+            run: pnpm test --summarize --output-logs=new-only
+
+          - name: i18n checks
+            run: pnpm i18n:check
+
+      - name: Record Turbo metrics
+        if: always()
+        run: node scripts/summarize-turbo-runs.mjs
+
+  build-graph:
+    name: build-graph
+    runs-on:
+      size: 8x32
+      image: 5ctgrq9prr.registry.depot.dev/voyant/ci:node24-pnpm10-playwright1.61.1-workspace
+    timeout-minutes: 10
+    env:
+      NODE_OPTIONS: --max-old-space-size=24576
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          filter: blob:none
+
+      - uses: ./.depot/actions/setup-workspace
+
+      - name: Build
+        run: pnpm turbo build --concurrency=2 --summarize --output-logs=new-only
+
+      - name: Record Turbo metrics
+        if: always()
+        run: node scripts/summarize-turbo-runs.mjs
+
+  packaged-acceptance:
+    name: packaged-acceptance
+    needs: build-graph
+    runs-on:
+      size: 8x32
+      image: 5ctgrq9prr.registry.depot.dev/voyant/ci:node24-pnpm10-playwright1.61.1-workspace
+    timeout-minutes: 10
+    env:
+      NODE_OPTIONS: --max-old-space-size=24576
+      TEST_DATABASE_URL: postgresql://voyant:voyant@localhost:5432/voyant_starter_acceptance
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: voyant
+          POSTGRES_PASSWORD: voyant
+          POSTGRES_DB: voyant_starter_acceptance
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U voyant -d voyant_starter_acceptance"
+          --health-interval 1s
+          --health-timeout 1s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          filter: blob:none
+
+      - uses: ./.depot/actions/setup-workspace
+
+      - name: Restore build graph
+        run: pnpm turbo build --concurrency=2 --output-logs=new-only
+
+      - name: Packaged starter production and development acceptance
+        run: |
+          acceptance_deploy="$(mktemp -d)"
+          pnpm --filter=operator deploy --prod --legacy "$acceptance_deploy"
+          node scripts/apply-publish-config.mjs "$acceptance_deploy"
+          ln -s "$acceptance_deploy/node_modules" apps/operator/dist/node_modules
+          node scripts/measure-operator-application.mjs --require-build --check
+          node --test scripts/tests/minimal-starter-acceptance.test.mjs
+
+  package-artifacts:
+    name: package-artifacts
+    needs: build-graph
+    runs-on:
+      size: 8x32
+      image: 5ctgrq9prr.registry.depot.dev/voyant/ci:node24-pnpm10-playwright1.61.1-workspace
+    timeout-minutes: 10
+    env:
+      NODE_OPTIONS: --max-old-space-size=24576
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          filter: blob:none
+
+      - uses: ./.depot/actions/setup-workspace
+
+      - name: Restore build graph
+        run: pnpm turbo build --concurrency=2 --output-logs=new-only
+
+      # These consumers only read the completed dist graph and use isolated
+      # temporary output, so Depot can run them concurrently in one sandbox.
+      - fail-fast: false
+        parallel:
+          - name: Package export checks
+            run: pnpm verify:package-exports
+
+          - name: Publish tarball checks
+            env:
+              VOYANT_PACK_REUSE_DIST: "1"
+            run: pnpm verify:publish-tarballs
+
+  build:
+    name: build
+    if: always()
+    needs:
+      - build-graph
+      - packaged-acceptance
+      - package-artifacts
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Enforce build and package lanes
+        shell: bash
+        run: |
+          [[ "${{ needs.build-graph.result }}" == "success" ]]
+          [[ "${{ needs.packaged-acceptance.result }}" == "success" ]]
+          [[ "${{ needs.package-artifacts.result }}" == "success" ]]
+
+  db-lanes:
+    name: db-${{ matrix.lane }}
+    needs: checks
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - lane: replay
+            size: 4x16
+            postgres_image: postgres:16
+          # PostgreSQL 18 catalogues a named constraint per NOT NULL column, so
+          # it is the only version on which the replay oracle can see that class
+          # of name drift at all (voyant#4148).
+          - lane: replay-pg18
+            size: 4x16
+            postgres_image: postgres:18
+          - lane: union
+            size: 4x16
+            postgres_image: postgres:16
+          # The migration process can reserve 8 GB; leave enough headroom for
+          # Postgres and the package-manager/runtime processes around it.
+          - lane: integration
+            size: 8x32
+            postgres_image: postgres:16
+    runs-on:
+      size: ${{ matrix.size }}
+      image: 5ctgrq9prr.registry.depot.dev/voyant/ci:node24-pnpm10-playwright1.61.1-workspace
+    timeout-minutes: 10
+    env:
+      NODE_OPTIONS: --conditions=development --max-old-space-size=12288
+      TEST_DATABASE_URL: postgresql://voyant:voyant@localhost:5432/voyant_test
+      DATABASE_URL: postgresql://voyant:voyant@localhost:5432/voyant_test
+    services:
+      postgres:
+        image: ${{ matrix.postgres_image }}
+        env:
+          POSTGRES_USER: voyant
+          POSTGRES_PASSWORD: voyant
+          POSTGRES_DB: voyant_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U voyant -d voyant_test"
+          --health-interval 1s
+          --health-timeout 1s
+          --health-retries 30
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          filter: blob:none
+
+      - uses: ./.depot/actions/setup-workspace
+
+      - name: Run ${{ matrix.lane }} database lane
+        shell: bash
+        run: |
+          case "${{ matrix.lane }}" in
+            replay | replay-pg18)
+              node scripts/verify-migration-replay-parity.mjs
+              ;;
+            union)
+              node scripts/migrations/verify-package-baseline.mjs --union
+              ;;
+            integration)
+              NODE_OPTIONS="--conditions=development --import=tsx --max-old-space-size=8192" \
+                pnpm --filter operator db:migrate
+              pnpm --filter @voyant-travel/relationships exec vitest run \
+                tests/integration/generic-custom-field-values.test.ts
+              pnpm --filter @voyant-travel/framework-migrations exec vitest run \
+                src/deployment-runner.test.ts
+              pnpm --filter @voyant-travel/catalog exec vitest run \
+                tests/integration/postgres-indexer.test.ts
+              pnpm --filter @voyant-travel/catalog exec vitest run \
+                tests/integration/postgres-pgtrgm-indexer.test.ts
+              ;;
+          esac
+
+  db-checks:
+    name: db-checks
+    if: always()
+    needs: db-lanes
+    runs-on: depot-ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Enforce all database lanes
+        run: test "${{ needs.db-lanes.result }}" = "success"
+
+  node-smoke:
+    name: node-smoke
+    runs-on:
+      size: 4x16
+      image: 5ctgrq9prr.registry.depot.dev/voyant/ci:node24-pnpm10-playwright1.61.1-workspace
+    timeout-minutes: 10
+    env:
+      NODE_OPTIONS: --conditions=development --max-old-space-size=12288
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          filter: blob:none
+
+      - uses: ./.depot/actions/setup-workspace
+
+      - name: Build operator (Node target)
+        run: pnpm --filter operator build
+
+      - name: Boot under Node and smoke-test
+        working-directory: apps/operator
+        env:
+          PORT: "8080"
+          DATABASE_URL: postgresql://voyant:voyant@localhost:5432/voyant_starter_acceptance
+          EMAIL_FROM: ci@example.com
+          KMS_PROVIDER: local
+          APP_URL: http://localhost:8080/api
+          API_BASE_URL: http://localhost:8080/api
+          CORS_ALLOWLIST: http://localhost:8080
+          DASH_BASE_URL: http://localhost:8080
+        run: |
+          export BETTER_AUTH_ADMIN_SECRET="$(openssl rand -hex 24)"
+          export BETTER_AUTH_CUSTOMER_SECRET="$(openssl rand -hex 24)"
+          export SESSION_CLAIMS_ADMIN_SECRET="$(openssl rand -hex 24)"
+          export SESSION_CLAIMS_CUSTOMER_SECRET="$(openssl rand -hex 24)"
+          export VOYANT_CHECKOUT_CAPABILITY_SECRET="$(openssl rand -hex 24)"
+          export INTERNAL_API_KEY="$(openssl rand -hex 16)"
+          export KMS_LOCAL_KEY="$(openssl rand -hex 16)"
+          node dist/server/server.js &
+          SRV=$!
+          trap 'kill $SRV 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -sf -o /dev/null http://localhost:8080/healthz; then break; fi
+            sleep 1
+          done
+          health=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080/healthz)
+          test "$health" = "200"
+          api=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 http://localhost:8080/api/openapi.json)
+          test "$api" -lt 500

@@ -1,0 +1,50 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Proposals Booking Extension API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/admin/bookings/{bookingId}/proposal-details": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/proposals#booking-extension.api",
+        "responses": {
+          "200": {
+            "description": "Proposal booking detail response."
+          }
+        },
+        "operationId": "getAdminBookingsByBookingIdProposalDetails",
+        "summary": "Get Proposal details for a booking",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      },
+      "put": {
+        "x-voyant-api-id": "@voyant-travel/proposals#booking-extension.api",
+        "responses": {
+          "200": {
+            "description": "Proposal booking detail response."
+          }
+        },
+        "operationId": "putAdminBookingsByBookingIdProposalDetails",
+        "summary": "Create or update Proposal details for a booking",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      },
+      "delete": {
+        "x-voyant-api-id": "@voyant-travel/proposals#booking-extension.api",
+        "responses": {
+          "200": {
+            "description": "Proposal booking detail response."
+          }
+        },
+        "operationId": "deleteAdminBookingsByBookingIdProposalDetails",
+        "summary": "Remove Proposal details from a booking",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      }
+    }
+  }
+}

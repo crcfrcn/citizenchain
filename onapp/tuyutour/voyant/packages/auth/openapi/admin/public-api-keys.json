@@ -1,0 +1,281 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Public API Admin API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/admin/public-api-keys/keys": {
+      "get": {
+        "operationId": "listPublicApiKeys",
+        "x-voyant-api-id": "@voyant-travel/auth#public-api-keys.api.admin",
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          }
+        },
+        "summary": "GET /v1/admin/public-api-keys/keys",
+        "tags": ["Public API"],
+        "x-voyant-module": "public-api-keys",
+        "x-voyant-surface": "admin"
+      },
+      "post": {
+        "operationId": "issuePublicApiKey",
+        "x-voyant-api-id": "@voyant-travel/auth#public-api-keys.api.admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["publishable", "secret"]
+                  },
+                  "name": {
+                    "type": ["string", "null"],
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "allowedOrigins": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "maxItems": 50
+                  },
+                  "channelId": {
+                    "type": ["string", "null"],
+                    "minLength": 1
+                  },
+                  "hostOnlyCookies": {
+                    "type": "boolean"
+                  },
+                  "scopes": {
+                    "type": ["object", "null"],
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "required": ["kind"],
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "HTTP 201"
+          },
+          "400": {
+            "description": "HTTP 400"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          }
+        },
+        "summary": "POST /v1/admin/public-api-keys/keys",
+        "tags": ["Public API"],
+        "x-voyant-module": "public-api-keys",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/public-api-keys/keys/{keyId}": {
+      "get": {
+        "operationId": "getPublicApiKey",
+        "x-voyant-api-id": "@voyant-travel/auth#public-api-keys.api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "keyId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "404": {
+            "description": "HTTP 404"
+          }
+        },
+        "summary": "GET /v1/admin/public-api-keys/keys/{keyId}",
+        "tags": ["Public API"],
+        "x-voyant-module": "public-api-keys",
+        "x-voyant-surface": "admin"
+      },
+      "patch": {
+        "operationId": "updatePublicApiKey",
+        "x-voyant-api-id": "@voyant-travel/auth#public-api-keys.api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "keyId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": ["string", "null"],
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "allowedOrigins": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
+                    },
+                    "maxItems": 50
+                  },
+                  "channelId": {
+                    "type": ["string", "null"],
+                    "minLength": 1
+                  },
+                  "hostOnlyCookies": {
+                    "type": "boolean"
+                  },
+                  "scopes": {
+                    "type": ["object", "null"],
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "400": {
+            "description": "HTTP 400"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "404": {
+            "description": "HTTP 404"
+          }
+        },
+        "summary": "PATCH /v1/admin/public-api-keys/keys/{keyId}",
+        "tags": ["Public API"],
+        "x-voyant-module": "public-api-keys",
+        "x-voyant-surface": "admin"
+      },
+      "delete": {
+        "operationId": "revokePublicApiKey",
+        "x-voyant-api-id": "@voyant-travel/auth#public-api-keys.api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "keyId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "HTTP 204"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "404": {
+            "description": "HTTP 404"
+          }
+        },
+        "summary": "DELETE /v1/admin/public-api-keys/keys/{keyId}",
+        "tags": ["Public API"],
+        "x-voyant-module": "public-api-keys",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/public-api-keys/keys/{keyId}/rotate": {
+      "post": {
+        "operationId": "rotatePublicApiKey",
+        "x-voyant-api-id": "@voyant-travel/auth#public-api-keys.api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "keyId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "HTTP 201"
+          },
+          "400": {
+            "description": "HTTP 400"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "404": {
+            "description": "HTTP 404"
+          }
+        },
+        "summary": "POST /v1/admin/public-api-keys/keys/{keyId}/rotate",
+        "tags": ["Public API"],
+        "x-voyant-module": "public-api-keys",
+        "x-voyant-surface": "admin"
+      }
+    }
+  }
+}

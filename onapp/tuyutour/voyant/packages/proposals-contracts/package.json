@@ -1,0 +1,64 @@
+{
+  "name": "@voyant-travel/proposals-contracts",
+  "version": "0.111.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./inquiry-conversion": "./src/inquiry-conversion.ts",
+    "./inquiry-conversion/runtime-port": "./src/inquiry-conversion/runtime-port.ts",
+    "./validation": "./src/validation.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run --passWithNoTests",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./inquiry-conversion": {
+        "types": "./dist/inquiry-conversion.d.ts",
+        "import": "./dist/inquiry-conversion.js",
+        "default": "./dist/inquiry-conversion.js"
+      },
+      "./inquiry-conversion/runtime-port": {
+        "types": "./dist/inquiry-conversion/runtime-port.d.ts",
+        "import": "./dist/inquiry-conversion/runtime-port.js",
+        "default": "./dist/inquiry-conversion/runtime-port.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js",
+        "default": "./dist/validation.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/proposals-contracts"
+  },
+  "private": true
+}

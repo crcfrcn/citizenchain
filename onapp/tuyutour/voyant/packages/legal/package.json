@@ -1,0 +1,270 @@
+{
+  "name": "@voyant-travel/legal",
+  "version": "0.256.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./linkables": "./src/linkables.ts",
+    "./standard-links": "./src/standard-links.ts",
+    "./contract-document-routes": "./src/contract-document-routes.ts",
+    "./contract-document-job": "./src/contract-document-job.ts",
+    "./booking-contract-confirmed-subscriber": "./src/booking-contract-confirmed-subscriber.ts",
+    "./schema": "./src/schema.ts",
+    "./contracts": "./src/contracts/index.ts",
+    "./contracts/linkables": "./src/contracts/linkables.ts",
+    "./contracts/template-authoring": "./src/contracts/template-authoring.ts",
+    "./contracts/validation": "./src/contracts/validation.ts",
+    "./contracts/routes": "./src/contracts/routes.ts",
+    "./contracts/service": "./src/contracts/service.ts",
+    "./terms": "./src/terms/index.ts",
+    "./terms/linkables": "./src/terms/linkables.ts",
+    "./terms/validation": "./src/terms/validation.ts",
+    "./terms/routes": "./src/terms/routes.ts",
+    "./terms/service": "./src/terms/service.ts",
+    "./policies": "./src/policies/index.ts",
+    "./policies/linkables": "./src/policies/linkables.ts",
+    "./policies/validation": "./src/policies/validation.ts",
+    "./policies/routes": "./src/policies/routes.ts",
+    "./policies/service": "./src/policies/service.ts",
+    "./runtime-port": "./src/runtime-port.ts",
+    "./contract-document-runtime-port": "./src/contract-document-runtime-port.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./tools": "./src/mcp-runtime.ts",
+    "./voyant": "./src/voyant.ts",
+    "./openapi/admin": "./openapi/admin/legal.json",
+    "./openapi/admin/contract-document": "./openapi/admin/contract-document.json",
+    "./openapi/public-api": "./openapi/public-api/legal.json"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build",
+    "db:generate": "drizzle-kit generate --config=drizzle.migrations.config.ts --name=legal_baseline && node ../../scripts/migrations/guard-create-type.mjs ./migrations && node ../../scripts/migrations/ensure-extensions.mjs ./migrations",
+    "generate:openapi": "node --import tsx scripts/generate-openapi.ts && node --import tsx scripts/generate-public-openapi.ts && biome format --write openapi/admin/legal.json openapi/public-api/legal.json"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/action-ledger": "workspace:^",
+    "@voyant-travel/bookings": "workspace:^",
+    "@voyant-travel/catalog": "workspace:^",
+    "@voyant-travel/bookings-contracts": "workspace:^",
+    "@voyant-travel/commerce": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "@voyant-travel/finance": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/legal-contracts": "workspace:^",
+    "@voyant-travel/public-document-delivery": "workspace:^",
+    "@voyant-travel/relationships": "workspace:^",
+    "@voyant-travel/storage": "workspace:^",
+    "@voyant-travel/tools": "workspace:^",
+    "@voyant-travel/utils": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:",
+    "@voyant-travel/distribution": "workspace:^",
+    "@voyant-travel/schema-kit": "workspace:^"
+  },
+  "peerDependencies": {
+    "@voyant-travel/inventory": "workspace:^"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-test-utils": "workspace:^",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./linkables": {
+        "types": "./dist/linkables.d.ts",
+        "import": "./dist/linkables.js",
+        "default": "./dist/linkables.js"
+      },
+      "./standard-links": {
+        "types": "./dist/standard-links.d.ts",
+        "import": "./dist/standard-links.js",
+        "default": "./dist/standard-links.js"
+      },
+      "./contract-document-routes": {
+        "types": "./dist/contract-document-routes.d.ts",
+        "import": "./dist/contract-document-routes.js",
+        "default": "./dist/contract-document-routes.js"
+      },
+      "./contract-document-job": {
+        "types": "./dist/contract-document-job.d.ts",
+        "import": "./dist/contract-document-job.js",
+        "default": "./dist/contract-document-job.js"
+      },
+      "./booking-contract-confirmed-subscriber": {
+        "types": "./dist/booking-contract-confirmed-subscriber.d.ts",
+        "import": "./dist/booking-contract-confirmed-subscriber.js",
+        "default": "./dist/booking-contract-confirmed-subscriber.js"
+      },
+      "./schema": {
+        "types": "./dist/schema.d.ts",
+        "import": "./dist/schema.js",
+        "default": "./dist/schema.js"
+      },
+      "./contracts": {
+        "types": "./dist/contracts/index.d.ts",
+        "import": "./dist/contracts/index.js",
+        "default": "./dist/contracts/index.js"
+      },
+      "./contracts/linkables": {
+        "types": "./dist/contracts/linkables.d.ts",
+        "import": "./dist/contracts/linkables.js",
+        "default": "./dist/contracts/linkables.js"
+      },
+      "./contracts/template-authoring": {
+        "types": "./dist/contracts/template-authoring.d.ts",
+        "import": "./dist/contracts/template-authoring.js",
+        "default": "./dist/contracts/template-authoring.js"
+      },
+      "./contracts/validation": {
+        "types": "./dist/contracts/validation.d.ts",
+        "import": "./dist/contracts/validation.js",
+        "default": "./dist/contracts/validation.js"
+      },
+      "./contracts/routes": {
+        "types": "./dist/contracts/routes.d.ts",
+        "import": "./dist/contracts/routes.js",
+        "default": "./dist/contracts/routes.js"
+      },
+      "./contracts/service": {
+        "types": "./dist/contracts/service.d.ts",
+        "import": "./dist/contracts/service.js",
+        "default": "./dist/contracts/service.js"
+      },
+      "./terms": {
+        "types": "./dist/terms/index.d.ts",
+        "import": "./dist/terms/index.js",
+        "default": "./dist/terms/index.js"
+      },
+      "./terms/linkables": {
+        "types": "./dist/terms/linkables.d.ts",
+        "import": "./dist/terms/linkables.js",
+        "default": "./dist/terms/linkables.js"
+      },
+      "./terms/validation": {
+        "types": "./dist/terms/validation.d.ts",
+        "import": "./dist/terms/validation.js",
+        "default": "./dist/terms/validation.js"
+      },
+      "./terms/routes": {
+        "types": "./dist/terms/routes.d.ts",
+        "import": "./dist/terms/routes.js",
+        "default": "./dist/terms/routes.js"
+      },
+      "./terms/service": {
+        "types": "./dist/terms/service.d.ts",
+        "import": "./dist/terms/service.js",
+        "default": "./dist/terms/service.js"
+      },
+      "./policies": {
+        "types": "./dist/policies/index.d.ts",
+        "import": "./dist/policies/index.js",
+        "default": "./dist/policies/index.js"
+      },
+      "./policies/linkables": {
+        "types": "./dist/policies/linkables.d.ts",
+        "import": "./dist/policies/linkables.js",
+        "default": "./dist/policies/linkables.js"
+      },
+      "./policies/validation": {
+        "types": "./dist/policies/validation.d.ts",
+        "import": "./dist/policies/validation.js",
+        "default": "./dist/policies/validation.js"
+      },
+      "./policies/routes": {
+        "types": "./dist/policies/routes.d.ts",
+        "import": "./dist/policies/routes.js",
+        "default": "./dist/policies/routes.js"
+      },
+      "./policies/service": {
+        "types": "./dist/policies/service.d.ts",
+        "import": "./dist/policies/service.js",
+        "default": "./dist/policies/service.js"
+      },
+      "./runtime-port": {
+        "types": "./dist/runtime-port.d.ts",
+        "import": "./dist/runtime-port.js",
+        "default": "./dist/runtime-port.js"
+      },
+      "./contract-document-runtime-port": {
+        "types": "./dist/contract-document-runtime-port.d.ts",
+        "import": "./dist/contract-document-runtime-port.js",
+        "default": "./dist/contract-document-runtime-port.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./tools": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./openapi/admin": "./openapi/admin/legal.json",
+      "./openapi/admin/contract-document": "./openapi/admin/contract-document.json",
+      "./openapi/public-api": "./openapi/public-api/legal.json"
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/legal"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createLegalRuntimePortContribution"
+    },
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "schema": "./schema",
+    "requiresSchemas": [
+      "@voyant-travel/bookings",
+      "@voyant-travel/db"
+    ]
+  },
+  "private": true
+}

@@ -1,0 +1,196 @@
+{
+  "name": "@voyant-travel/catalog-contracts",
+  "version": "0.138.0",
+  "description": "Implement a catalog inventory channel — source adapters to receive, push contracts to publish, and the indexer seam.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contract": "./src/contract.ts",
+    "./provenance": "./src/provenance.ts",
+    "./presentation-money": "./src/presentation-money.ts",
+    "./content": "./src/content.ts",
+    "./drift/events": "./src/drift/events.ts",
+    "./indexer/contract": "./src/indexer/contract.ts",
+    "./indexer/conformance": "./src/indexer/conformance.ts",
+    "./adapter/contract": "./src/adapter/contract.ts",
+    "./adapter/schemas": "./src/adapter/schemas.ts",
+    "./adapter/booking-forwarding": "./src/adapter/booking-forwarding.ts",
+    "./adapter/channel-push-contracts": "./src/adapter/channel-push-contracts.ts",
+    "./adapter/provider-contracts": "./src/adapter/provider-contracts.ts",
+    "./booking-engine/contracts": "./src/booking-engine/contracts.ts",
+    "./booking-engine/requirements-contracts": "./src/booking-engine/requirements-contracts.ts",
+    "./booking-engine/ancillary-contracts": "./src/booking-engine/ancillary-contracts.ts",
+    "./booking-engine/requirements-defaults": "./src/booking-engine/requirements-defaults.ts",
+    "./booking-engine/requirements-validation": "./src/booking-engine/requirements-validation.ts",
+    "./booking-engine/selection-contracts": "./src/booking-engine/selection-contracts.ts",
+    "./booking-engine/preview-contracts": "./src/booking-engine/preview-contracts.ts",
+    "./booking-engine/pricing-contracts": "./src/booking-engine/pricing-contracts.ts",
+    "./booking-engine/lifecycle-conformance": "./src/booking-engine/lifecycle-conformance.ts",
+    "./booking-engine/session-contracts": "./src/booking-engine/session-contracts.ts",
+    "./booking-engine/supplier-operations": "./src/booking-engine/supplier-operations.ts",
+    "./booking-engine/promotions-contract": "./src/booking-engine/promotions-contract.ts",
+    "./snapshot": "./src/snapshot.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run --passWithNoTests",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./contract": {
+        "types": "./dist/contract.d.ts",
+        "import": "./dist/contract.js",
+        "default": "./dist/contract.js"
+      },
+      "./provenance": {
+        "types": "./dist/provenance.d.ts",
+        "import": "./dist/provenance.js",
+        "default": "./dist/provenance.js"
+      },
+      "./presentation-money": {
+        "types": "./dist/presentation-money.d.ts",
+        "import": "./dist/presentation-money.js",
+        "default": "./dist/presentation-money.js"
+      },
+      "./content": {
+        "types": "./dist/content.d.ts",
+        "import": "./dist/content.js",
+        "default": "./dist/content.js"
+      },
+      "./drift/events": {
+        "types": "./dist/drift/events.d.ts",
+        "import": "./dist/drift/events.js",
+        "default": "./dist/drift/events.js"
+      },
+      "./indexer/contract": {
+        "types": "./dist/indexer/contract.d.ts",
+        "import": "./dist/indexer/contract.js",
+        "default": "./dist/indexer/contract.js"
+      },
+      "./indexer/conformance": {
+        "types": "./dist/indexer/conformance.d.ts",
+        "import": "./dist/indexer/conformance.js",
+        "default": "./dist/indexer/conformance.js"
+      },
+      "./adapter/contract": {
+        "types": "./dist/adapter/contract.d.ts",
+        "import": "./dist/adapter/contract.js",
+        "default": "./dist/adapter/contract.js"
+      },
+      "./adapter/schemas": {
+        "types": "./dist/adapter/schemas.d.ts",
+        "import": "./dist/adapter/schemas.js",
+        "default": "./dist/adapter/schemas.js"
+      },
+      "./adapter/booking-forwarding": {
+        "types": "./dist/adapter/booking-forwarding.d.ts",
+        "import": "./dist/adapter/booking-forwarding.js",
+        "default": "./dist/adapter/booking-forwarding.js"
+      },
+      "./adapter/channel-push-contracts": {
+        "types": "./dist/adapter/channel-push-contracts.d.ts",
+        "import": "./dist/adapter/channel-push-contracts.js",
+        "default": "./dist/adapter/channel-push-contracts.js"
+      },
+      "./adapter/provider-contracts": {
+        "types": "./dist/adapter/provider-contracts.d.ts",
+        "import": "./dist/adapter/provider-contracts.js",
+        "default": "./dist/adapter/provider-contracts.js"
+      },
+      "./booking-engine/contracts": {
+        "types": "./dist/booking-engine/contracts.d.ts",
+        "import": "./dist/booking-engine/contracts.js",
+        "default": "./dist/booking-engine/contracts.js"
+      },
+      "./booking-engine/requirements-contracts": {
+        "types": "./dist/booking-engine/requirements-contracts.d.ts",
+        "import": "./dist/booking-engine/requirements-contracts.js",
+        "default": "./dist/booking-engine/requirements-contracts.js"
+      },
+      "./booking-engine/ancillary-contracts": {
+        "types": "./dist/booking-engine/ancillary-contracts.d.ts",
+        "import": "./dist/booking-engine/ancillary-contracts.js",
+        "default": "./dist/booking-engine/ancillary-contracts.js"
+      },
+      "./booking-engine/requirements-defaults": {
+        "types": "./dist/booking-engine/requirements-defaults.d.ts",
+        "import": "./dist/booking-engine/requirements-defaults.js",
+        "default": "./dist/booking-engine/requirements-defaults.js"
+      },
+      "./booking-engine/requirements-validation": {
+        "types": "./dist/booking-engine/requirements-validation.d.ts",
+        "import": "./dist/booking-engine/requirements-validation.js",
+        "default": "./dist/booking-engine/requirements-validation.js"
+      },
+      "./booking-engine/selection-contracts": {
+        "types": "./dist/booking-engine/selection-contracts.d.ts",
+        "import": "./dist/booking-engine/selection-contracts.js",
+        "default": "./dist/booking-engine/selection-contracts.js"
+      },
+      "./booking-engine/preview-contracts": {
+        "types": "./dist/booking-engine/preview-contracts.d.ts",
+        "import": "./dist/booking-engine/preview-contracts.js",
+        "default": "./dist/booking-engine/preview-contracts.js"
+      },
+      "./booking-engine/pricing-contracts": {
+        "types": "./dist/booking-engine/pricing-contracts.d.ts",
+        "import": "./dist/booking-engine/pricing-contracts.js",
+        "default": "./dist/booking-engine/pricing-contracts.js"
+      },
+      "./booking-engine/lifecycle-conformance": {
+        "types": "./dist/booking-engine/lifecycle-conformance.d.ts",
+        "import": "./dist/booking-engine/lifecycle-conformance.js",
+        "default": "./dist/booking-engine/lifecycle-conformance.js"
+      },
+      "./booking-engine/session-contracts": {
+        "types": "./dist/booking-engine/session-contracts.d.ts",
+        "import": "./dist/booking-engine/session-contracts.js",
+        "default": "./dist/booking-engine/session-contracts.js"
+      },
+      "./booking-engine/supplier-operations": {
+        "types": "./dist/booking-engine/supplier-operations.d.ts",
+        "import": "./dist/booking-engine/supplier-operations.js",
+        "default": "./dist/booking-engine/supplier-operations.js"
+      },
+      "./booking-engine/promotions-contract": {
+        "types": "./dist/booking-engine/promotions-contract.d.ts",
+        "import": "./dist/booking-engine/promotions-contract.js",
+        "default": "./dist/booking-engine/promotions-contract.js"
+      },
+      "./snapshot": {
+        "types": "./dist/snapshot.d.ts",
+        "import": "./dist/snapshot.js",
+        "default": "./dist/snapshot.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "dependencies": {
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/catalog-contracts"
+  }
+}

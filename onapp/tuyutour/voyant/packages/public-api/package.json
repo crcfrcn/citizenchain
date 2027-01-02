@@ -1,0 +1,246 @@
+{
+  "name": "@voyant-travel/public-api",
+  "version": "0.267.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./admin-routes": "./src/routes-admin.ts",
+    "./customer-portal": "./src/customer-portal/index.ts",
+    "./customer-auth-client": "./src/customer-auth-client.ts",
+    "./customer-portal/public-routes": "./src/customer-portal/routes-public.ts",
+    "./customer-portal/public-validation": "./src/customer-portal/validation-public.ts",
+    "./customer-portal/routes": "./src/customer-portal/routes.ts",
+    "./presentation-money/voyant-data-fx": "./src/presentation-money/voyant-data-fx.ts",
+    "./public-routes": "./src/routes-public.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./runtime-port": "./src/runtime-port.ts",
+    "./shopping": "./src/shopping/index.ts",
+    "./shopping/live-provider": "./src/shopping/live-provider.ts",
+    "./shopping/managed-runtime": "./src/shopping/managed-runtime.ts",
+    "./shopping/ports": "./src/shopping/provider-ports.ts",
+    "./shopping/provider-ports": "./src/shopping/provider-ports.ts",
+    "./shopping/runtime-port": "./src/shopping/runtime-port.ts",
+    "./service": "./src/service.ts",
+    "./tools": "./src/mcp-runtime.ts",
+    "./validation": "./src/validation.ts",
+    "./voyant": "./src/voyant.ts",
+    "./openapi/admin": "./openapi/admin/public-api.json",
+    "./openapi/public-api": "./openapi/public-api/public-api.json",
+    "./openapi/customer-portal": "./openapi/public-api/customer-portal.json"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createPublicApiRuntimePortContribution"
+    },
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "requiresSchemas": [
+      "@voyant-travel/db"
+    ]
+  },
+  "scripts": {
+    "build": "pnpm run clean && tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo tsconfig.build.tsbuildinfo",
+    "db:generate": "drizzle-kit generate --config=drizzle.migrations.config.ts --name=public_api_baseline && node ../../scripts/migrations/guard-create-type.mjs ./migrations && node ../../scripts/migrations/ensure-extensions.mjs ./migrations",
+    "generate:openapi": "tsx scripts/generate-openapi.ts && node --import tsx scripts/generate-admin-openapi.ts && node --import tsx scripts/generate-customer-portal-openapi.ts && biome format --write --files-max-size=8388608 openapi/public-api/public-api.json openapi/admin/public-api.json openapi/public-api/customer-portal.json",
+    "lint": "biome check src/",
+    "prepack": "pnpm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "verify:openapi-authority": "node scripts/check-openapi-authority.mjs"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/action-ledger": "workspace:^",
+    "@voyant-travel/auth": "workspace:^",
+    "@voyant-travel/bookings": "workspace:^",
+    "@voyant-travel/catalog": "workspace:^",
+    "@voyant-travel/catalog-contracts": "workspace:^",
+    "@voyant-travel/commerce": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/cruises": "workspace:^",
+    "@voyant-travel/data-sdk": "^0.8.0",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/finance": "workspace:^",
+    "@voyant-travel/flights": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/identity": "workspace:^",
+    "@voyant-travel/public-api-contracts": "workspace:^",
+    "@voyant-travel/relationships-contracts": "workspace:^",
+    "@voyant-travel/schema-kit": "workspace:^",
+    "@voyant-travel/tools": "workspace:^",
+    "@voyant-travel/utils": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:"
+  },
+  "peerDependencies": {
+    "@voyant-travel/identity": "workspace:^",
+    "@voyant-travel/legal": "workspace:^",
+    "@voyant-travel/payments": "workspace:^",
+    "@voyant-travel/relationships": "workspace:^"
+  },
+  "peerDependenciesMeta": {
+    "@voyant-travel/identity": {
+      "optional": true
+    },
+    "@voyant-travel/legal": {
+      "optional": true
+    },
+    "@voyant-travel/relationships": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@voyant-travel/identity": "workspace:^",
+    "@voyant-travel/inventory": "workspace:^",
+    "@voyant-travel/legal": "workspace:^",
+    "@voyant-travel/operations": "workspace:^",
+    "@voyant-travel/relationships": "workspace:^",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./admin-routes": {
+        "types": "./dist/routes-admin.d.ts",
+        "import": "./dist/routes-admin.js",
+        "default": "./dist/routes-admin.js"
+      },
+      "./customer-portal": {
+        "types": "./dist/customer-portal/index.d.ts",
+        "import": "./dist/customer-portal/index.js",
+        "default": "./dist/customer-portal/index.js"
+      },
+      "./customer-auth-client": {
+        "types": "./dist/customer-auth-client.d.ts",
+        "import": "./dist/customer-auth-client.js",
+        "default": "./dist/customer-auth-client.js"
+      },
+      "./customer-portal/public-routes": {
+        "types": "./dist/customer-portal/routes-public.d.ts",
+        "import": "./dist/customer-portal/routes-public.js",
+        "default": "./dist/customer-portal/routes-public.js"
+      },
+      "./customer-portal/public-validation": {
+        "types": "./dist/customer-portal/validation-public.d.ts",
+        "import": "./dist/customer-portal/validation-public.js",
+        "default": "./dist/customer-portal/validation-public.js"
+      },
+      "./customer-portal/routes": {
+        "types": "./dist/customer-portal/routes.d.ts",
+        "import": "./dist/customer-portal/routes.js",
+        "default": "./dist/customer-portal/routes.js"
+      },
+      "./presentation-money/voyant-data-fx": {
+        "types": "./dist/presentation-money/voyant-data-fx.d.ts",
+        "import": "./dist/presentation-money/voyant-data-fx.js",
+        "default": "./dist/presentation-money/voyant-data-fx.js"
+      },
+      "./public-routes": {
+        "types": "./dist/routes-public.d.ts",
+        "import": "./dist/routes-public.js",
+        "default": "./dist/routes-public.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./runtime-port": {
+        "types": "./dist/runtime-port.d.ts",
+        "import": "./dist/runtime-port.js",
+        "default": "./dist/runtime-port.js"
+      },
+      "./shopping": {
+        "types": "./dist/shopping/index.d.ts",
+        "import": "./dist/shopping/index.js",
+        "default": "./dist/shopping/index.js"
+      },
+      "./shopping/live-provider": {
+        "types": "./dist/shopping/live-provider.d.ts",
+        "import": "./dist/shopping/live-provider.js",
+        "default": "./dist/shopping/live-provider.js"
+      },
+      "./shopping/managed-runtime": {
+        "types": "./dist/shopping/managed-runtime.d.ts",
+        "import": "./dist/shopping/managed-runtime.js",
+        "default": "./dist/shopping/managed-runtime.js"
+      },
+      "./shopping/ports": {
+        "types": "./dist/shopping/provider-ports.d.ts",
+        "import": "./dist/shopping/provider-ports.js",
+        "default": "./dist/shopping/provider-ports.js"
+      },
+      "./shopping/provider-ports": {
+        "types": "./dist/shopping/provider-ports.d.ts",
+        "import": "./dist/shopping/provider-ports.js",
+        "default": "./dist/shopping/provider-ports.js"
+      },
+      "./shopping/runtime-port": {
+        "types": "./dist/shopping/runtime-port.d.ts",
+        "import": "./dist/shopping/runtime-port.js",
+        "default": "./dist/shopping/runtime-port.js"
+      },
+      "./service": {
+        "types": "./dist/service.d.ts",
+        "import": "./dist/service.js",
+        "default": "./dist/service.js"
+      },
+      "./tools": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js",
+        "default": "./dist/validation.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./openapi/admin": "./openapi/admin/public-api.json",
+      "./openapi/public-api": "./openapi/public-api/public-api.json",
+      "./openapi/customer-portal": "./openapi/public-api/customer-portal.json"
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/public-api"
+  },
+  "private": true
+}

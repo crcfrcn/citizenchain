@@ -1,0 +1,41 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  "entry": [
+    // Drizzle CLI loads this config by path when regenerating the framework
+    // migration bundle; it is not imported by runtime code.
+    "apps/operator/drizzle.framework-bundle.config.ts",
+    // One-time operator upgrade script referenced by the custom-fields
+    // retirement migration/docs and run directly with tsx.
+    "apps/operator/scripts/backfill-custom-fields.ts",
+    // Link definitions are generator input for `voyant db sync-links
+    // --emit-drizzle`; the generated table schema is migrated separately.
+    "apps/operator/src/links/index.ts",
+    // Generated typed-link route scaffolding consumed by the operator router.
+    // Individual route constants are intentionally codegen exports so the
+    // route maps can reference their `typeof` shapes.
+    "apps/operator/src/admin.routes.generated.tsx",
+    // The federated starter manifest is loaded by CLI/schema tooling, not
+    // imported by the runtime app graph.
+    "starters/federated-operator/voyant.config.ts",
+    // GitHub Actions selects k6 scenarios by string interpolation in
+    // .github/workflows/load-test.yml; scenario imports keep shared helpers live.
+    "scripts/load/public-api-firehose.js",
+    "scripts/load/payday-spike.js",
+    "scripts/load/mixed.js",
+    // Migration collector validation harnesses are documented architecture
+    // evidence and run directly against throwaway databases.
+    "spikes/d1-migration-collector/run.mjs",
+    "spikes/d2-migration-collector/run.mjs"
+  ],
+  "dynamicallyLoaded": [
+    // Deployment-local generated Drizzle schema consumed through config string
+    // paths in `voyant.config.ts` and Drizzle migration configs.
+    "apps/operator/drizzle.links.generated.ts"
+  ],
+  "ignorePatterns": [
+    "apps/agent-control-plane/**",
+    "apps/agent-runner/**",
+    "apps/registry/**",
+    "packages/voyant-connect-adapter/**"
+  ]
+}

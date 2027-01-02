@@ -1,0 +1,55 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1782147436181,
+      "tag": "0000_mice_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1782153566121,
+      "tag": "0001_mice_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1782157604027,
+      "tag": "0002_mice_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1782181473510,
+      "tag": "0003_mice_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1783890180000,
+      "tag": "20260713000300_standard_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1785801840000,
+      "tag": "20260804000400_proposal_mice_program_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1785888060000,
+      "tag": "20260805000100_align_proposal_link_constraint_names",
+      "breakpoints": true
+    }
+  ]
+}

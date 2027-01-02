@@ -1,0 +1,41 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781947488817,
+      "tag": "0000_commerce_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1784656800000,
+      "tag": "0001_promotion_reindex_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784660400000,
+      "tag": "0002_checkout_finalizations",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1786098000000,
+      "tag": "0003_occupancy_price_basis",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1786809600000,
+      "tag": "20260815160000_exchange_rate_effective_rate",
+      "breakpoints": true
+    }
+  ]
+}

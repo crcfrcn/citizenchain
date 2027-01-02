@@ -1,0 +1,1586 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Operator API",
+    "version": "0.0.0",
+    "description": "Generated from the composed operator app. Do not edit by hand."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This deployment (same origin)"
+    }
+  ],
+  "components": {
+    "schemas": {
+      "CatalogSearchFilter": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["eq"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
+            "required": ["kind", "field", "value"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["in"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": ["kind", "field", "values"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["range"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "gte": {
+                "type": "number"
+              },
+              "lte": {
+                "type": "number"
+              }
+            },
+            "required": ["kind", "field"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["and"]
+              },
+              "clauses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSearchFilter"
+                }
+              }
+            },
+            "required": ["kind", "clauses"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["or"]
+              },
+              "clauses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSearchFilter"
+                }
+              }
+            },
+            "required": ["kind", "clauses"]
+          }
+        ]
+      }
+    },
+    "parameters": {}
+  },
+  "paths": {
+    "/v1/admin/settings/operator-profile": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "The operator profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": ["string", "null"]
+                        },
+                        "legalName": {
+                          "type": ["string", "null"]
+                        },
+                        "vatId": {
+                          "type": ["string", "null"]
+                        },
+                        "registrationNumber": {
+                          "type": ["string", "null"]
+                        },
+                        "address": {
+                          "type": ["string", "null"]
+                        },
+                        "phone": {
+                          "type": ["string", "null"]
+                        },
+                        "email": {
+                          "type": ["string", "null"]
+                        },
+                        "website": {
+                          "type": ["string", "null"]
+                        },
+                        "logoLightAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "logoLightMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "logoDarkAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "logoDarkMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "iconLightAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "iconLightMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "iconDarkAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "iconDarkMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "brandColor": {
+                          "type": "string"
+                        },
+                        "cornerRadius": {
+                          "type": "string"
+                        },
+                        "headingFont": {
+                          "type": "string"
+                        },
+                        "bodyFont": {
+                          "type": "string"
+                        },
+                        "faviconAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "faviconMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "supportEmail": {
+                          "type": ["string", "null"]
+                        },
+                        "termsUrl": {
+                          "type": ["string", "null"]
+                        },
+                        "privacyUrl": {
+                          "type": ["string", "null"]
+                        },
+                        "supportedLocales": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "defaultLocale": {
+                          "type": "string"
+                        },
+                        "license": {
+                          "type": ["string", "null"]
+                        },
+                        "licenseAuthority": {
+                          "type": ["string", "null"]
+                        },
+                        "signatoryName": {
+                          "type": ["string", "null"]
+                        },
+                        "signatoryRole": {
+                          "type": ["string", "null"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "legalName",
+                        "vatId",
+                        "registrationNumber",
+                        "address",
+                        "phone",
+                        "email",
+                        "website",
+                        "logoLightAssetKey",
+                        "logoLightMimeType",
+                        "logoDarkAssetKey",
+                        "logoDarkMimeType",
+                        "iconLightAssetKey",
+                        "iconLightMimeType",
+                        "iconDarkAssetKey",
+                        "iconDarkMimeType",
+                        "brandColor",
+                        "cornerRadius",
+                        "headingFont",
+                        "bodyFont",
+                        "faviconAssetKey",
+                        "faviconMimeType",
+                        "supportEmail",
+                        "termsUrl",
+                        "privacyUrl",
+                        "supportedLocales",
+                        "defaultLocale",
+                        "license",
+                        "licenseAuthority",
+                        "signatoryName",
+                        "signatoryRole",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminSettingsOperatorProfile",
+        "summary": "GET /v1/admin/settings/operator-profile",
+        "tags": ["operator-settings"],
+        "x-voyant-module": "operator-settings",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/operator-settings#api.admin"
+      },
+      "patch": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": ["string", "null"]
+                  },
+                  "legalName": {
+                    "type": ["string", "null"]
+                  },
+                  "vatId": {
+                    "type": ["string", "null"]
+                  },
+                  "registrationNumber": {
+                    "type": ["string", "null"]
+                  },
+                  "address": {
+                    "type": ["string", "null"]
+                  },
+                  "phone": {
+                    "type": ["string", "null"]
+                  },
+                  "email": {
+                    "anyOf": [
+                      {
+                        "type": ["string", "null"],
+                        "format": "email"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "website": {
+                    "anyOf": [
+                      {
+                        "type": ["string", "null"],
+                        "format": "uri"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "logoLightAssetKey": {
+                    "type": ["string", "null"],
+                    "maxLength": 1024
+                  },
+                  "logoLightMimeType": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "logoDarkAssetKey": {
+                    "type": ["string", "null"],
+                    "maxLength": 1024
+                  },
+                  "logoDarkMimeType": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "iconLightAssetKey": {
+                    "type": ["string", "null"],
+                    "maxLength": 1024
+                  },
+                  "iconLightMimeType": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "iconDarkAssetKey": {
+                    "type": ["string", "null"],
+                    "maxLength": 1024
+                  },
+                  "iconDarkMimeType": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "brandColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "cornerRadius": {
+                    "type": "string",
+                    "enum": ["0rem", "0.25rem", "0.625rem", "1rem"]
+                  },
+                  "headingFont": {
+                    "type": "string",
+                    "enum": [
+                      "inter-tight",
+                      "inter",
+                      "geist",
+                      "figtree",
+                      "manrope",
+                      "outfit",
+                      "plus-jakarta-sans",
+                      "source-sans-3",
+                      "source-serif-4",
+                      "lora",
+                      "playfair-display",
+                      "jetbrains-mono"
+                    ]
+                  },
+                  "bodyFont": {
+                    "type": "string",
+                    "enum": [
+                      "inter-tight",
+                      "inter",
+                      "geist",
+                      "figtree",
+                      "manrope",
+                      "outfit",
+                      "plus-jakarta-sans",
+                      "source-sans-3",
+                      "source-serif-4",
+                      "lora",
+                      "playfair-display",
+                      "jetbrains-mono"
+                    ]
+                  },
+                  "faviconAssetKey": {
+                    "type": ["string", "null"],
+                    "maxLength": 1024
+                  },
+                  "faviconMimeType": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "supportEmail": {
+                    "anyOf": [
+                      {
+                        "type": ["string", "null"],
+                        "format": "email"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "termsUrl": {
+                    "anyOf": [
+                      {
+                        "type": ["string", "null"],
+                        "format": "uri"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "privacyUrl": {
+                    "anyOf": [
+                      {
+                        "type": ["string", "null"],
+                        "format": "uri"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "supportedLocales": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": ["en", "ro"]
+                    },
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "description": "Unique locales supported by the operator"
+                  },
+                  "defaultLocale": {
+                    "type": "string",
+                    "enum": ["en", "ro"]
+                  },
+                  "license": {
+                    "type": ["string", "null"]
+                  },
+                  "licenseAuthority": {
+                    "type": ["string", "null"]
+                  },
+                  "signatoryName": {
+                    "type": ["string", "null"]
+                  },
+                  "signatoryRole": {
+                    "type": ["string", "null"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated operator profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": ["string", "null"]
+                        },
+                        "legalName": {
+                          "type": ["string", "null"]
+                        },
+                        "vatId": {
+                          "type": ["string", "null"]
+                        },
+                        "registrationNumber": {
+                          "type": ["string", "null"]
+                        },
+                        "address": {
+                          "type": ["string", "null"]
+                        },
+                        "phone": {
+                          "type": ["string", "null"]
+                        },
+                        "email": {
+                          "type": ["string", "null"]
+                        },
+                        "website": {
+                          "type": ["string", "null"]
+                        },
+                        "logoLightAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "logoLightMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "logoDarkAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "logoDarkMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "iconLightAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "iconLightMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "iconDarkAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "iconDarkMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "brandColor": {
+                          "type": "string"
+                        },
+                        "cornerRadius": {
+                          "type": "string"
+                        },
+                        "headingFont": {
+                          "type": "string"
+                        },
+                        "bodyFont": {
+                          "type": "string"
+                        },
+                        "faviconAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "faviconMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "supportEmail": {
+                          "type": ["string", "null"]
+                        },
+                        "termsUrl": {
+                          "type": ["string", "null"]
+                        },
+                        "privacyUrl": {
+                          "type": ["string", "null"]
+                        },
+                        "supportedLocales": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "defaultLocale": {
+                          "type": "string"
+                        },
+                        "license": {
+                          "type": ["string", "null"]
+                        },
+                        "licenseAuthority": {
+                          "type": ["string", "null"]
+                        },
+                        "signatoryName": {
+                          "type": ["string", "null"]
+                        },
+                        "signatoryRole": {
+                          "type": ["string", "null"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "legalName",
+                        "vatId",
+                        "registrationNumber",
+                        "address",
+                        "phone",
+                        "email",
+                        "website",
+                        "logoLightAssetKey",
+                        "logoLightMimeType",
+                        "logoDarkAssetKey",
+                        "logoDarkMimeType",
+                        "iconLightAssetKey",
+                        "iconLightMimeType",
+                        "iconDarkAssetKey",
+                        "iconDarkMimeType",
+                        "brandColor",
+                        "cornerRadius",
+                        "headingFont",
+                        "bodyFont",
+                        "faviconAssetKey",
+                        "faviconMimeType",
+                        "supportEmail",
+                        "termsUrl",
+                        "privacyUrl",
+                        "supportedLocales",
+                        "defaultLocale",
+                        "license",
+                        "licenseAuthority",
+                        "signatoryName",
+                        "signatoryRole",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "patchAdminSettingsOperatorProfile",
+        "summary": "PATCH /v1/admin/settings/operator-profile",
+        "tags": ["operator-settings"],
+        "x-voyant-module": "operator-settings",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/operator-settings#api.admin"
+      }
+    },
+    "/v1/admin/settings/operator-payment-instructions": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "The operator payment instructions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "bankTransferBeneficiary": {
+                          "type": ["string", "null"]
+                        },
+                        "iban": {
+                          "type": ["string", "null"]
+                        },
+                        "bank": {
+                          "type": ["string", "null"]
+                        },
+                        "notes": {
+                          "type": ["string", "null"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "bankTransferBeneficiary",
+                        "iban",
+                        "bank",
+                        "notes",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminSettingsOperatorPaymentInstructions",
+        "summary": "GET /v1/admin/settings/operator-payment-instructions",
+        "tags": ["operator-settings"],
+        "x-voyant-module": "operator-settings",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/operator-settings#api.admin"
+      },
+      "patch": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "bankTransferBeneficiary": {
+                    "type": ["string", "null"]
+                  },
+                  "iban": {
+                    "type": ["string", "null"]
+                  },
+                  "bank": {
+                    "type": ["string", "null"]
+                  },
+                  "notes": {
+                    "type": ["string", "null"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated operator payment instructions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "bankTransferBeneficiary": {
+                          "type": ["string", "null"]
+                        },
+                        "iban": {
+                          "type": ["string", "null"]
+                        },
+                        "bank": {
+                          "type": ["string", "null"]
+                        },
+                        "notes": {
+                          "type": ["string", "null"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "bankTransferBeneficiary",
+                        "iban",
+                        "bank",
+                        "notes",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "patchAdminSettingsOperatorPaymentInstructions",
+        "summary": "PATCH /v1/admin/settings/operator-payment-instructions",
+        "tags": ["operator-settings"],
+        "x-voyant-module": "operator-settings",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/operator-settings#api.admin"
+      }
+    },
+    "/v1/admin/settings/operator-payment-defaults": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "The operator payment defaults",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "customerPaymentPolicy": {},
+                        "bookingCheckoutUrlTemplate": {
+                          "type": ["string", "null"]
+                        },
+                        "invoicePayUrlTemplate": {
+                          "type": ["string", "null"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "bookingCheckoutUrlTemplate",
+                        "invoicePayUrlTemplate",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminSettingsOperatorPaymentDefaults",
+        "summary": "GET /v1/admin/settings/operator-payment-defaults",
+        "tags": ["operator-settings"],
+        "x-voyant-module": "operator-settings",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/operator-settings#api.admin"
+      },
+      "patch": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "customerPaymentPolicy": {
+                    "type": ["object", "null"],
+                    "properties": {
+                      "deposit": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": ["none", "percent", "fixed_cents"]
+                          },
+                          "percent": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "amountCents": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": ["kind"]
+                      },
+                      "minDaysBeforeDepartureForDeposit": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "balanceDueDaysBeforeDeparture": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "balanceDueMinDaysFromNow": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "deposit",
+                      "minDaysBeforeDepartureForDeposit",
+                      "balanceDueDaysBeforeDeparture",
+                      "balanceDueMinDaysFromNow"
+                    ]
+                  },
+                  "bookingCheckoutUrlTemplate": {
+                    "type": ["string", "null"]
+                  },
+                  "invoicePayUrlTemplate": {
+                    "type": ["string", "null"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated operator payment defaults",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "customerPaymentPolicy": {},
+                        "bookingCheckoutUrlTemplate": {
+                          "type": ["string", "null"]
+                        },
+                        "invoicePayUrlTemplate": {
+                          "type": ["string", "null"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "bookingCheckoutUrlTemplate",
+                        "invoicePayUrlTemplate",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "patchAdminSettingsOperatorPaymentDefaults",
+        "summary": "PATCH /v1/admin/settings/operator-payment-defaults",
+        "tags": ["operator-settings"],
+        "x-voyant-module": "operator-settings",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/operator-settings#api.admin"
+      }
+    },
+    "/v1/admin/settings/operator": {
+      "get": {
+        "responses": {
+          "200": {
+            "description": "The combined operator settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": ["string", "null"]
+                        },
+                        "legalName": {
+                          "type": ["string", "null"]
+                        },
+                        "vatId": {
+                          "type": ["string", "null"]
+                        },
+                        "registrationNumber": {
+                          "type": ["string", "null"]
+                        },
+                        "address": {
+                          "type": ["string", "null"]
+                        },
+                        "phone": {
+                          "type": ["string", "null"]
+                        },
+                        "email": {
+                          "type": ["string", "null"]
+                        },
+                        "website": {
+                          "type": ["string", "null"]
+                        },
+                        "logoLightAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "logoLightMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "logoDarkAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "logoDarkMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "iconLightAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "iconLightMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "iconDarkAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "iconDarkMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "brandColor": {
+                          "type": "string"
+                        },
+                        "cornerRadius": {
+                          "type": "string"
+                        },
+                        "headingFont": {
+                          "type": "string"
+                        },
+                        "bodyFont": {
+                          "type": "string"
+                        },
+                        "faviconAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "faviconMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "supportEmail": {
+                          "type": ["string", "null"]
+                        },
+                        "termsUrl": {
+                          "type": ["string", "null"]
+                        },
+                        "privacyUrl": {
+                          "type": ["string", "null"]
+                        },
+                        "supportedLocales": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "defaultLocale": {
+                          "type": "string"
+                        },
+                        "license": {
+                          "type": ["string", "null"]
+                        },
+                        "licenseAuthority": {
+                          "type": ["string", "null"]
+                        },
+                        "signatoryName": {
+                          "type": ["string", "null"]
+                        },
+                        "signatoryRole": {
+                          "type": ["string", "null"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        },
+                        "bankTransferBeneficiary": {
+                          "type": ["string", "null"]
+                        },
+                        "iban": {
+                          "type": ["string", "null"]
+                        },
+                        "bank": {
+                          "type": ["string", "null"]
+                        },
+                        "notes": {
+                          "type": ["string", "null"]
+                        },
+                        "customerPaymentPolicy": {},
+                        "bookingCheckoutUrlTemplate": {
+                          "type": ["string", "null"]
+                        },
+                        "invoicePayUrlTemplate": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "bankTransferBeneficiary",
+                        "iban",
+                        "bank",
+                        "notes",
+                        "bookingCheckoutUrlTemplate",
+                        "invoicePayUrlTemplate"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminSettingsOperator",
+        "summary": "GET /v1/admin/settings/operator",
+        "tags": ["operator-settings"],
+        "x-voyant-module": "operator-settings",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/operator-settings#api.admin"
+      },
+      "patch": {
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": ["string", "null"]
+                  },
+                  "legalName": {
+                    "type": ["string", "null"]
+                  },
+                  "vatId": {
+                    "type": ["string", "null"]
+                  },
+                  "registrationNumber": {
+                    "type": ["string", "null"]
+                  },
+                  "address": {
+                    "type": ["string", "null"]
+                  },
+                  "phone": {
+                    "type": ["string", "null"]
+                  },
+                  "email": {
+                    "anyOf": [
+                      {
+                        "type": ["string", "null"],
+                        "format": "email"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "website": {
+                    "anyOf": [
+                      {
+                        "type": ["string", "null"],
+                        "format": "uri"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "logoLightAssetKey": {
+                    "type": ["string", "null"],
+                    "maxLength": 1024
+                  },
+                  "logoLightMimeType": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "logoDarkAssetKey": {
+                    "type": ["string", "null"],
+                    "maxLength": 1024
+                  },
+                  "logoDarkMimeType": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "iconLightAssetKey": {
+                    "type": ["string", "null"],
+                    "maxLength": 1024
+                  },
+                  "iconLightMimeType": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "iconDarkAssetKey": {
+                    "type": ["string", "null"],
+                    "maxLength": 1024
+                  },
+                  "iconDarkMimeType": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "brandColor": {
+                    "type": "string",
+                    "pattern": "^#[0-9a-fA-F]{6}$"
+                  },
+                  "cornerRadius": {
+                    "type": "string",
+                    "enum": ["0rem", "0.25rem", "0.625rem", "1rem"]
+                  },
+                  "headingFont": {
+                    "type": "string",
+                    "enum": [
+                      "inter-tight",
+                      "inter",
+                      "geist",
+                      "figtree",
+                      "manrope",
+                      "outfit",
+                      "plus-jakarta-sans",
+                      "source-sans-3",
+                      "source-serif-4",
+                      "lora",
+                      "playfair-display",
+                      "jetbrains-mono"
+                    ]
+                  },
+                  "bodyFont": {
+                    "type": "string",
+                    "enum": [
+                      "inter-tight",
+                      "inter",
+                      "geist",
+                      "figtree",
+                      "manrope",
+                      "outfit",
+                      "plus-jakarta-sans",
+                      "source-sans-3",
+                      "source-serif-4",
+                      "lora",
+                      "playfair-display",
+                      "jetbrains-mono"
+                    ]
+                  },
+                  "faviconAssetKey": {
+                    "type": ["string", "null"],
+                    "maxLength": 1024
+                  },
+                  "faviconMimeType": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "supportEmail": {
+                    "anyOf": [
+                      {
+                        "type": ["string", "null"],
+                        "format": "email"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "termsUrl": {
+                    "anyOf": [
+                      {
+                        "type": ["string", "null"],
+                        "format": "uri"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "privacyUrl": {
+                    "anyOf": [
+                      {
+                        "type": ["string", "null"],
+                        "format": "uri"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "supportedLocales": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": ["en", "ro"]
+                    },
+                    "minItems": 1,
+                    "maxItems": 2,
+                    "description": "Unique locales supported by the operator"
+                  },
+                  "defaultLocale": {
+                    "type": "string",
+                    "enum": ["en", "ro"]
+                  },
+                  "license": {
+                    "type": ["string", "null"]
+                  },
+                  "licenseAuthority": {
+                    "type": ["string", "null"]
+                  },
+                  "signatoryName": {
+                    "type": ["string", "null"]
+                  },
+                  "signatoryRole": {
+                    "type": ["string", "null"]
+                  },
+                  "bankTransferBeneficiary": {
+                    "type": ["string", "null"]
+                  },
+                  "iban": {
+                    "type": ["string", "null"]
+                  },
+                  "bank": {
+                    "type": ["string", "null"]
+                  },
+                  "notes": {
+                    "type": ["string", "null"]
+                  },
+                  "customerPaymentPolicy": {
+                    "type": ["object", "null"],
+                    "properties": {
+                      "deposit": {
+                        "type": "object",
+                        "properties": {
+                          "kind": {
+                            "type": "string",
+                            "enum": ["none", "percent", "fixed_cents"]
+                          },
+                          "percent": {
+                            "type": "number",
+                            "minimum": 0,
+                            "maximum": 100
+                          },
+                          "amountCents": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": ["kind"]
+                      },
+                      "minDaysBeforeDepartureForDeposit": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "balanceDueDaysBeforeDeparture": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "balanceDueMinDaysFromNow": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "deposit",
+                      "minDaysBeforeDepartureForDeposit",
+                      "balanceDueDaysBeforeDeparture",
+                      "balanceDueMinDaysFromNow"
+                    ]
+                  },
+                  "bookingCheckoutUrlTemplate": {
+                    "type": ["string", "null"]
+                  },
+                  "invoicePayUrlTemplate": {
+                    "type": ["string", "null"]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated combined operator settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": ["string", "null"]
+                        },
+                        "legalName": {
+                          "type": ["string", "null"]
+                        },
+                        "vatId": {
+                          "type": ["string", "null"]
+                        },
+                        "registrationNumber": {
+                          "type": ["string", "null"]
+                        },
+                        "address": {
+                          "type": ["string", "null"]
+                        },
+                        "phone": {
+                          "type": ["string", "null"]
+                        },
+                        "email": {
+                          "type": ["string", "null"]
+                        },
+                        "website": {
+                          "type": ["string", "null"]
+                        },
+                        "logoLightAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "logoLightMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "logoDarkAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "logoDarkMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "iconLightAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "iconLightMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "iconDarkAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "iconDarkMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "brandColor": {
+                          "type": "string"
+                        },
+                        "cornerRadius": {
+                          "type": "string"
+                        },
+                        "headingFont": {
+                          "type": "string"
+                        },
+                        "bodyFont": {
+                          "type": "string"
+                        },
+                        "faviconAssetKey": {
+                          "type": ["string", "null"]
+                        },
+                        "faviconMimeType": {
+                          "type": ["string", "null"]
+                        },
+                        "supportEmail": {
+                          "type": ["string", "null"]
+                        },
+                        "termsUrl": {
+                          "type": ["string", "null"]
+                        },
+                        "privacyUrl": {
+                          "type": ["string", "null"]
+                        },
+                        "supportedLocales": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        },
+                        "defaultLocale": {
+                          "type": "string"
+                        },
+                        "license": {
+                          "type": ["string", "null"]
+                        },
+                        "licenseAuthority": {
+                          "type": ["string", "null"]
+                        },
+                        "signatoryName": {
+                          "type": ["string", "null"]
+                        },
+                        "signatoryRole": {
+                          "type": ["string", "null"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        },
+                        "bankTransferBeneficiary": {
+                          "type": ["string", "null"]
+                        },
+                        "iban": {
+                          "type": ["string", "null"]
+                        },
+                        "bank": {
+                          "type": ["string", "null"]
+                        },
+                        "notes": {
+                          "type": ["string", "null"]
+                        },
+                        "customerPaymentPolicy": {},
+                        "bookingCheckoutUrlTemplate": {
+                          "type": ["string", "null"]
+                        },
+                        "invoicePayUrlTemplate": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "bankTransferBeneficiary",
+                        "iban",
+                        "bank",
+                        "notes",
+                        "bookingCheckoutUrlTemplate",
+                        "invoicePayUrlTemplate"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "patchAdminSettingsOperator",
+        "summary": "PATCH /v1/admin/settings/operator",
+        "tags": ["operator-settings"],
+        "x-voyant-module": "operator-settings",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/operator-settings#api.admin"
+      }
+    }
+  },
+  "webhooks": {}
+}

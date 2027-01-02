@@ -1,0 +1,34 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781955201171,
+      "tag": "0000_accommodations_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1782147397477,
+      "tag": "0001_accommodations_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1782715571564,
+      "tag": "0002_accommodations_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1783890120000,
+      "tag": "20260713000200_standard_links",
+      "breakpoints": true
+    }
+  ]
+}

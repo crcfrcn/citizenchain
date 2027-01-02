@@ -1,0 +1,162 @@
+{
+ "doctype": "DocType",
+ "name": "Channel Room Mapping",
+ "module": "Kamra",
+ "engine": "InnoDB",
+ "editable_grid": 0,
+ "naming_rule": "Expression",
+ "autoname": "format:CRM-{#####}",
+ "field_order": [
+  "connection",
+  "room_type",
+  "column_break_a",
+  "external_room_id",
+  "external_rate_id",
+  "rate_plan",
+  "occupancies",
+  "sb_channel_terms",
+  "markup_type",
+  "markup_value",
+  "column_break_t",
+  "max_rooms"
+ ],
+ "fields": [
+  {
+   "fieldname": "connection",
+   "fieldtype": "Link",
+   "label": "Connection",
+   "options": "Channel Manager Connection",
+   "reqd": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "room_type",
+   "fieldtype": "Link",
+   "label": "Room Type",
+   "options": "Room Type",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "column_break_a",
+   "fieldtype": "Column Break",
+   "label": ""
+  },
+  {
+   "fieldname": "external_room_id",
+   "fieldtype": "Data",
+   "label": "Provider Room ID",
+   "reqd": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "external_rate_id",
+   "fieldtype": "Data",
+   "label": "Provider Rate Plan ID",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "rate_plan",
+   "fieldtype": "Link",
+   "label": "Rate Plan",
+   "options": "Rate Plan",
+   "in_list_view": 1,
+   "description": "The Kamra rate plan this provider rate plan sells. Blank: the room type's base price."
+  },
+  {
+   "fieldname": "occupancies",
+   "fieldtype": "Data",
+   "label": "Occupancies",
+   "read_only": 1,
+   "description": "The guest counts the provider's rate plan sells, read when mappings are imported (e.g. 1,2,3). Several: each is sent its own price, from the occupancy prices."
+  },
+  {
+   "fieldname": "sb_channel_terms",
+   "fieldtype": "Section Break",
+   "label": "Channel price and limits"
+  },
+  {
+   "fieldname": "markup_type",
+   "fieldtype": "Select",
+   "label": "Markup",
+   "options": "\nPercent\nAmount",
+   "description": "Added only to prices sent to this provider rate plan. The desk and the booking page keep the plain price."
+  },
+  {
+   "fieldname": "markup_value",
+   "fieldtype": "Float",
+   "label": "Markup value",
+   "non_negative": 1,
+   "depends_on": "markup_type",
+   "description": "Percent: 15 sends 115 for a 100 night. Amount: added to each night, in the property currency."
+  },
+  {
+   "fieldname": "column_break_t",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "max_rooms",
+   "fieldtype": "Int",
+   "label": "Most rooms for sale",
+   "non_negative": 1,
+   "description": "The most rooms of this type the channel may sell each night. Blank or 0: no limit."
+  }
+ ],
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1,
+   "export": 1
+  },
+  {
+   "role": "Hotel Admin",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1,
+   "export": 1
+  },
+  {
+   "role": "Revenue Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1,
+   "export": 1
+  },
+  {
+   "role": "Kamra Agent",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1,
+   "export": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "links": [],
+ "actions": [],
+ "states": [],
+ "allow_rename": 0,
+ "modified": "2026-12-12 10:00:00.000000"
+}

@@ -1,0 +1,210 @@
+{
+  "name": "@voyant-travel/distribution",
+  "version": "0.229.8",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./channel-push-subscribers": "./src/channel-push/subscriber-runtime.ts",
+    "./channel-push-jobs": "./src/channel-push/jobs.ts",
+    "./channel-push-runtime": "./src/channel-push/types.ts",
+    "./linkables": "./src/linkables.ts",
+    "./schema": "./src/schema.ts",
+    "./validation": "./src/validation.ts",
+    "./routes": "./src/routes.ts",
+    "./payment-policy-runtime": "./src/payment-policy-runtime.ts",
+    "./publication-intent-worker": "./src/publication-intent-worker.ts",
+    "./publication-intent-subscribers": "./src/publication-intent-subscribers.ts",
+    "./publication-intent-runtime-port": "./src/publication-intent-runtime-port.ts",
+    "./setup/publication-catalog-backfill": "./src/publication-catalog-backfill-setup.ts",
+    "./setup/publication-source-backfill": "./src/publication-source-backfill-setup.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./mcp-runtime": "./src/mcp-runtime.ts",
+    "./tools": "./src/mcp-runtime.ts",
+    "./voyant": "./src/voyant.ts",
+    "./openapi/admin": "./openapi/admin/distribution.json",
+    "./openapi/admin/booking": "./openapi/admin/distribution-booking.json",
+    "./openapi/admin/channel-push": "./openapi/admin/distribution-channel-push.json",
+    "./openapi/admin/external-refs": "./openapi/admin/external-refs.json",
+    "./openapi/admin/suppliers": "./openapi/admin/suppliers.json",
+    "./catalog-runtime-extension": "./src/catalog-runtime-extension.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "db:generate": "drizzle-kit generate --config=drizzle.migrations.config.ts --name=distribution_baseline && node ../../scripts/migrations/guard-create-type.mjs ./migrations && node ../../scripts/migrations/ensure-extensions.mjs ./migrations",
+    "generate:openapi": "node --import tsx scripts/generate-openapi.ts && node --import tsx scripts/generate-suppliers-openapi.ts && node --import tsx scripts/generate-external-refs-openapi.ts && node --import tsx scripts/generate-channel-push-openapi.ts && node --import tsx scripts/generate-booking-extension-openapi.ts && biome format --write openapi/admin/distribution-booking.json --files-max-size=8388608 openapi/admin/distribution.json openapi/admin/suppliers.json openapi/admin/external-refs.json openapi/admin/distribution-channel-push.json",
+    "lint": "biome check src/",
+    "prepack": "pnpm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/action-ledger": "workspace:^",
+    "@voyant-travel/bookings": "workspace:^",
+    "@voyant-travel/catalog": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/finance": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/identity": "workspace:^",
+    "@voyant-travel/tools": "workspace:^",
+    "@voyant-travel/webhook-delivery": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:",
+    "@voyant-travel/suppliers-contracts": "workspace:^",
+    "@voyant-travel/schema-kit": "workspace:^"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "catalog:"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./channel-push-subscribers": {
+        "types": "./dist/channel-push/subscriber-runtime.d.ts",
+        "import": "./dist/channel-push/subscriber-runtime.js",
+        "default": "./dist/channel-push/subscriber-runtime.js"
+      },
+      "./channel-push-jobs": {
+        "types": "./dist/channel-push/jobs.d.ts",
+        "import": "./dist/channel-push/jobs.js",
+        "default": "./dist/channel-push/jobs.js"
+      },
+      "./channel-push-runtime": {
+        "types": "./dist/channel-push/types.d.ts",
+        "import": "./dist/channel-push/types.js",
+        "default": "./dist/channel-push/types.js"
+      },
+      "./linkables": {
+        "types": "./dist/linkables.d.ts",
+        "import": "./dist/linkables.js",
+        "default": "./dist/linkables.js"
+      },
+      "./schema": {
+        "types": "./dist/schema.d.ts",
+        "import": "./dist/schema.js",
+        "default": "./dist/schema.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js",
+        "default": "./dist/validation.js"
+      },
+      "./routes": {
+        "types": "./dist/routes.d.ts",
+        "import": "./dist/routes.js",
+        "default": "./dist/routes.js"
+      },
+      "./payment-policy-runtime": {
+        "types": "./dist/payment-policy-runtime.d.ts",
+        "import": "./dist/payment-policy-runtime.js",
+        "default": "./dist/payment-policy-runtime.js"
+      },
+      "./publication-intent-worker": {
+        "types": "./dist/publication-intent-worker.d.ts",
+        "import": "./dist/publication-intent-worker.js",
+        "default": "./dist/publication-intent-worker.js"
+      },
+      "./publication-intent-subscribers": {
+        "types": "./dist/publication-intent-subscribers.d.ts",
+        "import": "./dist/publication-intent-subscribers.js",
+        "default": "./dist/publication-intent-subscribers.js"
+      },
+      "./publication-intent-runtime-port": {
+        "types": "./dist/publication-intent-runtime-port.d.ts",
+        "import": "./dist/publication-intent-runtime-port.js",
+        "default": "./dist/publication-intent-runtime-port.js"
+      },
+      "./setup/publication-catalog-backfill": {
+        "types": "./dist/publication-catalog-backfill-setup.d.ts",
+        "import": "./dist/publication-catalog-backfill-setup.js",
+        "default": "./dist/publication-catalog-backfill-setup.js"
+      },
+      "./setup/publication-source-backfill": {
+        "types": "./dist/publication-source-backfill-setup.d.ts",
+        "import": "./dist/publication-source-backfill-setup.js",
+        "default": "./dist/publication-source-backfill-setup.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./mcp-runtime": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./tools": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./openapi/admin": "./openapi/admin/distribution.json",
+      "./openapi/admin/booking": "./openapi/admin/distribution-booking.json",
+      "./openapi/admin/channel-push": "./openapi/admin/distribution-channel-push.json",
+      "./openapi/admin/external-refs": "./openapi/admin/external-refs.json",
+      "./openapi/admin/suppliers": "./openapi/admin/suppliers.json",
+      "./catalog-runtime-extension": {
+        "types": "./dist/catalog-runtime-extension.d.ts",
+        "import": "./dist/catalog-runtime-extension.js",
+        "default": "./dist/catalog-runtime-extension.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/distribution"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "schema": "./schema",
+    "requiresSchemas": [
+      "@voyant-travel/bookings",
+      "@voyant-travel/db"
+    ],
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createDistributionRuntimePortContribution"
+    }
+  },
+  "private": true
+}

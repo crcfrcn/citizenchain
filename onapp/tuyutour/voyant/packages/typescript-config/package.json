@@ -1,0 +1,14 @@
+{
+  "name": "@voyant-travel/voyant-typescript-config",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/typescript-config"
+  }
+}

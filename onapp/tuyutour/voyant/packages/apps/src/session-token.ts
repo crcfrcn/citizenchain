@@ -1,0 +1,329 @@
+/**
+ * Short-lived admin session tokens for sandboxed iframe extensions (RFC §6).
+ *
+ * The host requests one of these on the extension's behalf and delivers it to
+ * the frame; the frame relays it to its own backend, which exchanges it for
+ * online actor access. The session token is NOT a Voyant API credential — it
+ * only proves "this viewer, in this deployment, for this installation and
+ * entity/slot context, at this moment".
+ *
+ * Security posture mirrors `@voyant-travel/utils/session-claims`:
+ * - HMAC-SHA256 over the exact signed bytes.
+ * - A context-separated signing key derived via HKDF-SHA256 under
+ *   {@link APP_SESSION_TOKEN_KEY_CONTEXT}; the deployment secret is never used
+ *   directly as an HMAC key, so a leak here cannot forge session-claims cookies
+ *   or any sibling context.
+ * - A couple-of-minutes expiry plus a unique token id (`jti`) so replay is low
+ *   value and single-use can be enforced by the exchange store.
+ *
+ * These functions are pure (no I/O): issuance persistence, audit, and replay
+ * live in `session-token-service.ts`.
+ */
+import { createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto"
+
+export const APP_SESSION_TOKEN_PREFIX = "vsess_"
+
+/**
+ * HKDF context label under which admin session tokens are signed. Bumping the
+ * version suffix invalidates every outstanding token.
+ */
+export const APP_SESSION_TOKEN_KEY_CONTEXT = "voyant:app-session-token:v2"
+
+/** Fixed, public HKDF salt; domain separation comes from the context `info`. */
+const HKDF_SALT = "voyant:hkdf:salt:v1"
+
+/** Default token lifetime — short enough to make replay low value. */
+export const APP_SESSION_TOKEN_TTL_SECONDS = 120
+
+/** Stable issuer claim, distinguishing these from every other Voyant token. */
+export const APP_SESSION_TOKEN_ISSUER = "voyant:apps:session-token"
+
+/** The domain record a slot/detail surface is scoped to (null on list surfaces). */
+export interface AppSessionTokenEntity {
+  type: string
+  id: string
+}
+
+/** The context the host binds a session token to at issuance time. */
+export interface AppSessionTokenContext {
+  /** App registration id — becomes the token audience. */
+  appId: string
+  installationId: string
+  deploymentId: string
+  workloadEnvironmentId?: string
+  contractGeneration?: number
+  /** The admin viewer the token acts on behalf of. */
+  viewerId: string
+  /** Host-authenticated viewer permissions captured at issuance. */
+  viewerScopes?: readonly string[]
+  entity?: AppSessionTokenEntity | null
+  slot?: string | null
+}
+
+/** The decoded, verified claim set. */
+export interface AppSessionTokenClaims {
+  iss: string
+  /** Audience — the app registration id the token was minted for. */
+  aud: string
+  /** Subject — the admin viewer id. */
+  sub: string
+  installationId: string
+  deploymentId: string
+  workloadEnvironmentId?: string
+  contractGeneration?: number
+  entity: AppSessionTokenEntity | null
+  slot: string | null
+  /** Host-authenticated viewer permissions; never supplied by the app backend. */
+  viewerScopes: string[]
+  iat: number
+  exp: number
+  /** Unique token id; the exchange store enforces single use by this value. */
+  jti: string
+}
+
+export interface SignAppSessionTokenOptions {
+  now?: () => Date
+  ttlSeconds?: number
+  /** Override the generated token id (tests/replay fixtures). */
+  jti?: string
+}
+
+export interface SignedAppSessionToken {
+  token: string
+  claims: AppSessionTokenClaims
+  /** Expiry as epoch milliseconds, convenient for the protocol payload. */
+  expiresAtMs: number
+}
+
+const derivedKeyCache = new Map<string, Buffer>()
+
+function deriveSigningKey(secret: string): Buffer {
+  const cacheKey = `${APP_SESSION_TOKEN_KEY_CONTEXT}\0${secret}`
+  let key = derivedKeyCache.get(cacheKey)
+  if (!key) {
+    const bits = hkdfSync(
+      "sha256",
+      Buffer.from(secret, "utf8"),
+      Buffer.from(HKDF_SALT, "utf8"),
+      Buffer.from(APP_SESSION_TOKEN_KEY_CONTEXT, "utf8"),
+      32,
+    )
+    key = Buffer.from(bits)
+    derivedKeyCache.set(cacheKey, key)
+  }
+  return key
+}
+
+function base64UrlEncode(value: string): string {
+  return Buffer.from(value, "utf8").toString("base64url")
+}
+
+function base64UrlDecode(value: string): string {
+  return Buffer.from(value, "base64url").toString("utf8")
+}
+
+function sign(message: string, secret: string): string {
+  return createHmac("sha256", deriveSigningKey(secret)).update(message).digest("base64url")
+}
+
+function normalizeEntity(
+  entity: AppSessionTokenEntity | null | undefined,
+): AppSessionTokenEntity | null {
+  if (!entity || typeof entity.type !== "string" || typeof entity.id !== "string") return null
+  if (!entity.type || !entity.id) return null
+  return { type: entity.type, id: entity.id }
+}
+
+/**
+ * Mint a signed admin session token for the given context. The returned
+ * `claims.jti` should be recorded by the caller so the exchange can enforce
+ * single use.
+ */
+export function signAppSessionToken(
+  context: AppSessionTokenContext,
+  secret: string,
+  options: SignAppSessionTokenOptions = {},
+): SignedAppSessionToken {
+  const hasWorkloadEnvironmentId = context.workloadEnvironmentId !== undefined
+  const hasContractGeneration = context.contractGeneration !== undefined
+  if (
+    hasWorkloadEnvironmentId !== hasContractGeneration ||
+    (hasWorkloadEnvironmentId && !context.workloadEnvironmentId?.trim()) ||
+    (hasContractGeneration &&
+      (!Number.isSafeInteger(context.contractGeneration) || (context.contractGeneration ?? 0) <= 0))
+  ) {
+    throw new TypeError("Managed session-token binding is invalid")
+  }
+  const now = options.now?.() ?? new Date()
+  const iat = Math.floor(now.getTime() / 1000)
+  const ttl = options.ttlSeconds ?? APP_SESSION_TOKEN_TTL_SECONDS
+  const exp = iat + ttl
+  const claims: AppSessionTokenClaims = {
+    iss: APP_SESSION_TOKEN_ISSUER,
+    aud: context.appId,
+    sub: context.viewerId,
+    installationId: context.installationId,
+    deploymentId: context.deploymentId,
+    ...(context.workloadEnvironmentId && context.contractGeneration !== undefined
+      ? {
+          workloadEnvironmentId: context.workloadEnvironmentId,
+          contractGeneration: context.contractGeneration,
+        }
+      : {}),
+    entity: normalizeEntity(context.entity),
+    slot: context.slot ?? null,
+    viewerScopes: normalizeScopes(context.viewerScopes),
+    iat,
+    exp,
+    jti: options.jti ?? `st_${randomBytes(16).toString("base64url")}`,
+  }
+  const header = base64UrlEncode(JSON.stringify({ alg: "HS256", typ: "JWT" }))
+  const payload = base64UrlEncode(JSON.stringify(claims))
+  const message = `${header}.${payload}`
+  const signature = sign(message, secret)
+  return {
+    token: `${APP_SESSION_TOKEN_PREFIX}${message}.${signature}`,
+    claims,
+    expiresAtMs: exp * 1000,
+  }
+}
+
+export interface VerifyAppSessionTokenExpectations {
+  /** Reject unless `aud` equals this app id. */
+  audience?: string
+  /** Reject unless `deploymentId` equals this deployment. */
+  deploymentId?: string
+  /** Managed workload-environment and contract binding; both are required together. */
+  workloadEnvironmentId?: string
+  contractGeneration?: number
+  now?: () => Date
+}
+
+export type AppSessionTokenVerifyResult =
+  | { ok: true; claims: AppSessionTokenClaims }
+  | { ok: false; reason: AppSessionTokenRejectReason }
+
+export type AppSessionTokenRejectReason =
+  | "malformed"
+  | "bad_signature"
+  | "expired"
+  | "wrong_issuer"
+  | "audience_mismatch"
+  | "deployment_mismatch"
+  | "workload_environment_mismatch"
+  | "contract_generation_mismatch"
+
+function constantTimeEqualB64(left: string, right: string): boolean {
+  const a = Buffer.from(left)
+  const b = Buffer.from(right)
+  if (a.length !== b.length) return false
+  return timingSafeEqual(a, b)
+}
+
+function decodeClaims(payload: string): AppSessionTokenClaims | null {
+  try {
+    const parsed = JSON.parse(base64UrlDecode(payload)) as Partial<AppSessionTokenClaims>
+    if (
+      typeof parsed.iss !== "string" ||
+      typeof parsed.aud !== "string" ||
+      typeof parsed.sub !== "string" ||
+      typeof parsed.installationId !== "string" ||
+      typeof parsed.deploymentId !== "string" ||
+      typeof parsed.iat !== "number" ||
+      typeof parsed.exp !== "number" ||
+      typeof parsed.jti !== "string"
+    ) {
+      return null
+    }
+    const hasWorkloadEnvironmentId = typeof parsed.workloadEnvironmentId === "string"
+    const hasContractGeneration =
+      typeof parsed.contractGeneration === "number" &&
+      Number.isSafeInteger(parsed.contractGeneration) &&
+      parsed.contractGeneration > 0
+    if (hasWorkloadEnvironmentId !== hasContractGeneration) return null
+    return {
+      iss: parsed.iss,
+      aud: parsed.aud,
+      sub: parsed.sub,
+      installationId: parsed.installationId,
+      deploymentId: parsed.deploymentId,
+      ...(hasWorkloadEnvironmentId && hasContractGeneration
+        ? {
+            workloadEnvironmentId: parsed.workloadEnvironmentId,
+            contractGeneration: parsed.contractGeneration,
+          }
+        : {}),
+      entity: normalizeEntity(parsed.entity ?? null),
+      slot: typeof parsed.slot === "string" ? parsed.slot : null,
+      viewerScopes: normalizeScopes(parsed.viewerScopes),
+      iat: parsed.iat,
+      exp: parsed.exp,
+      jti: parsed.jti,
+    }
+  } catch {
+    return null
+  }
+}
+
+function normalizeScopes(value: unknown): string[] {
+  if (!Array.isArray(value)) return []
+  return Array.from(
+    new Set(
+      value.filter((scope): scope is string => typeof scope === "string" && scope.length > 0),
+    ),
+  ).sort()
+}
+
+/**
+ * Verify a session token's signature, issuer, expiry, and (when supplied)
+ * audience and deployment binding. Returns the decoded claims on success or a
+ * machine-readable rejection reason. This does NOT enforce single use — the
+ * exchange service consumes `claims.jti` to reject replay.
+ */
+export function verifyAppSessionToken(
+  token: string,
+  secret: string,
+  expectations: VerifyAppSessionTokenExpectations = {},
+): AppSessionTokenVerifyResult {
+  if (
+    (expectations.workloadEnvironmentId === undefined) !==
+    (expectations.contractGeneration === undefined)
+  ) {
+    return { ok: false, reason: "malformed" }
+  }
+  if (!token.startsWith(APP_SESSION_TOKEN_PREFIX)) return { ok: false, reason: "malformed" }
+  const body = token.slice(APP_SESSION_TOKEN_PREFIX.length)
+  const parts = body.split(".")
+  if (parts.length !== 3) return { ok: false, reason: "malformed" }
+  const [header, payload, signature] = parts
+  if (!header || !payload || !signature) return { ok: false, reason: "malformed" }
+
+  const expected = sign(`${header}.${payload}`, secret)
+  if (!constantTimeEqualB64(signature, expected)) return { ok: false, reason: "bad_signature" }
+
+  const claims = decodeClaims(payload)
+  if (!claims) return { ok: false, reason: "malformed" }
+  if (claims.iss !== APP_SESSION_TOKEN_ISSUER) return { ok: false, reason: "wrong_issuer" }
+
+  const nowSeconds = Math.floor((expectations.now?.() ?? new Date()).getTime() / 1000)
+  if (claims.exp <= nowSeconds) return { ok: false, reason: "expired" }
+  if (expectations.audience && claims.aud !== expectations.audience) {
+    return { ok: false, reason: "audience_mismatch" }
+  }
+  if (expectations.deploymentId && claims.deploymentId !== expectations.deploymentId) {
+    return { ok: false, reason: "deployment_mismatch" }
+  }
+  if (
+    expectations.workloadEnvironmentId &&
+    claims.workloadEnvironmentId !== expectations.workloadEnvironmentId
+  ) {
+    return { ok: false, reason: "workload_environment_mismatch" }
+  }
+  if (
+    expectations.contractGeneration !== undefined &&
+    claims.contractGeneration !== expectations.contractGeneration
+  ) {
+    return { ok: false, reason: "contract_generation_mismatch" }
+  }
+  return { ok: true, claims }
+}

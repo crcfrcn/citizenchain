@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781947493896,
+      "tag": "0000_legal_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1783900800000,
+      "tag": "20260713000400_standard_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784876748180,
+      "tag": "20260724070548_contract_lifecycle_command_results",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1784908800000,
+      "tag": "20260724160000_durable_contract_document_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1785801720000,
+      "tag": "20260804000200_proposal_version_target_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1786838460000,
+      "tag": "20260816000100_insurer_disclosure_terms",
+      "breakpoints": true
+    }
+  ]
+}

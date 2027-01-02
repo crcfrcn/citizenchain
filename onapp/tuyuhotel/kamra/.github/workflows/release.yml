@@ -1,0 +1,298 @@
+name: Release
+
+# Publishes release artifacts for a tag:
+#   1. GitHub Release        (only when a tag is pushed by hand — the
+#                             release-please flow creates the Release itself)
+#   2. Docker image          ghcr.io/kamra-pms/kamra:<tag> + :stable + :latest
+#                            (public; deploy/install.sh pulls :stable and
+#                            pins the vX.Y.Z it resolves to. :latest is kept
+#                            as an alias for older scripts. Pruned weekly by
+#                            ghcr-retention.yml)
+#   3. Demo deploy           demo.kamrapms.com via SSH -> redeploy.sh
+#   4. MCP Registry          server.json as com.kamrapms/mcp (published
+#                            releases only; skipped without the
+#                            MCP_REGISTRY_PRIVATE_KEY secret)
+#
+# Invoked three ways: manual tag push, workflow_call from release-please.yml
+# (tags created with GITHUB_TOKEN never fire the tag-push trigger), or
+# workflow_dispatch for re-runs.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_call:
+    inputs:
+      tag:
+        description: "Release tag (vX.Y.Z)"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (vX.Y.Z)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+  packages: write
+
+jobs:
+  security:
+    # nothing is published while a known vulnerability is open
+    uses: ./.github/workflows/security-gate.yml
+    secrets: inherit
+
+  github-release:
+    name: Publish GitHub Release
+    needs: security
+    # Only for hand-pushed tags; release-please already created the Release.
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          # When called from release-please (workflow_call), github.ref is
+          # `main`, not the tag - pass the tag explicitly or the action
+          # fails with "GitHub Releases requires a tag". Idempotent: if
+          # release-please already published the release, this updates it.
+          tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Kamra PMS ${{ inputs.tag || github.ref_name }}
+          generate_release_notes: true
+          # CHANGELOG.md stays the curated, human record; this auto-summary
+          # from PR/commit titles supplements it on the Release page.
+
+  docker:
+    name: Publish Docker image
+    needs: security
+    runs-on: ubuntu-latest
+    steps:
+      - name: Resolve tag
+        id: tag
+        run: echo "tag=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+
+      - name: Image tags
+        # :stable / :latest move only when this is the newest vX.Y.Z, so a
+        # re-run or backport of an older tag never rolls self-hosters back.
+        id: tags
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: |
+          newest=$(git ls-remote --tags --refs "https://github.com/${REPO}" 'v*' \
+            | sed 's|.*refs/tags/||' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
+          {
+            echo "list<<EOF"
+            echo "ghcr.io/kamra-pms/kamra:${TAG}"
+            if [ "$TAG" = "$newest" ]; then
+              echo "ghcr.io/kamra-pms/kamra:stable"
+              echo "ghcr.io/kamra-pms/kamra:latest"
+            fi
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          if [ "$TAG" != "$newest" ]; then
+            echo "::warning::${TAG} is not the newest release (${newest}); not moving :stable/:latest"
+          fi
+
+      - name: Checkout frappe_docker
+        uses: actions/checkout@v4
+        with:
+          repository: frappe/frappe_docker
+          # pinned: a moved upstream branch must not change what we ship.
+          # Bump by hand (git ls-remote https://github.com/frappe/frappe_docker main)
+          ref: 5c39c58db29128e1a0029d0d92dd858cd23f1c67
+
+      - name: Write apps.json
+        # Same layered build the demo VPS uses; kamra pinned to the release
+        # tag so the image is reproducible.
+        run: |
+          cat > apps.json <<EOF
+          [
+            {"url": "https://github.com/frappe/payments", "branch": "v16.0.2"},
+            {"url": "https://github.com/Kamra-PMS/kamra-pms", "branch": "${{ steps.tag.outputs.tag }}"}
+          ]
+          EOF
+
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Log in to ghcr.io
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: images/layered/Containerfile
+          push: true
+          provenance: true
+          sbom: true
+          tags: ${{ steps.tags.outputs.list }}
+          build-args: |
+            FRAPPE_PATH=https://github.com/frappe/frappe
+            FRAPPE_BRANCH=v16.67.1
+            CACHE_BUST=${{ steps.tag.outputs.tag }}
+          secret-files: |
+            apps_json=./apps.json
+
+  docs-snapshot:
+    name: Freeze the docs for this release
+    needs: security
+    # A Release made with GITHUB_TOKEN never fires docs.yml's `release`
+    # trigger; workflow_dispatch is the one event that token may start.
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - name: Dispatch docs.yml
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: gh workflow run docs.yml --repo "$GITHUB_REPOSITORY" --ref main -f archive_version="${TAG#v}"
+
+  mcp-registry:
+    name: Publish server.json to the MCP Registry
+    # After github-release so a hand-pushed tag has its Release by now; that
+    # job is skipped on the release-please path, which already made one.
+    needs: [security, github-release]
+    if: ${{ !cancelled() && needs.security.result == 'success' && needs.github-release.result != 'failure' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+      # com.kamrapms/* is a domain namespace, so GitHub OIDC cannot publish
+      # it. kamrapms.com serves the public key at
+      # /.well-known/mcp-registry-auth (HTTP auth); this secret is the
+      # matching Ed25519 private key as 64 hex characters.
+      MCP_PRIVATE_KEY: ${{ secrets.MCP_REGISTRY_PRIVATE_KEY }}
+      MCP_PUBLISHER_VERSION: v1.8.42
+    steps:
+      - name: Check release, key and registry
+        id: gate
+        run: |
+          say() { echo "go=$1" >> "$GITHUB_OUTPUT"; }
+          if [ -z "$MCP_PRIVATE_KEY" ]; then
+            echo "::notice::MCP_REGISTRY_PRIVATE_KEY not set - skipping MCP Registry publish."
+            say false; exit 0
+          fi
+          state=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease \
+            --jq 'if .isDraft or .isPrerelease then "unpublished" else "published" end' 2>/dev/null || echo missing)
+          if [ "$state" != published ]; then
+            echo "::notice::Release $TAG is $state - skipping MCP Registry publish."
+            say false; exit 0
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            "https://registry.modelcontextprotocol.io/v0/servers/com.kamrapms%2Fmcp/versions/${TAG#v}")
+          if [ "$code" = 200 ]; then
+            echo "::notice::com.kamrapms/mcp ${TAG#v} is already in the registry - nothing to do."
+            say false; exit 0
+          fi
+          say true
+
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.go == 'true'
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Check server.json matches the tag
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          v=$(jq -r .version server.json)
+          [ "v$v" = "$TAG" ] || { echo "::error::server.json says $v, tag is $TAG"; exit 1; }
+
+      - name: Install cosign
+        if: steps.gate.outputs.go == 'true'
+        uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      - name: Download and verify mcp-publisher
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          set -euo pipefail
+          archive="mcp-publisher_linux_amd64.tar.gz"
+          base_url="https://github.com/modelcontextprotocol/registry/releases/download/${MCP_PUBLISHER_VERSION}"
+          curl --fail --location --silent --show-error --output "$archive" "$base_url/$archive"
+          curl --fail --location --silent --show-error --output "$archive.sigstore.json" "$base_url/$archive.sigstore.json"
+          cosign verify-blob \
+            --bundle "$archive.sigstore.json" \
+            --certificate-identity "https://github.com/modelcontextprotocol/registry/.github/workflows/release.yml@refs/tags/${MCP_PUBLISHER_VERSION}" \
+            --certificate-oidc-issuer "https://token.actions.githubusercontent.com" \
+            "$archive"
+          tar xzf "$archive" mcp-publisher
+          rm -f "$archive" "$archive.sigstore.json"
+
+      - name: Publish
+        if: steps.gate.outputs.go == 'true'
+        run: |
+          ./mcp-publisher login http --domain kamrapms.com
+          ./mcp-publisher publish
+
+  deploy-demo:
+    name: Deploy demo.kamrapms.com
+    needs: docker
+    runs-on: ubuntu-latest
+    # 14-18 min normally; 45 leaves room for a cold build cache after the
+    # pre-deploy prune without cancelling a healthy deploy halfway
+    timeout-minutes: 45
+    steps:
+      - name: Resolve tag
+        id: tag
+        run: echo "tag=${{ inputs.tag || github.ref_name }}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy over SSH
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          if [ -z "$DEPLOY_HOST" ] || [ -z "$DEPLOY_SSH_KEY" ]; then
+            echo "Deploy secrets not configured - skipping demo deploy."
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          # the host key is pinned (secret DEPLOY_KNOWN_HOSTS, `ssh-keyscan -H
+          # host` checked by hand once): a spoofed host gets nothing
+          if [ -z "$DEPLOY_KNOWN_HOSTS" ]; then
+            echo "::error::Add the DEPLOY_KNOWN_HOSTS secret (the deploy host's known_hosts lines)."
+            exit 1
+          fi
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" >> ~/.ssh/known_hosts
+          # the deploy's docker build is silent for minutes (output goes to a
+          # log file on the host) - without keep-alives the idle SSH session
+          # gets dropped by the network path ("broken pipe" mid-build)
+          printf 'Host *\n  ServerAliveInterval 30\n  ServerAliveCountMax 40\n  ConnectTimeout 30\n  ConnectionAttempts 6\n' >> ~/.ssh/config
+          # same pre-deploy self-heal as nightly: prune, and shed running
+          # containers' writable layers when the disk is critical
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "${DEPLOY_USER:-root}@${DEPLOY_HOST}" \
+            "df -h / | tail -1; docker system prune -af 2>/dev/null | tail -1; df -h / | tail -1"
+          # same asset-tar bound as nightly (see nightly.yml) - idempotent
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "${DEPLOY_USER:-root}@${DEPLOY_HOST}" \
+            "sed -i 's|tar -C /home/frappe/frappe-bench -chf |timeout 300 tar -C /home/frappe/frappe-bench --exclude=node_modules -chf |' ~/kamra-deploy/redeploy.sh || true"
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "${DEPLOY_USER:-root}@${DEPLOY_HOST}" \
+            "bash ~/kamra-deploy/redeploy.sh stable '${{ steps.tag.outputs.tag }}'"
+          # refresh the demo's showcase data (idempotent) so new demo
+          # content - menu, tables, laundry rates, tickets - shows up
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes \
+            "${DEPLOY_USER:-root}@${DEPLOY_HOST}" bash -s <<'SEED'
+          cd ~/kamra-deploy/frappe_docker
+          docker compose --project-name kamra --env-file kamra.env \
+            -f compose.yaml -f overrides/compose.mariadb.yaml \
+            -f overrides/compose.redis.yaml -f overrides/compose.noproxy.yaml \
+            exec -T backend bench --site demo.kamrapms.com \
+            execute kamra.scripts.seed_showcase.execute || true
+          SEED

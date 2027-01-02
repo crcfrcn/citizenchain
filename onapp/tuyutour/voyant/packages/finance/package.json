@@ -1,0 +1,314 @@
+{
+  "name": "@voyant-travel/finance",
+  "version": "0.262.5",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./linkables": "./src/linkables.ts",
+    "./action-ledger-drift": "./src/action-ledger-drift.ts",
+    "./card-payment": "./src/card-payment.ts",
+    "./checkout": "./src/checkout-service.ts",
+    "./checkout-routes": "./src/checkout-routes.ts",
+    "./checkout-validation": "./src/checkout-validation.ts",
+    "./invoice-fx": "./src/invoice-fx.ts",
+    "./booking-settlement": "./src/service-booking-settlement.ts",
+    "./service-invoice-core": "./src/service-invoice-core.ts",
+    "./reporting": "./src/reporting.ts",
+    "./reporting-unperformed-services": "./src/reporting-unperformed-services.ts",
+    "./order-payment-sessions": "./src/order-payment-sessions.ts",
+    "./payment-policy": "./src/payment-policy.ts",
+    "./payment-policy-cascade": "./src/payment-policy-cascade.ts",
+    "./payment-link": "./src/payment-link.ts",
+    "./travel-credits": "./src/service-travel-credits.ts",
+    "./schema": "./src/schema.ts",
+    "./validation": "./src/validation.ts",
+    "./booking-tax": "./src/booking-tax.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./runtime-port": "./src/runtime-port.ts",
+    "./booking-schedule-subscriber": "./src/booking-schedule/subscriber-runtime.ts",
+    "./proforma-conversion-subscriber": "./src/proforma-conversion-runtime.ts",
+    "./invoice-document-job": "./src/invoice-document-job.ts",
+    "./invoice-issued-subscriber": "./src/invoice-issued-subscriber.ts",
+    "./routes": "./src/routes.ts",
+    "./public-routes": "./src/routes-public.ts",
+    "./public-validation": "./src/validation-public.ts",
+    "./tools": "./src/mcp-runtime.ts",
+    "./setup/travel-credits": "./src/service-travel-credits-migration.ts",
+    "./voyant": "./src/voyant.ts",
+    "./openapi/admin": "./openapi/admin/finance.json",
+    "./openapi/admin/booking-tax-settings": "./openapi/admin/booking-tax-settings.json",
+    "./openapi/admin/booking-tax-preview": "./openapi/admin/booking-tax-preview.json",
+    "./openapi/public-api": "./openapi/public-api/finance.json",
+    "./self-service-booking-source": "./src/self-service-booking-source.ts",
+    "./payment-link-routes": "./src/payment-link-routes.ts",
+    "./payment-reconciliation-job": "./src/payment-reconciliation-job.ts",
+    "./openapi/public-api/payment-link": "./openapi/public-api/payment-link.json"
+  },
+  "scripts": {
+    "typecheck": "NODE_OPTIONS=--max-old-space-size=8192 tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run",
+    "build": "NODE_OPTIONS=--max-old-space-size=8192 tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build",
+    "generate:openapi": "node --import tsx scripts/generate-openapi.ts && node --import tsx scripts/generate-booking-tax-settings-openapi.ts && node --import tsx scripts/generate-booking-tax-preview-openapi.ts && node --import tsx scripts/generate-payment-link-openapi.ts && biome format --write openapi/public-api/payment-link.json openapi/admin/booking-tax-settings.json openapi/admin/booking-tax-preview.json openapi/public-api/finance.json",
+    "migrate:travel-credits": "node --experimental-strip-types --experimental-transform-types scripts/migrate-travel-credits.ts",
+    "db:generate": "drizzle-kit generate --config=drizzle.migrations.config.ts --name=finance_baseline && node ../../scripts/migrations/guard-create-type.mjs ./migrations && node ../../scripts/migrations/ensure-extensions.mjs ./migrations"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/action-ledger": "workspace:^",
+    "@voyant-travel/bookings": "workspace:^",
+    "@voyant-travel/bookings-contracts": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/data-sdk": "^0.7.1",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "@voyant-travel/finance-contracts": "workspace:^",
+    "@voyant-travel/products-contracts": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/payments": "workspace:^",
+    "@voyant-travel/public-document-delivery": "workspace:^",
+    "@voyant-travel/reporting-contracts": "workspace:^",
+    "@voyant-travel/storage": "workspace:^",
+    "@voyant-travel/utils": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "fflate": "^0.8.2",
+    "hono": "catalog:",
+    "rrule": "^2.8.1",
+    "zod": "catalog:",
+    "@voyant-travel/tools": "workspace:^",
+    "@voyant-travel/schema-kit": "workspace:^"
+  },
+  "devDependencies": {
+    "@voyant-travel/webhook-delivery": "workspace:^",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "catalog:"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./linkables": {
+        "types": "./dist/linkables.d.ts",
+        "import": "./dist/linkables.js",
+        "default": "./dist/linkables.js"
+      },
+      "./action-ledger-drift": {
+        "types": "./dist/action-ledger-drift.d.ts",
+        "import": "./dist/action-ledger-drift.js",
+        "default": "./dist/action-ledger-drift.js"
+      },
+      "./card-payment": {
+        "types": "./dist/card-payment.d.ts",
+        "import": "./dist/card-payment.js",
+        "default": "./dist/card-payment.js"
+      },
+      "./checkout": {
+        "types": "./dist/checkout-service.d.ts",
+        "import": "./dist/checkout-service.js",
+        "default": "./dist/checkout-service.js"
+      },
+      "./checkout-routes": {
+        "types": "./dist/checkout-routes.d.ts",
+        "import": "./dist/checkout-routes.js",
+        "default": "./dist/checkout-routes.js"
+      },
+      "./checkout-validation": {
+        "types": "./dist/checkout-validation.d.ts",
+        "import": "./dist/checkout-validation.js",
+        "default": "./dist/checkout-validation.js"
+      },
+      "./invoice-fx": {
+        "types": "./dist/invoice-fx.d.ts",
+        "import": "./dist/invoice-fx.js",
+        "default": "./dist/invoice-fx.js"
+      },
+      "./booking-settlement": {
+        "types": "./dist/service-booking-settlement.d.ts",
+        "import": "./dist/service-booking-settlement.js",
+        "default": "./dist/service-booking-settlement.js"
+      },
+      "./service-invoice-core": {
+        "types": "./dist/service-invoice-core.d.ts",
+        "import": "./dist/service-invoice-core.js",
+        "default": "./dist/service-invoice-core.js"
+      },
+      "./reporting": {
+        "types": "./dist/reporting.d.ts",
+        "import": "./dist/reporting.js",
+        "default": "./dist/reporting.js"
+      },
+      "./reporting-unperformed-services": {
+        "types": "./dist/reporting-unperformed-services.d.ts",
+        "import": "./dist/reporting-unperformed-services.js",
+        "default": "./dist/reporting-unperformed-services.js"
+      },
+      "./order-payment-sessions": {
+        "types": "./dist/order-payment-sessions.d.ts",
+        "import": "./dist/order-payment-sessions.js",
+        "default": "./dist/order-payment-sessions.js"
+      },
+      "./payment-policy": {
+        "types": "./dist/payment-policy.d.ts",
+        "import": "./dist/payment-policy.js",
+        "default": "./dist/payment-policy.js"
+      },
+      "./payment-policy-cascade": {
+        "types": "./dist/payment-policy-cascade.d.ts",
+        "import": "./dist/payment-policy-cascade.js",
+        "default": "./dist/payment-policy-cascade.js"
+      },
+      "./payment-link": {
+        "types": "./dist/payment-link.d.ts",
+        "import": "./dist/payment-link.js",
+        "default": "./dist/payment-link.js"
+      },
+      "./travel-credits": {
+        "types": "./dist/service-travel-credits.d.ts",
+        "import": "./dist/service-travel-credits.js",
+        "default": "./dist/service-travel-credits.js"
+      },
+      "./schema": {
+        "types": "./dist/schema.d.ts",
+        "import": "./dist/schema.js",
+        "default": "./dist/schema.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js",
+        "default": "./dist/validation.js"
+      },
+      "./booking-tax": {
+        "types": "./dist/booking-tax.d.ts",
+        "import": "./dist/booking-tax.js",
+        "default": "./dist/booking-tax.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./runtime-port": {
+        "types": "./dist/runtime-port.d.ts",
+        "import": "./dist/runtime-port.js",
+        "default": "./dist/runtime-port.js"
+      },
+      "./booking-schedule-subscriber": {
+        "types": "./dist/booking-schedule/subscriber-runtime.d.ts",
+        "import": "./dist/booking-schedule/subscriber-runtime.js",
+        "default": "./dist/booking-schedule/subscriber-runtime.js"
+      },
+      "./proforma-conversion-subscriber": {
+        "types": "./dist/proforma-conversion-runtime.d.ts",
+        "import": "./dist/proforma-conversion-runtime.js",
+        "default": "./dist/proforma-conversion-runtime.js"
+      },
+      "./invoice-document-job": {
+        "types": "./dist/invoice-document-job.d.ts",
+        "import": "./dist/invoice-document-job.js",
+        "default": "./dist/invoice-document-job.js"
+      },
+      "./invoice-issued-subscriber": {
+        "types": "./dist/invoice-issued-subscriber.d.ts",
+        "import": "./dist/invoice-issued-subscriber.js",
+        "default": "./dist/invoice-issued-subscriber.js"
+      },
+      "./routes": {
+        "types": "./dist/routes.d.ts",
+        "import": "./dist/routes.js",
+        "default": "./dist/routes.js"
+      },
+      "./public-routes": {
+        "types": "./dist/routes-public.d.ts",
+        "import": "./dist/routes-public.js",
+        "default": "./dist/routes-public.js"
+      },
+      "./public-validation": {
+        "types": "./dist/validation-public.d.ts",
+        "import": "./dist/validation-public.js",
+        "default": "./dist/validation-public.js"
+      },
+      "./tools": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./setup/travel-credits": {
+        "types": "./dist/service-travel-credits-migration.d.ts",
+        "import": "./dist/service-travel-credits-migration.js",
+        "default": "./dist/service-travel-credits-migration.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./openapi/admin": "./openapi/admin/finance.json",
+      "./openapi/admin/booking-tax-settings": "./openapi/admin/booking-tax-settings.json",
+      "./openapi/admin/booking-tax-preview": "./openapi/admin/booking-tax-preview.json",
+      "./openapi/public-api": "./openapi/public-api/finance.json",
+      "./self-service-booking-source": {
+        "types": "./dist/self-service-booking-source.d.ts",
+        "import": "./dist/self-service-booking-source.js",
+        "default": "./dist/self-service-booking-source.js"
+      },
+      "./payment-link-routes": {
+        "types": "./dist/payment-link-routes.d.ts",
+        "import": "./dist/payment-link-routes.js",
+        "default": "./dist/payment-link-routes.js"
+      },
+      "./payment-reconciliation-job": {
+        "types": "./dist/payment-reconciliation-job.d.ts",
+        "import": "./dist/payment-reconciliation-job.js",
+        "default": "./dist/payment-reconciliation-job.js"
+      },
+      "./openapi/public-api/payment-link": "./openapi/public-api/payment-link.json"
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/finance"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createFinanceRuntimePortContribution"
+    },
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "schema": "./schema",
+    "requiresSchemas": [
+      "@voyant-travel/commerce",
+      "@voyant-travel/db"
+    ]
+  },
+  "private": true
+}

@@ -1,0 +1,55 @@
+"""Import Address Templates from ./templates directory."""
+import os
+
+import frappe
+
+
+def set_up_address_templates(default_country=None):
+	for country, html in get_address_templates():
+		is_default = 1 if country == default_country else 0
+		update_address_template(country, html, is_default)
+
+
+def get_address_templates():
+	"""
+	Return country and path for all HTML files in this directory.
+
+	Returns a list of dicts.
+	"""
+
+	countries = {frappe.scrub(name): name for name in frappe.get_all("Country", pluck="name")}
+
+	def country(file_name):
+		"""Convert 'united_states.html' to 'United States'."""
+		file_stem = file_name.removesuffix(".html")
+		return countries.get(file_stem, file_stem)
+
+	def get_file_content(file_name):
+		"""Convert 'united_states.html' to '/path/to/united_states.html'."""
+		full_path = os.path.join(template_dir, file_name)
+		# nosemgrep: frappe-semgrep-rules.rules.security.frappe-security-file-traversal -- path is inside the app
+		with open(full_path) as f:
+			content = f.read()
+		return content
+
+	dir_name = os.path.dirname(__file__)
+	template_dir = os.path.join(dir_name, "templates")
+	file_names = os.listdir(template_dir)
+	html_files = [file for file in file_names if file.endswith(".html")]
+
+	return [(country(file_name), get_file_content(file_name)) for file_name in html_files]
+
+
+def update_address_template(country, html, is_default=0):
+	"""Update existing Address Template or create a new one."""
+	if not frappe.db.exists("Country", country):
+		frappe.log_error(f"Country {country} for regional Address Template does not exist.")
+		return
+
+	if frappe.db.exists("Address Template", country):
+		template = frappe.get_doc("Address Template", country)
+	else:
+		template = frappe.new_doc("Address Template")
+
+	template.update({"country": country, "template": html, "is_default": is_default})
+	template.save()

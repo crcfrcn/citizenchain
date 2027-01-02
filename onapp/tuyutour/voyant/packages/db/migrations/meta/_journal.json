@@ -1,0 +1,146 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781947482637,
+      "tag": "0000_db_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1782105104196,
+      "tag": "0001_db_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1783406670043,
+      "tag": "0002_db_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1783872000000,
+      "tag": "0003_webhook_delivery_payload",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1784364953242,
+      "tag": "20260718085553_moaning_roughhouse",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1784365109630,
+      "tag": "20260718085829_glossy_mimic",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1784365919516,
+      "tag": "20260718091159_equal_agent_brand",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1784435883140,
+      "tag": "20260719043803_customer_buyer_accounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1784451600000,
+      "tag": "20260719120000_customer_business_onboarding",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1784468745226,
+      "tag": "20260719134545_storefront_access_model",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1785307891626,
+      "tag": "0010_mcp_oauth_provider",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1785605400000,
+      "tag": "20260801173000_storefront_channel_binding_cutover",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1785801960000,
+      "tag": "20260804000600_proposal_permission_resource",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1785888000000,
+      "tag": "20260805000000_backfill_unassigned_member_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1785920400000,
+      "tag": "20260805090000_storefront_deployment_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1786042800000,
+      "tag": "20260806190000_bounded_outbox_drain",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1786993200000,
+      "tag": "20260814090000_storefront_secret_key_scopes",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1787079600000,
+      "tag": "20260816090000_outbox_attempt_errors",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1787025600000,
+      "tag": "20260814180000_retire_storefront_entity",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1787239800000,
+      "tag": "20260820153000_mcp_exposure_policy",
+      "breakpoints": true
+    }
+  ]
+}

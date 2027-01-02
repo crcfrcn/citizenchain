@@ -1,0 +1,95 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Auth Invitations Public API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/public/invitations/{token}": {
+      "get": {
+        "operationId": "inspectAuthInvitation",
+        "x-voyant-api-id": "@voyant-travel/auth#invitations.api.public",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "404": {
+            "description": "HTTP 404"
+          },
+          "410": {
+            "description": "HTTP 410"
+          }
+        },
+        "summary": "Inspect a user invitation",
+        "tags": ["Auth invitations"],
+        "x-voyant-module": "invitations",
+        "x-voyant-surface": "public-api"
+      }
+    },
+    "/v1/public/invitations/{token}/redeem": {
+      "post": {
+        "operationId": "redeemAuthInvitation",
+        "x-voyant-api-id": "@voyant-travel/auth#invitations.api.public",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "password": {
+                    "type": "string",
+                    "minLength": 8,
+                    "maxLength": 128,
+                    "writeOnly": true
+                  }
+                },
+                "required": ["name", "password"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "409": {
+            "description": "HTTP 409"
+          },
+          "410": {
+            "description": "HTTP 410"
+          }
+        },
+        "summary": "Redeem a user invitation",
+        "tags": ["Auth invitations"],
+        "x-voyant-module": "invitations",
+        "x-voyant-surface": "public-api"
+      }
+    }
+  }
+}

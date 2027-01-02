@@ -1,0 +1,27 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1784192400000,
+      "tag": "0000_custom_fields_authority",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1784192460000,
+      "tag": "20260716000100_custom_field_namespace_ownership",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1785801900000,
+      "tag": "20260804000500_proposal_custom_field_entity",
+      "breakpoints": true
+    }
+  ]
+}

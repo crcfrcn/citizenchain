@@ -1,0 +1,233 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Booking Product Details API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/admin/bookings/{bookingId}/product-details": {
+      "get": {
+        "summary": "Get product details attached to a booking",
+        "x-voyant-api-id": "@voyant-travel/inventory#booking-extension.api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "bookingId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking product details, or null when absent"
+          }
+        },
+        "operationId": "getAdminBookingsByBookingIdProductDetails",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      },
+      "put": {
+        "summary": "Create or replace product details on a booking",
+        "x-voyant-api-id": "@voyant-travel/inventory#booking-extension.api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "bookingId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingProductDetailsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Booking product details were stored"
+          }
+        },
+        "operationId": "putAdminBookingsByBookingIdProductDetails",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      },
+      "delete": {
+        "summary": "Remove product details from a booking",
+        "x-voyant-api-id": "@voyant-travel/inventory#booking-extension.api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "bookingId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking product details were removed"
+          },
+          "404": {
+            "description": "No product details exist for the booking"
+          }
+        },
+        "operationId": "deleteAdminBookingsByBookingIdProductDetails",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/bookings/{bookingId}/items/{itemId}/product-details": {
+      "get": {
+        "summary": "Get product details attached to a booking item",
+        "x-voyant-api-id": "@voyant-travel/inventory#booking-extension.api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "bookingId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "itemId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking item product details, or null when absent"
+          }
+        },
+        "operationId": "getAdminBookingsByBookingIdItemsByItemIdProductDetails",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      },
+      "put": {
+        "summary": "Create or replace product details on a booking item",
+        "x-voyant-api-id": "@voyant-travel/inventory#booking-extension.api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "bookingId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "itemId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BookingItemProductDetailsInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Booking item product details were stored"
+          }
+        },
+        "operationId": "putAdminBookingsByBookingIdItemsByItemIdProductDetails",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      },
+      "delete": {
+        "summary": "Remove product details from a booking item",
+        "x-voyant-api-id": "@voyant-travel/inventory#booking-extension.api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "bookingId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "itemId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Booking item product details were removed"
+          },
+          "404": {
+            "description": "No product details exist for the booking item"
+          }
+        },
+        "operationId": "deleteAdminBookingsByBookingIdItemsByItemIdProductDetails",
+        "tags": ["bookings"],
+        "x-voyant-module": "bookings",
+        "x-voyant-surface": "admin"
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "BookingProductDetailsInput": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": ["string", "null"]
+          },
+          "optionId": {
+            "type": ["string", "null"]
+          }
+        }
+      },
+      "BookingItemProductDetailsInput": {
+        "type": "object",
+        "properties": {
+          "productId": {
+            "type": ["string", "null"]
+          },
+          "optionId": {
+            "type": ["string", "null"]
+          },
+          "unitId": {
+            "type": ["string", "null"]
+          },
+          "supplierServiceId": {
+            "type": ["string", "null"]
+          }
+        }
+      }
+    }
+  }
+}

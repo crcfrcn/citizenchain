@@ -1,0 +1,196 @@
+{
+  "$schema note": "Exact inventory of Tool input-schema refinements. z.toJSONSchema drops .refine/.superRefine, so a rule expressed only that way is invisible to the model at call time. Every refinement must appear here, classified by a human: `documented` means the rule is stated in text the model can read (a field .describe() or the Tool description). Regenerate the id list with `pnpm verify:tool-refinement-visibility --write`, then classify by hand. Nothing is inferred from prose.",
+  "maxUndocumented": 22,
+  "entries": [
+    {
+      "id": "@voyant-travel/accommodations:reverse_room_block_pickup:<root>",
+      "documented": false,
+      "note": "Not stated. The Tool description covers what the call does, not the cross-field condition the refinement enforces."
+    },
+    {
+      "id": "@voyant-travel/bookings:preview_traveler_correction_amendment:patch",
+      "documented": true,
+      "note": "Documented. The `patch` field description states that at least one traveler correction field must be provided."
+    },
+    {
+      "id": "@voyant-travel/bookings:preview_traveler_roster_change_amendment:change|0.bookingItemIds",
+      "documented": true,
+      "note": "Documented. The Booking Item id field description states that one or more distinct ids are required and duplicate ids are rejected."
+    },
+    {
+      "id": "@voyant-travel/bookings:record_booking_document:<root>",
+      "documented": true,
+      "note": "Documented. The `type` field description names the kinds that must carry issuedNumber and issuedAt, both of those field descriptions repeat that they are required for those kinds, and the Tool description states it again."
+    },
+    {
+      "id": "@voyant-travel/commerce:create_promotion:<root>",
+      "documented": false,
+      "note": "Not stated. The discount-type/amount pairing rule (percent vs fixed amount, and the currency it needs) is enforced only by the refinement."
+    },
+    {
+      "id": "@voyant-travel/commerce:update_promotion:<root>",
+      "documented": false,
+      "note": "Not stated. Same discount-type/amount pairing rule as create_promotion."
+    },
+    {
+      "id": "@voyant-travel/cruises:quote_cruise_sailing:passengerComposition",
+      "documented": false,
+      "note": "Not stated. The passenger-composition constraint is enforced on the field with no description on it or in the Tool text."
+    },
+    {
+      "id": "@voyant-travel/distribution:create_distribution_channel:presetKey",
+      "documented": true,
+      "note": "Documented. The presetKey field description lists the accepted network keys and states that partner-type keys are rejected; it is built from the catalog so it cannot drift from the refinement."
+    },
+    {
+      "id": "@voyant-travel/finance:book_product:paymentSchedules[].dueTimeZone",
+      "documented": true,
+      "note": "Documented. The dueTimeZone field description states that it is the IANA timezone for the local payment business date."
+    },
+    {
+      "id": "@voyant-travel/finance:create_booking:booking",
+      "documented": true,
+      "note": "Documented. The Tool description states the billing-party rule in full: set `personId` for a private client or `organizationId` for a company, at least one mandatory (voyant#3814)."
+    },
+    {
+      "id": "@voyant-travel/finance:create_booking:booking.paymentSchedules[].dueTimeZone",
+      "documented": true,
+      "note": "Documented. The dueTimeZone field description states that it is the IANA timezone for the local payment business date."
+    },
+    {
+      "id": "@voyant-travel/finance:issue_invoice_from_booking:command",
+      "documented": false,
+      "note": "Not stated. The `command` description says only \"The exact invoice or proforma issue command\"; the refinement's cross-field rule is invisible."
+    },
+    {
+      "id": "@voyant-travel/finance:record_refund_settlement:<root>",
+      "documented": true,
+      "note": "Documented. The Tool description states all three cross-field rules in full: creditNoteId is required and paymentId bounds the refundable amount, processor_reversal requires paymentSessionId, and instrumentAmountCents requires instrumentCurrency (voyant#4303)."
+    },
+    {
+      "id": "@voyant-travel/flights:search_fare_calendar:from",
+      "documented": true,
+      "note": "Documented. Both window bounds share one date schema whose description states the yyyy-MM-dd shape and that the day must exist, naming 2026-02-31 and 2026-13-01 as rejected."
+    },
+    {
+      "id": "@voyant-travel/inventory:create_option_unit:<root>",
+      "documented": false,
+      "note": "Not stated. update_option_unit documents its occupancy rule but create_option_unit does not, though the same class of rule applies (voyant#3822 fixed only the update side)."
+    },
+    {
+      "id": "@voyant-travel/inventory:create_product_option:<root>",
+      "documented": false,
+      "note": "Not stated. The refinement's cross-field requirement is absent from the description."
+    },
+    {
+      "id": "@voyant-travel/inventory:update_option_unit:<root>",
+      "documented": true,
+      "note": "Documented. The Tool description states it: \"Clearing occupancy on a room or vehicle unit is rejected\" (voyant#3822)."
+    },
+    {
+      "id": "@voyant-travel/inventory:update_product_day:<root>",
+      "documented": false,
+      "note": "Not stated. The description explains how to resolve a day and that dayId is preferred, but not the refinement's own either/or requirement."
+    },
+    {
+      "id": "@voyant-travel/inventory:update_product_option:<root>",
+      "documented": false,
+      "note": "Not stated. The availability-window ordering rule is enforced only by the refinement."
+    },
+    {
+      "id": "@voyant-travel/mice:create_mice_program:<root>",
+      "documented": false,
+      "note": "Not stated. The description says \"validated dates\" without saying what the validation requires."
+    },
+    {
+      "id": "@voyant-travel/mice:update_mice_program:<root>",
+      "documented": false,
+      "note": "Not stated. Same date-ordering rule as create_mice_program."
+    },
+    {
+      "id": "@voyant-travel/navigation-preferences:set_my_navigation_preferences:visibility",
+      "documented": false,
+      "note": "Not stated. The trimmed-id and entry-count limits appear nowhere in the JSON Schema."
+    },
+    {
+      "id": "@voyant-travel/navigation-preferences:set_my_navigation_preferences:visibility{key}",
+      "documented": false,
+      "note": "Not stated. The record-key rule (non-empty, trimmed navigation id) is enforced only by the refinement."
+    },
+    {
+      "id": "@voyant-travel/navigation-preferences:set_organization_navigation_preferences:visibility",
+      "documented": false,
+      "note": "Not stated. This is the entry the first attempt's keyword heuristic misclassified as documented because the description contains the word \"unless\"; the real rules (trimmed ids, at most 1000 entries) are not stated anywhere the model can read."
+    },
+    {
+      "id": "@voyant-travel/navigation-preferences:set_organization_navigation_preferences:visibility{key}",
+      "documented": false,
+      "note": "Not stated. Same record-key rule as the member-scoped tool."
+    },
+    {
+      "id": "@voyant-travel/notifications:get_notification_template:<root>",
+      "documented": false,
+      "note": "Not stated. The by-id-or-slug either/or requirement is enforced only by the refinement, though the description mentions both lookups exist."
+    },
+    {
+      "id": "@voyant-travel/operations:set_departure_traveler_assignments:<root>",
+      "documented": true,
+      "note": "Documented. The Tool description states that a `vehicle` batch may only clear placements because vehicles are parent resources, and that travelers are assigned to `vehicle_seat` resources instead."
+    },
+    {
+      "id": "@voyant-travel/operations:set_departure_traveler_rooming_preferences:<root>",
+      "documented": true,
+      "note": "Documented. The Tool description tells the caller to supply either field on its own, which is exactly what the refinement requires: at least one of `bedPreference` or `roomTypeId`. The refinement's own message names both fields too."
+    },
+    {
+      "id": "@voyant-travel/public-api:bootstrap_my_customer_portal:<root>",
+      "documented": false,
+      "note": "Not stated. The claim-conflict precondition is named in the description but its actual cross-field requirement is not."
+    },
+    {
+      "id": "@voyant-travel/public-api:bootstrap_my_customer_portal:customerRecord.billingAddress",
+      "documented": false,
+      "note": "Not stated. The billing-address completeness rule has no description on the field."
+    },
+    {
+      "id": "@voyant-travel/public-api:update_my_customer_portal_profile:<root>",
+      "documented": false,
+      "note": "Not stated. The refinement's cross-field requirement is absent from the description."
+    },
+    {
+      "id": "@voyant-travel/public-api:update_my_customer_portal_profile:customerRecord.billingAddress",
+      "documented": false,
+      "note": "Not stated. Same billing-address completeness rule as bootstrap_my_customer_portal."
+    },
+    {
+      "id": "@voyant-travel/trips:create_trip:components[]",
+      "documented": true,
+      "note": "Documented. The `components` field description states both write rules (manual_placeholder needs metadata.manualService.name; catalog_booking needs metadata.bookingDraftV1.configure.dateRange with checkOut after checkIn). Pinned by packages/trips/tests/tool-refinement-visibility.test.ts."
+    },
+    {
+      "id": "@voyant-travel/trips:revise_trip:addComponents[]",
+      "documented": true,
+      "note": "Documented. Same two rules as create_trip, stated on the `addComponents` field description and pinned by the same test."
+    },
+    {
+      "id": "@voyant-travel/relationships:assign_inquiry:<root>",
+      "documented": true,
+      "note": "Documented. The Tool description states that clearing ownerId requires unassignedReason."
+    },
+    {
+      "id": "@voyant-travel/relationships:close_inquiry:<root>",
+      "documented": true,
+      "note": "Documented. The Tool description states the required duplicate Inquiry id and other-outcome note conditions."
+    },
+    {
+      "id": "@voyant-travel/relationships:record_inquiry_activity:<root>",
+      "documented": false,
+      "note": "Not stated. The Tool description distinguishes internal activity from inbound/outbound communication, but does not state the refinement's rule that communicationDirection is accepted only for calls, emails, and meetings."
+    },
+    {
+      "id": "@voyant-travel/relationships:start_booking_from_inquiry:<root>",
+      "documented": false,
+      "note": "Not stated. The Tool description mentions next-action semantics without stating the refinement's condition that keepInquiryOpen requires nextActionAt."
+    }
+  ]
+}

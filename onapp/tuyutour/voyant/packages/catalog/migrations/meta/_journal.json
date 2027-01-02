@@ -1,0 +1,139 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1777557366029,
+      "tag": "0000_catalog_initial",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1777794488308,
+      "tag": "0001_sourced_entries",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1781947489707,
+      "tag": "0002_catalog_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1784794175178,
+      "tag": "0003_product_reindex_state",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1784900000000,
+      "tag": "20260722070000_editorial_overlay_nodes",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1785596400000,
+      "tag": "20260801150000_booking_sessions_v1",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1785607200000,
+      "tag": "20260801180000_booking_session_lifecycle_v1",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1785614400000,
+      "tag": "20260801200000_booking_session_storefront_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1785650400000,
+      "tag": "20260802090000_supplier_operations_v1",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1785664800000,
+      "tag": "20260802130000_booking_session_trip_snapshot_targets",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1785668400000,
+      "tag": "20260802140000_supplier_operation_scopes",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1785672000000,
+      "tag": "20260802150000_booking_session_component_pending",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1785679200000,
+      "tag": "20260802170000_amendment_supplier_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1785686400000,
+      "tag": "20260802190000_booking_v1_beta_draft_cutover",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1785834000000,
+      "tag": "20260804120000_booking_session_quote_requirements",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1785848400000,
+      "tag": "20260804160000_booking_session_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1785859200000,
+      "tag": "20260804190000_booking_session_quote_requirements_fingerprint",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1787025720000,
+      "tag": "20260814180200_drop_storefront_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1787165540000,
+      "tag": "20260819120000_booking_session_buyer_account",
+      "breakpoints": true
+    }
+  ]
+}

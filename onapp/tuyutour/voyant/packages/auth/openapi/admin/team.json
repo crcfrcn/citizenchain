@@ -1,0 +1,341 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Auth Team Admin API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/admin/team/capabilities": {
+      "get": {
+        "operationId": "getTeamManagementCapabilities",
+        "x-voyant-api-id": "@voyant-travel/auth#team.api.admin",
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "501": {
+            "description": "HTTP 501"
+          }
+        },
+        "summary": "GET /v1/admin/team/capabilities",
+        "tags": ["Team"],
+        "x-voyant-module": "team",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/team/members": {
+      "get": {
+        "operationId": "listTeamMembers",
+        "x-voyant-api-id": "@voyant-travel/auth#team.api.admin",
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "501": {
+            "description": "HTTP 501"
+          }
+        },
+        "summary": "GET /v1/admin/team/members",
+        "tags": ["Team"],
+        "x-voyant-module": "team",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/team/roles": {
+      "get": {
+        "operationId": "listTeamRoles",
+        "x-voyant-api-id": "@voyant-travel/auth#team.api.admin",
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "501": {
+            "description": "HTTP 501"
+          }
+        },
+        "summary": "GET /v1/admin/team/roles",
+        "tags": ["Team"],
+        "x-voyant-module": "team",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/team/invitations": {
+      "get": {
+        "operationId": "listTeamInvitations",
+        "x-voyant-api-id": "@voyant-travel/auth#team.api.admin",
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "501": {
+            "description": "HTTP 501"
+          }
+        },
+        "summary": "GET /v1/admin/team/invitations",
+        "tags": ["Team"],
+        "x-voyant-module": "team",
+        "x-voyant-surface": "admin"
+      },
+      "post": {
+        "operationId": "createTeamInvitation",
+        "x-voyant-api-id": "@voyant-travel/auth#team.api.admin",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "email": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "roleId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "expiresInDays": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 30
+                  }
+                },
+                "required": ["email", "roleId"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "HTTP 201"
+          },
+          "400": {
+            "description": "HTTP 400"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "404": {
+            "description": "HTTP 404"
+          },
+          "409": {
+            "description": "HTTP 409"
+          },
+          "501": {
+            "description": "HTTP 501"
+          }
+        },
+        "summary": "POST /v1/admin/team/invitations",
+        "tags": ["Team"],
+        "x-voyant-module": "team",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/team/invitations/{invitationId}": {
+      "delete": {
+        "operationId": "revokeTeamInvitation",
+        "x-voyant-api-id": "@voyant-travel/auth#team.api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "invitationId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "HTTP 204"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "404": {
+            "description": "HTTP 404"
+          },
+          "501": {
+            "description": "HTTP 501"
+          }
+        },
+        "summary": "DELETE /v1/admin/team/invitations/{invitationId}",
+        "tags": ["Team"],
+        "x-voyant-module": "team",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/team/members/{memberId}/role": {
+      "put": {
+        "operationId": "updateTeamMemberRole",
+        "x-voyant-api-id": "@voyant-travel/auth#team.api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "memberId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "roleId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  }
+                },
+                "required": ["roleId"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "400": {
+            "description": "HTTP 400"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "404": {
+            "description": "HTTP 404"
+          },
+          "409": {
+            "description": "HTTP 409"
+          },
+          "501": {
+            "description": "HTTP 501"
+          }
+        },
+        "summary": "PUT /v1/admin/team/members/{memberId}/role",
+        "tags": ["Team"],
+        "x-voyant-module": "team",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/team/members/{memberId}": {
+      "delete": {
+        "operationId": "deactivateTeamMember",
+        "x-voyant-api-id": "@voyant-travel/auth#team.api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "memberId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "404": {
+            "description": "HTTP 404"
+          },
+          "409": {
+            "description": "HTTP 409"
+          },
+          "501": {
+            "description": "HTTP 501"
+          }
+        },
+        "summary": "DELETE /v1/admin/team/members/{memberId}",
+        "tags": ["Team"],
+        "x-voyant-module": "team",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/team/members/{memberId}/activation": {
+      "put": {
+        "operationId": "activateTeamMember",
+        "x-voyant-api-id": "@voyant-travel/auth#team.api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "memberId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "HTTP 200"
+          },
+          "401": {
+            "description": "HTTP 401"
+          },
+          "403": {
+            "description": "HTTP 403"
+          },
+          "404": {
+            "description": "HTTP 404"
+          },
+          "409": {
+            "description": "HTTP 409"
+          },
+          "501": {
+            "description": "HTTP 501"
+          }
+        },
+        "summary": "PUT /v1/admin/team/members/{memberId}/activation",
+        "tags": ["Team"],
+        "x-voyant-module": "team",
+        "x-voyant-surface": "admin"
+      }
+    }
+  }
+}

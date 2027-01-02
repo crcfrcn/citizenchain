@@ -1,0 +1,350 @@
+{
+  "name": "@voyant-travel/auth",
+  "version": "0.153.8",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/auth"
+  },
+  "description": "Auth package for the workspace",
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./server": {
+      "types": "./src/server.ts",
+      "default": "./src/server.ts"
+    },
+    "./edge": {
+      "types": "./src/edge.ts",
+      "default": "./src/edge.ts"
+    },
+    "./backend": {
+      "types": "./src/backend.ts",
+      "default": "./src/backend.ts"
+    },
+    "./node-runtime": {
+      "types": "./src/node-runtime.ts",
+      "default": "./src/node-runtime.ts"
+    },
+    "./cloud-broker": {
+      "types": "./src/cloud-broker.ts",
+      "default": "./src/cloud-broker.ts"
+    },
+    "./cloud-admin-session": {
+      "types": "./src/cloud-admin-session-public.ts",
+      "default": "./src/cloud-admin-session.ts"
+    },
+    "./workspace": {
+      "types": "./src/workspace.ts",
+      "default": "./src/workspace.ts"
+    },
+    "./permissions": {
+      "types": "./src/permissions.ts",
+      "default": "./src/permissions.ts"
+    },
+    "./auth-realms": {
+      "types": "./src/auth-realms.ts",
+      "default": "./src/auth-realms.ts"
+    },
+    "./customer-business-accounts": {
+      "types": "./src/customer-business-accounts-contracts.ts",
+      "default": "./src/customer-business-accounts-contracts.ts"
+    },
+    "./customer-business-onboarding-runtime-port": {
+      "types": "./src/customer-business-onboarding-runtime-port.ts",
+      "default": "./src/customer-business-onboarding-runtime-port.ts"
+    },
+    "./ports": {
+      "types": "./src/ports.ts",
+      "default": "./src/ports.ts"
+    },
+    "./customer-business-onboarding-service": {
+      "types": "./src/customer-business-onboarding-service.ts",
+      "default": "./src/customer-business-onboarding-service.ts"
+    },
+    "./customer-business-onboarding-graph-runtime": {
+      "types": "./src/customer-business-onboarding-graph-runtime.ts",
+      "default": "./src/customer-business-onboarding-graph-runtime.ts"
+    },
+    "./identity-access-runtime-port": {
+      "types": "./src/identity-access-runtime-port.ts",
+      "default": "./src/identity-access-runtime-port.ts"
+    },
+    "./identity-access-graph-runtime": {
+      "types": "./src/identity-access-graph-runtime.ts",
+      "default": "./src/identity-access-graph-runtime.ts"
+    },
+    "./team-management-runtime-port": {
+      "types": "./src/team-management-runtime-port.ts",
+      "default": "./src/team-management-runtime-port.ts"
+    },
+    "./public-api-runtime-port": {
+      "types": "./src/public-api-runtime-port.ts",
+      "default": "./src/public-api-runtime-port.ts"
+    },
+    "./public-api-admin-contracts": {
+      "types": "./src/public-api-admin-contracts.ts",
+      "default": "./src/public-api-admin-contracts.ts"
+    },
+    "./public-api-graph-runtime": {
+      "types": "./src/public-api-graph-runtime.ts",
+      "default": "./src/public-api-graph-runtime.ts"
+    },
+    "./public-api-channel-provider": {
+      "types": "./src/public-api-channel-provider.ts",
+      "default": "./src/public-api-channel-provider.ts"
+    },
+    "./public-api-local-adapter": {
+      "types": "./src/public-api-local-adapter.ts",
+      "default": "./src/public-api-local-adapter.ts"
+    },
+    "./public-api-customer-auth-resolver": {
+      "types": "./src/public-api-customer-auth-resolver.ts",
+      "default": "./src/public-api-customer-auth-resolver.ts"
+    },
+    "./public-api-credentials": {
+      "types": "./src/public-api-credentials.ts",
+      "default": "./src/public-api-credentials.ts"
+    },
+    "./tools": {
+      "types": "./src/mcp-runtime.ts",
+      "default": "./src/mcp-runtime.ts"
+    },
+    "./runtime-contributor": {
+      "types": "./src/runtime-contributor.ts",
+      "default": "./src/runtime-contributor.ts"
+    },
+    "./openapi/admin/invitations": "./openapi/admin/invitations.json",
+    "./openapi/admin/team": "./openapi/admin/team.json",
+    "./openapi/admin/customer-business-accounts": "./openapi/admin/customer-business-accounts.json",
+    "./openapi/admin/public-api-keys": "./openapi/admin/public-api-keys.json",
+    "./openapi/admin/customer-accounts": "./openapi/admin/customer-accounts.json",
+    "./openapi/public-api/invitations": "./openapi/public-api/invitations.json",
+    "./voyant": {
+      "types": "./src/voyant.ts",
+      "default": "./src/voyant.ts"
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./server": {
+        "types": "./dist/server.d.ts",
+        "import": "./dist/server.js",
+        "default": "./dist/server.js"
+      },
+      "./edge": {
+        "types": "./dist/edge.d.ts",
+        "import": "./dist/edge.js",
+        "default": "./dist/edge.js"
+      },
+      "./backend": {
+        "types": "./dist/backend.d.ts",
+        "import": "./dist/backend.js",
+        "default": "./dist/backend.js"
+      },
+      "./node-runtime": {
+        "types": "./dist/node-runtime.d.ts",
+        "import": "./dist/node-runtime.js",
+        "default": "./dist/node-runtime.js"
+      },
+      "./cloud-broker": {
+        "types": "./dist/cloud-broker.d.ts",
+        "import": "./dist/cloud-broker.js",
+        "default": "./dist/cloud-broker.js"
+      },
+      "./cloud-admin-session": {
+        "types": "./dist/cloud-admin-session-public.d.ts",
+        "import": "./dist/cloud-admin-session.js",
+        "default": "./dist/cloud-admin-session.js"
+      },
+      "./workspace": {
+        "types": "./dist/workspace.d.ts",
+        "import": "./dist/workspace.js",
+        "default": "./dist/workspace.js"
+      },
+      "./permissions": {
+        "types": "./dist/permissions.d.ts",
+        "import": "./dist/permissions.js",
+        "default": "./dist/permissions.js"
+      },
+      "./auth-realms": {
+        "types": "./dist/auth-realms.d.ts",
+        "import": "./dist/auth-realms.js",
+        "default": "./dist/auth-realms.js"
+      },
+      "./customer-business-accounts": {
+        "types": "./dist/customer-business-accounts-contracts.d.ts",
+        "import": "./dist/customer-business-accounts-contracts.js",
+        "default": "./dist/customer-business-accounts-contracts.js"
+      },
+      "./customer-business-onboarding-runtime-port": {
+        "types": "./dist/customer-business-onboarding-runtime-port.d.ts",
+        "import": "./dist/customer-business-onboarding-runtime-port.js",
+        "default": "./dist/customer-business-onboarding-runtime-port.js"
+      },
+      "./ports": {
+        "types": "./dist/ports.d.ts",
+        "import": "./dist/ports.js",
+        "default": "./dist/ports.js"
+      },
+      "./customer-business-onboarding-service": {
+        "types": "./dist/customer-business-onboarding-service.d.ts",
+        "import": "./dist/customer-business-onboarding-service.js",
+        "default": "./dist/customer-business-onboarding-service.js"
+      },
+      "./customer-business-onboarding-graph-runtime": {
+        "types": "./dist/customer-business-onboarding-graph-runtime.d.ts",
+        "import": "./dist/customer-business-onboarding-graph-runtime.js",
+        "default": "./dist/customer-business-onboarding-graph-runtime.js"
+      },
+      "./identity-access-runtime-port": {
+        "types": "./dist/identity-access-runtime-port.d.ts",
+        "import": "./dist/identity-access-runtime-port.js",
+        "default": "./dist/identity-access-runtime-port.js"
+      },
+      "./identity-access-graph-runtime": {
+        "types": "./dist/identity-access-graph-runtime.d.ts",
+        "import": "./dist/identity-access-graph-runtime.js",
+        "default": "./dist/identity-access-graph-runtime.js"
+      },
+      "./public-api-runtime-port": {
+        "types": "./dist/public-api-runtime-port.d.ts",
+        "import": "./dist/public-api-runtime-port.js",
+        "default": "./dist/public-api-runtime-port.js"
+      },
+      "./public-api-admin-contracts": {
+        "types": "./dist/public-api-admin-contracts.d.ts",
+        "import": "./dist/public-api-admin-contracts.js",
+        "default": "./dist/public-api-admin-contracts.js"
+      },
+      "./public-api-graph-runtime": {
+        "types": "./dist/public-api-graph-runtime.d.ts",
+        "import": "./dist/public-api-graph-runtime.js",
+        "default": "./dist/public-api-graph-runtime.js"
+      },
+      "./public-api-channel-provider": {
+        "types": "./dist/public-api-channel-provider.d.ts",
+        "import": "./dist/public-api-channel-provider.js",
+        "default": "./dist/public-api-channel-provider.js"
+      },
+      "./public-api-local-adapter": {
+        "types": "./dist/public-api-local-adapter.d.ts",
+        "import": "./dist/public-api-local-adapter.js",
+        "default": "./dist/public-api-local-adapter.js"
+      },
+      "./public-api-customer-auth-resolver": {
+        "types": "./dist/public-api-customer-auth-resolver.d.ts",
+        "import": "./dist/public-api-customer-auth-resolver.js",
+        "default": "./dist/public-api-customer-auth-resolver.js"
+      },
+      "./public-api-credentials": {
+        "types": "./dist/public-api-credentials.d.ts",
+        "import": "./dist/public-api-credentials.js",
+        "default": "./dist/public-api-credentials.js"
+      },
+      "./team-management-runtime-port": {
+        "types": "./dist/team-management-runtime-port.d.ts",
+        "import": "./dist/team-management-runtime-port.js",
+        "default": "./dist/team-management-runtime-port.js"
+      },
+      "./tools": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./openapi/admin/invitations": "./openapi/admin/invitations.json",
+      "./openapi/admin/team": "./openapi/admin/team.json",
+      "./openapi/admin/customer-business-accounts": "./openapi/admin/customer-business-accounts.json",
+      "./openapi/admin/public-api-keys": "./openapi/admin/public-api-keys.json",
+      "./openapi/admin/customer-accounts": "./openapi/admin/customer-accounts.json",
+      "./openapi/public-api/invitations": "./openapi/public-api/invitations.json",
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      }
+    }
+  },
+  "files": [
+    "dist",
+    "openapi"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "generate:openapi": "node --import tsx scripts/generate-team-openapi.ts && node --import tsx scripts/generate-business-accounts-openapi.ts && node --import tsx scripts/generate-invitations-openapi.ts && node --import tsx scripts/generate-invitations-public-openapi.ts && node --import tsx scripts/generate-public-api-keys-openapi.ts && node --import tsx scripts/generate-customer-accounts-openapi.ts && biome format --write openapi/admin/team.json openapi/admin/customer-business-accounts.json openapi/admin/invitations.json openapi/public-api/invitations.json openapi/admin/public-api-keys.json openapi/admin/customer-accounts.json",
+    "lint": "biome check src/",
+    "prepack": "pnpm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "dependencies": {
+    "@better-auth/api-key": "1.6.23",
+    "@better-auth/core": "1.6.23",
+    "@better-auth/oauth-provider": "1.6.23",
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/action-ledger": "workspace:^",
+    "@voyant-travel/catalog": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/distribution": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/tools": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "@voyant-travel/utils": "workspace:^",
+    "better-auth": "1.6.23",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "jose": "^6.2.4",
+    "postgres": "^3.4.9",
+    "typescript": "catalog:"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createAuthRuntimePortContribution"
+    },
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "requiresSchemas": [
+      "@voyant-travel/db"
+    ]
+  },
+  "private": true
+}

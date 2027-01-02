@@ -1,0 +1,118 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781947483733,
+      "tag": "0000_relationships_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1783900800000,
+      "tag": "20260713000500_person_directory_view",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784188103002,
+      "tag": "0003_add_booking_custom_field_target",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1784192582000,
+      "tag": "20260716000302_namespace_custom_field_values",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1785801660000,
+      "tag": "20260804000100_proposal_entity_labels",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1786492800000,
+      "tag": "20260812000100_entity_type_booking",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1786492860000,
+      "tag": "20260812000100_person_payment_method_provenance",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1787004325942,
+      "tag": "20260817220525_inquiry_management",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1787013000000,
+      "tag": "20260818033000_inquiry_proposal_conversion",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1787030145790,
+      "tag": "20260818080000_inquiry_target_snapshots",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1787040600000,
+      "tag": "20260818081000_inquiry_sla_event_ledger",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1787050593159,
+      "tag": "20260818135633_inquiry_activity_entity_and_target_tombstones",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1787054400000,
+      "tag": "20260818150000_inquiry_legacy_sources",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1787119200000,
+      "tag": "20260819090000_inquiry_legacy_cutover_cursor",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "7",
+      "when": 1787166323760,
+      "tag": "20260819190523_inquiry_attachments_privacy",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "7",
+      "when": 1787180113158,
+      "tag": "20260819225513_inquiry_standard_links",
+      "breakpoints": true
+    }
+  ]
+}

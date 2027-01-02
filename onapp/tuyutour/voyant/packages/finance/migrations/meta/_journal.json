@@ -1,0 +1,104 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781947491635,
+      "tag": "0000_finance_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1784050867088,
+      "tag": "0001_travel_credits",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784371756727,
+      "tag": "20260718105842_app_finance_artifact_sync",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1784372480138,
+      "tag": "20260718110120_app_finance_sync_observations",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1784375886446,
+      "tag": "20260718115806_app_finance_lifecycle_settlement",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1784698562480,
+      "tag": "20260722053500_payment_session_provider_connection",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1785602400000,
+      "tag": "20260801164000_booking_session_payment_target_v1",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1785693900000,
+      "tag": "20260802180500_booking_amendment_adjustments",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1785699900000,
+      "tag": "20260802194500_booking_payment_schedule_timezones",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1786035600000,
+      "tag": "20260805170000_payment_session_embedded_checkout",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1786039200000,
+      "tag": "20260805180000_payment_disputes",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1786125600000,
+      "tag": "20260806120000_refund_settlements",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1786867200000,
+      "tag": "20260815100000_booking_payment_schedule_amendment",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "7",
+      "when": 1786809900000,
+      "tag": "20260815160500_payment_reporting_stamp",
+      "breakpoints": true
+    }
+  ]
+}

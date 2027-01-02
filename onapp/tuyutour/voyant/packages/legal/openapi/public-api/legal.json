@@ -1,0 +1,1835 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Operator API",
+    "version": "0.0.0",
+    "description": "Generated from the composed operator app. Do not edit by hand."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This deployment (same origin)"
+    }
+  ],
+  "components": {
+    "schemas": {
+      "CatalogSearchFilter": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["eq"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
+            "required": ["kind", "field", "value"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["in"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": ["kind", "field", "values"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["range"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "gte": {
+                "type": "number"
+              },
+              "lte": {
+                "type": "number"
+              }
+            },
+            "required": ["kind", "field"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["and"]
+              },
+              "clauses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSearchFilter"
+                }
+              }
+            },
+            "required": ["kind", "clauses"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["or"]
+              },
+              "clauses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSearchFilter"
+                }
+              }
+            },
+            "required": ["kind", "clauses"]
+          }
+        ]
+      }
+    },
+    "parameters": {}
+  },
+  "paths": {
+    "/v1/public/legal/contracts/templates/default": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["customer", "supplier", "partner", "channel", "other"],
+              "default": "customer"
+            },
+            "required": false,
+            "name": "scope",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "channelId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 2,
+              "maxLength": 10
+            },
+            "required": false,
+            "name": "language",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "fallbackLanguages",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The resolved default contract template for the scope/language",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "slug": {
+                          "type": "string"
+                        },
+                        "scope": {
+                          "type": "string",
+                          "enum": ["customer", "supplier", "partner", "channel", "other"]
+                        },
+                        "language": {
+                          "type": "string"
+                        },
+                        "description": {
+                          "type": ["string", "null"]
+                        },
+                        "body": {
+                          "type": "string"
+                        },
+                        "variableSchema": {},
+                        "currentVersionId": {
+                          "type": ["string", "null"]
+                        },
+                        "channelId": {
+                          "type": ["string", "null"]
+                        },
+                        "isDefault": {
+                          "type": "boolean"
+                        },
+                        "active": {
+                          "type": "boolean"
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "slug",
+                        "scope",
+                        "language",
+                        "description",
+                        "body",
+                        "currentVersionId",
+                        "channelId",
+                        "isDefault",
+                        "active",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Template not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getPublicLegalContractsTemplatesDefault",
+        "summary": "GET /v1/public/legal/contracts/templates/default",
+        "tags": ["legal"],
+        "x-voyant-module": "legal",
+        "x-voyant-surface": "public-api",
+        "x-voyant-api-id": "@voyant-travel/legal#api.public"
+      }
+    },
+    "/v1/public/legal/contracts/templates/{id}/preview": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "variables": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  }
+                },
+                "required": ["variables"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rendered template preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: request body failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Template not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postPublicLegalContractsTemplatesByIdPreview",
+        "summary": "POST /v1/public/legal/contracts/templates/{id}/preview",
+        "tags": ["legal"],
+        "x-voyant-module": "legal",
+        "x-voyant-surface": "public-api",
+        "x-voyant-api-id": "@voyant-travel/legal#api.public"
+      }
+    },
+    "/v1/public/legal/contracts/templates/{id}/render-preview": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "variables": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  }
+                },
+                "required": ["variables"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rendered template preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: request body failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Template not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postPublicLegalContractsTemplatesByIdRenderPreview",
+        "summary": "POST /v1/public/legal/contracts/templates/{id}/render-preview",
+        "tags": ["legal"],
+        "x-voyant-module": "legal",
+        "x-voyant-surface": "public-api",
+        "x-voyant-api-id": "@voyant-travel/legal#api.public"
+      }
+    },
+    "/v1/public/legal/contracts/templates/by-slug/{slug}/preview": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "slug",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "variables": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  }
+                },
+                "required": ["variables"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rendered template preview (with template descriptor)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: request body failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Template not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postPublicLegalContractsTemplatesBySlugBySlugPreview",
+        "summary": "POST /v1/public/legal/contracts/templates/by-slug/{slug}/preview",
+        "tags": ["legal"],
+        "x-voyant-module": "legal",
+        "x-voyant-surface": "public-api",
+        "x-voyant-api-id": "@voyant-travel/legal#api.public"
+      }
+    },
+    "/v1/public/legal/contracts/templates/by-slug/{slug}/render-preview": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "slug",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "variables": {
+                    "type": "object",
+                    "additionalProperties": {}
+                  }
+                },
+                "required": ["variables"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The rendered template preview (with template descriptor)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: request body failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Template not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postPublicLegalContractsTemplatesBySlugBySlugRenderPreview",
+        "summary": "POST /v1/public/legal/contracts/templates/by-slug/{slug}/render-preview",
+        "tags": ["legal"],
+        "x-voyant-module": "legal",
+        "x-voyant-surface": "public-api",
+        "x-voyant-api-id": "@voyant-travel/legal#api.public"
+      }
+    },
+    "/v1/public/legal/contracts/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "token",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A token-authorized public-safe contract",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "contractNumber": {
+                          "type": ["string", "null"]
+                        },
+                        "scope": {
+                          "type": "string",
+                          "enum": ["customer", "supplier", "partner", "channel", "other"]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "draft",
+                            "issued",
+                            "sent",
+                            "signed",
+                            "executed",
+                            "expired",
+                            "void"
+                          ]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "issuedAt": {
+                          "type": ["string", "null"]
+                        },
+                        "sentAt": {
+                          "type": ["string", "null"]
+                        },
+                        "executedAt": {
+                          "type": ["string", "null"]
+                        },
+                        "expiresAt": {
+                          "type": ["string", "null"]
+                        },
+                        "voidedAt": {
+                          "type": ["string", "null"]
+                        },
+                        "language": {
+                          "type": "string"
+                        },
+                        "renderedBodyFormat": {
+                          "type": "string",
+                          "enum": ["markdown", "html", "lexical_json"]
+                        },
+                        "renderedBody": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "contractNumber",
+                        "scope",
+                        "status",
+                        "title",
+                        "issuedAt",
+                        "sentAt",
+                        "executedAt",
+                        "expiresAt",
+                        "voidedAt",
+                        "language",
+                        "renderedBodyFormat",
+                        "renderedBody"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Contract not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Contract access grant is no longer available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getPublicLegalContractsById",
+        "summary": "GET /v1/public/legal/contracts/{id}",
+        "tags": ["legal"],
+        "x-voyant-module": "legal",
+        "x-voyant-surface": "public-api",
+        "x-voyant-api-id": "@voyant-travel/legal#api.public"
+      }
+    },
+    "/v1/public/legal/contracts/{id}/sign": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "token",
+            "in": "query"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "signerName": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 255
+                  },
+                  "signerEmail": {
+                    "type": ["string", "null"],
+                    "format": "email"
+                  },
+                  "signerRole": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["manual", "electronic", "docusign", "other"],
+                    "default": "manual"
+                  },
+                  "signatureData": {
+                    "type": ["string", "null"]
+                  }
+                },
+                "required": ["signerName"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The recorded signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "signature": {
+                          "type": "object",
+                          "properties": {
+                            "signerName": {
+                              "type": "string"
+                            },
+                            "signerEmail": {
+                              "type": ["string", "null"]
+                            },
+                            "signerRole": {
+                              "type": ["string", "null"]
+                            },
+                            "method": {
+                              "type": "string",
+                              "enum": ["manual", "electronic", "docusign", "other"]
+                            },
+                            "signedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "signerName",
+                            "signerEmail",
+                            "signerRole",
+                            "method",
+                            "signedAt"
+                          ]
+                        }
+                      },
+                      "required": ["signature"]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request: request body failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Contract not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Contract is not in a signable state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Contract access grant is no longer available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postPublicLegalContractsByIdSign",
+        "summary": "POST /v1/public/legal/contracts/{id}/sign",
+        "tags": ["legal"],
+        "x-voyant-module": "legal",
+        "x-voyant-surface": "public-api",
+        "x-voyant-api-id": "@voyant-travel/legal#api.public"
+      }
+    },
+    "/v1/public/legal/policies/{slug}": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "slug",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A policy and its current published version, by slug",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "policy": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "kind": {
+                              "type": "string",
+                              "enum": [
+                                "cancellation",
+                                "payment",
+                                "terms_and_conditions",
+                                "privacy",
+                                "refund",
+                                "commission",
+                                "guarantee",
+                                "other"
+                              ]
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "slug": {
+                              "type": "string"
+                            },
+                            "description": {
+                              "type": ["string", "null"]
+                            },
+                            "language": {
+                              "type": "string"
+                            },
+                            "currentVersionId": {
+                              "type": ["string", "null"]
+                            },
+                            "metadata": {},
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "kind",
+                            "name",
+                            "slug",
+                            "description",
+                            "language",
+                            "currentVersionId",
+                            "createdAt",
+                            "updatedAt"
+                          ]
+                        },
+                        "version": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "policyId": {
+                              "type": "string"
+                            },
+                            "version": {
+                              "type": "integer"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": ["draft", "published", "retired"]
+                            },
+                            "title": {
+                              "type": "string"
+                            },
+                            "body": {
+                              "type": ["string", "null"]
+                            },
+                            "publishedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "publishedBy": {
+                              "type": ["string", "null"]
+                            },
+                            "retiredAt": {
+                              "type": ["string", "null"]
+                            },
+                            "metadata": {},
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "policyId",
+                            "version",
+                            "status",
+                            "title",
+                            "body",
+                            "publishedAt",
+                            "publishedBy",
+                            "retiredAt",
+                            "createdAt",
+                            "updatedAt"
+                          ]
+                        }
+                      },
+                      "required": ["policy", "version"]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Policy not found or has no published version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getPublicLegalPoliciesBySlug",
+        "summary": "GET /v1/public/legal/policies/{slug}",
+        "tags": ["legal"],
+        "x-voyant-module": "legal",
+        "x-voyant-surface": "public-api",
+        "x-voyant-api-id": "@voyant-travel/legal#api.public"
+      }
+    },
+    "/v1/public/legal/policies/{id}/accept": {
+      "post": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "policyVersionId": {
+                    "type": "string"
+                  },
+                  "personId": {
+                    "type": ["string", "null"]
+                  },
+                  "bookingId": {
+                    "type": ["string", "null"]
+                  },
+                  "targetKind": {
+                    "type": ["string", "null"],
+                    "enum": [
+                      "booking",
+                      "proposal_version",
+                      "program",
+                      "product",
+                      "inventory_item",
+                      "supplier_channel_relationship",
+                      "provider_source_ref",
+                      null
+                    ]
+                  },
+                  "targetId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "targetProvider": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "targetSourceRef": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 500
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "legacyTransactionOfferId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "legacyTransactionOrderId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "enum": [""]
+                      },
+                      {
+                        "type": "string"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "acceptedBy": {
+                    "type": ["string", "null"],
+                    "maxLength": 255
+                  },
+                  "method": {
+                    "type": "string",
+                    "enum": ["implicit", "explicit_checkbox", "signature"],
+                    "default": "implicit"
+                  },
+                  "ipAddress": {
+                    "type": ["string", "null"],
+                    "maxLength": 64
+                  },
+                  "userAgent": {
+                    "type": ["string", "null"],
+                    "maxLength": 500
+                  },
+                  "metadata": {
+                    "type": ["object", "null"],
+                    "additionalProperties": {}
+                  }
+                },
+                "required": ["policyVersionId"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The recorded policy acceptance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "policyVersionId": {
+                          "type": "string"
+                        },
+                        "personId": {
+                          "type": ["string", "null"]
+                        },
+                        "bookingId": {
+                          "type": ["string", "null"]
+                        },
+                        "targetKind": {
+                          "type": ["string", "null"],
+                          "enum": [
+                            "booking",
+                            "proposal_version",
+                            "program",
+                            "product",
+                            "inventory_item",
+                            "supplier_channel_relationship",
+                            "provider_source_ref",
+                            null
+                          ]
+                        },
+                        "targetId": {
+                          "type": ["string", "null"]
+                        },
+                        "targetProvider": {
+                          "type": ["string", "null"]
+                        },
+                        "targetSourceRef": {
+                          "type": ["string", "null"]
+                        },
+                        "legacyTransactionOfferId": {
+                          "type": ["string", "null"]
+                        },
+                        "legacyTransactionOrderId": {
+                          "type": ["string", "null"]
+                        },
+                        "acceptedAt": {
+                          "type": "string"
+                        },
+                        "acceptedBy": {
+                          "type": ["string", "null"]
+                        },
+                        "method": {
+                          "type": "string",
+                          "enum": ["implicit", "explicit_checkbox", "signature"]
+                        },
+                        "ipAddress": {
+                          "type": ["string", "null"]
+                        },
+                        "userAgent": {
+                          "type": ["string", "null"]
+                        },
+                        "metadata": {},
+                        "createdAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "policyVersionId",
+                        "personId",
+                        "bookingId",
+                        "targetKind",
+                        "targetId",
+                        "targetProvider",
+                        "targetSourceRef",
+                        "legacyTransactionOfferId",
+                        "legacyTransactionOrderId",
+                        "acceptedAt",
+                        "acceptedBy",
+                        "method",
+                        "ipAddress",
+                        "userAgent",
+                        "createdAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postPublicLegalPoliciesByIdAccept",
+        "summary": "POST /v1/public/legal/policies/{id}/accept",
+        "tags": ["legal"],
+        "x-voyant-module": "legal",
+        "x-voyant-surface": "public-api",
+        "x-voyant-api-id": "@voyant-travel/legal#api.public"
+      }
+    },
+    "/v1/public/legal/terms": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": ["integer", "null"],
+              "minimum": 0,
+              "default": 0
+            },
+            "required": false,
+            "name": "offset",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "contractId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "policyVersionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "booking",
+                "proposal_version",
+                "program",
+                "product",
+                "inventory_item",
+                "supplier_channel_relationship",
+                "provider_source_ref"
+              ]
+            },
+            "required": false,
+            "name": "targetKind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "targetId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "targetProvider",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "targetSourceRef",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "legacyTransactionOfferId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "legacyTransactionOrderId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "terms_and_conditions",
+                "cancellation",
+                "guarantee",
+                "payment",
+                "pricing",
+                "commission",
+                "insurer_product_information",
+                "insurer_terms",
+                "demands_and_needs",
+                "other"
+              ]
+            },
+            "required": false,
+            "name": "termType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["not_required", "pending", "accepted", "declined"]
+            },
+            "required": false,
+            "name": "acceptanceStatus",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "sourceVersionId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated list of legal terms (public read)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "contractId": {
+                            "type": ["string", "null"]
+                          },
+                          "policyVersionId": {
+                            "type": ["string", "null"]
+                          },
+                          "targetKind": {
+                            "type": ["string", "null"],
+                            "enum": [
+                              "booking",
+                              "proposal_version",
+                              "program",
+                              "product",
+                              "inventory_item",
+                              "supplier_channel_relationship",
+                              "provider_source_ref",
+                              null
+                            ]
+                          },
+                          "targetId": {
+                            "type": ["string", "null"]
+                          },
+                          "targetProvider": {
+                            "type": ["string", "null"]
+                          },
+                          "targetSourceRef": {
+                            "type": ["string", "null"]
+                          },
+                          "legacyTransactionOfferId": {
+                            "type": ["string", "null"]
+                          },
+                          "legacyTransactionOrderId": {
+                            "type": ["string", "null"]
+                          },
+                          "termType": {
+                            "type": "string",
+                            "enum": [
+                              "terms_and_conditions",
+                              "cancellation",
+                              "guarantee",
+                              "payment",
+                              "pricing",
+                              "commission",
+                              "insurer_product_information",
+                              "insurer_terms",
+                              "demands_and_needs",
+                              "other"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "body": {
+                            "type": "string"
+                          },
+                          "language": {
+                            "type": ["string", "null"]
+                          },
+                          "required": {
+                            "type": "boolean"
+                          },
+                          "sortOrder": {
+                            "type": "integer"
+                          },
+                          "acceptanceStatus": {
+                            "type": "string",
+                            "enum": ["not_required", "pending", "accepted", "declined"]
+                          },
+                          "acceptedAt": {
+                            "type": ["string", "null"]
+                          },
+                          "acceptedBy": {
+                            "type": ["string", "null"]
+                          },
+                          "sourceVersionId": {
+                            "type": ["string", "null"]
+                          },
+                          "archivedStorageKey": {
+                            "type": ["string", "null"]
+                          },
+                          "archivedChecksum": {
+                            "type": ["string", "null"]
+                          },
+                          "metadata": {},
+                          "createdAt": {
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "contractId",
+                          "policyVersionId",
+                          "targetKind",
+                          "targetId",
+                          "targetProvider",
+                          "targetSourceRef",
+                          "legacyTransactionOfferId",
+                          "legacyTransactionOrderId",
+                          "termType",
+                          "title",
+                          "body",
+                          "language",
+                          "required",
+                          "sortOrder",
+                          "acceptanceStatus",
+                          "acceptedAt",
+                          "acceptedBy",
+                          "sourceVersionId",
+                          "archivedStorageKey",
+                          "archivedChecksum",
+                          "createdAt",
+                          "updatedAt"
+                        ]
+                      }
+                    },
+                    "total": {
+                      "type": "integer"
+                    },
+                    "limit": {
+                      "type": "integer"
+                    },
+                    "offset": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": ["data", "total", "limit", "offset"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getPublicLegalTerms",
+        "summary": "GET /v1/public/legal/terms",
+        "tags": ["legal"],
+        "x-voyant-module": "legal",
+        "x-voyant-surface": "public-api",
+        "x-voyant-api-id": "@voyant-travel/legal#api.public"
+      }
+    },
+    "/v1/public/legal/terms/{id}": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A legal term by id (public read)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "contractId": {
+                          "type": ["string", "null"]
+                        },
+                        "policyVersionId": {
+                          "type": ["string", "null"]
+                        },
+                        "targetKind": {
+                          "type": ["string", "null"],
+                          "enum": [
+                            "booking",
+                            "proposal_version",
+                            "program",
+                            "product",
+                            "inventory_item",
+                            "supplier_channel_relationship",
+                            "provider_source_ref",
+                            null
+                          ]
+                        },
+                        "targetId": {
+                          "type": ["string", "null"]
+                        },
+                        "targetProvider": {
+                          "type": ["string", "null"]
+                        },
+                        "targetSourceRef": {
+                          "type": ["string", "null"]
+                        },
+                        "legacyTransactionOfferId": {
+                          "type": ["string", "null"]
+                        },
+                        "legacyTransactionOrderId": {
+                          "type": ["string", "null"]
+                        },
+                        "termType": {
+                          "type": "string",
+                          "enum": [
+                            "terms_and_conditions",
+                            "cancellation",
+                            "guarantee",
+                            "payment",
+                            "pricing",
+                            "commission",
+                            "insurer_product_information",
+                            "insurer_terms",
+                            "demands_and_needs",
+                            "other"
+                          ]
+                        },
+                        "title": {
+                          "type": "string"
+                        },
+                        "body": {
+                          "type": "string"
+                        },
+                        "language": {
+                          "type": ["string", "null"]
+                        },
+                        "required": {
+                          "type": "boolean"
+                        },
+                        "sortOrder": {
+                          "type": "integer"
+                        },
+                        "acceptanceStatus": {
+                          "type": "string",
+                          "enum": ["not_required", "pending", "accepted", "declined"]
+                        },
+                        "acceptedAt": {
+                          "type": ["string", "null"]
+                        },
+                        "acceptedBy": {
+                          "type": ["string", "null"]
+                        },
+                        "sourceVersionId": {
+                          "type": ["string", "null"]
+                        },
+                        "archivedStorageKey": {
+                          "type": ["string", "null"]
+                        },
+                        "archivedChecksum": {
+                          "type": ["string", "null"]
+                        },
+                        "metadata": {},
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "contractId",
+                        "policyVersionId",
+                        "targetKind",
+                        "targetId",
+                        "targetProvider",
+                        "targetSourceRef",
+                        "legacyTransactionOfferId",
+                        "legacyTransactionOrderId",
+                        "termType",
+                        "title",
+                        "body",
+                        "language",
+                        "required",
+                        "sortOrder",
+                        "acceptanceStatus",
+                        "acceptedAt",
+                        "acceptedBy",
+                        "sourceVersionId",
+                        "archivedStorageKey",
+                        "archivedChecksum",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Legal term not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getPublicLegalTermsById",
+        "summary": "GET /v1/public/legal/terms/{id}",
+        "tags": ["legal"],
+        "x-voyant-module": "legal",
+        "x-voyant-surface": "public-api",
+        "x-voyant-api-id": "@voyant-travel/legal#api.public"
+      }
+    }
+  },
+  "webhooks": {}
+}

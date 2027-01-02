@@ -1,0 +1,181 @@
+{
+  "name": "@voyant-travel/framework",
+  "version": "0.85.0",
+  "description": "Voyant deployment graph resolver and deployment runtime framework.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./deployment-artifacts": "./src/deployment-artifacts.ts",
+    "./deployment-graph": "./src/deployment-graph.ts",
+    "./graph-lifecycle": "./src/graph-lifecycle.ts",
+    "./self-host-export": "./src/self-host-export.ts",
+    "./selected-graph-openapi": "./src/selected-graph-openapi.ts",
+    "./operator-distribution": "./src/operator-distribution.ts",
+    "./project-api-conventions": "./src/project-api-conventions.ts",
+    "./project-admin-conventions": "./src/project-admin-conventions.ts",
+    "./project-subscriber-link-conventions": "./src/project-subscriber-link-conventions.ts",
+    "./project-artifacts": "./src/project-artifacts.ts",
+    "./project": "./src/project.ts",
+    "./project-runtime": "./src/project-runtime.ts",
+    "./runtime-attestation": "./src/runtime-attestation.ts",
+    "./node-host": "./src/node-host.ts",
+    "./node-runtime": "./src/node-runtime.ts",
+    "./node-cell-runtime": "./src/node-cell-runtime.ts",
+    "./worker-job-host": "./src/worker-job-host.ts",
+    "./scheduled-jobs": "./src/scheduled-jobs.ts"
+  },
+  "files": [
+    "dist"
+  ],
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "framework",
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node",
+        "cloudflare-worker"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    }
+  },
+  "scripts": {
+    "build": "NODE_OPTIONS=--max-old-space-size=14336 tsc -p tsconfig.build.json",
+    "typecheck": "NODE_OPTIONS=--max-old-space-size=14336 tsc -p tsconfig.typecheck.json",
+    "test": "vitest run",
+    "lint": "biome check src",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@voyant-travel/action-ledger": "workspace:^",
+    "@voyant-travel/cloud-sdk": "^0.11.0",
+    "@voyant-travel/connect-sdk": "0.9.1",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/cruises": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/framework-migrations": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/operator-standard": "workspace:^",
+    "@voyant-travel/voyant-connect-adapter": "workspace:^",
+    "@voyant-travel/runtime-core": "workspace:^",
+    "@voyant-travel/storage": "workspace:^",
+    "@voyant-travel/tools": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "@voyant-travel/utils": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "pg": "^8.22.0",
+    "redis": "^6.1.0"
+  },
+  "peerDependencies": {
+    "@hono/zod-openapi": "^1.4.0",
+    "@voyant-travel/hono": "workspace:^",
+    "hono": "^4.12.25"
+  },
+  "devDependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "@types/node": "catalog:",
+    "@types/pg": "^8.15.6",
+    "hono": "catalog:",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./deployment-artifacts": {
+        "types": "./dist/deployment-artifacts.d.ts",
+        "import": "./dist/deployment-artifacts.js"
+      },
+      "./deployment-graph": {
+        "types": "./dist/deployment-graph.d.ts",
+        "import": "./dist/deployment-graph.js"
+      },
+      "./graph-lifecycle": {
+        "types": "./dist/graph-lifecycle.d.ts",
+        "import": "./dist/graph-lifecycle.js"
+      },
+      "./self-host-export": {
+        "types": "./dist/self-host-export.d.ts",
+        "import": "./dist/self-host-export.js"
+      },
+      "./selected-graph-openapi": {
+        "types": "./dist/selected-graph-openapi.d.ts",
+        "import": "./dist/selected-graph-openapi.js"
+      },
+      "./operator-distribution": {
+        "types": "./dist/operator-distribution.d.ts",
+        "import": "./dist/operator-distribution.js"
+      },
+      "./project-api-conventions": {
+        "types": "./dist/project-api-conventions.d.ts",
+        "import": "./dist/project-api-conventions.js",
+        "default": "./dist/project-api-conventions.js"
+      },
+      "./project-admin-conventions": {
+        "types": "./dist/project-admin-conventions.d.ts",
+        "import": "./dist/project-admin-conventions.js"
+      },
+      "./project-subscriber-link-conventions": {
+        "types": "./dist/project-subscriber-link-conventions.d.ts",
+        "import": "./dist/project-subscriber-link-conventions.js",
+        "default": "./dist/project-subscriber-link-conventions.js"
+      },
+      "./project-artifacts": {
+        "types": "./dist/project-artifacts.d.ts",
+        "import": "./dist/project-artifacts.js"
+      },
+      "./project": {
+        "types": "./dist/project.d.ts",
+        "import": "./dist/project.js",
+        "default": "./dist/project.js"
+      },
+      "./project-runtime": {
+        "types": "./dist/project-runtime.d.ts",
+        "import": "./dist/project-runtime.js",
+        "default": "./dist/project-runtime.js"
+      },
+      "./runtime-attestation": {
+        "types": "./dist/runtime-attestation.d.ts",
+        "import": "./dist/runtime-attestation.js"
+      },
+      "./node-host": {
+        "types": "./dist/node-host.d.ts",
+        "import": "./dist/node-host.js"
+      },
+      "./node-runtime": {
+        "types": "./dist/node-runtime.d.ts",
+        "import": "./dist/node-runtime.js"
+      },
+      "./node-cell-runtime": {
+        "types": "./dist/node-cell-runtime.d.ts",
+        "import": "./dist/node-cell-runtime.js"
+      },
+      "./worker-job-host": {
+        "types": "./dist/worker-job-host.d.ts",
+        "import": "./dist/worker-job-host.js"
+      },
+      "./scheduled-jobs": {
+        "types": "./dist/scheduled-jobs.d.ts",
+        "import": "./dist/scheduled-jobs.js"
+      }
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/framework"
+  },
+  "private": true
+}

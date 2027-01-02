@@ -1,0 +1,213 @@
+{
+  "name": "@voyant-travel/hono",
+  "version": "0.145.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./app": "./src/app.ts",
+    "./openapi": "./src/openapi.ts",
+    "./module": "./src/module.ts",
+    "./composition": "./src/composition.ts",
+    "./bundle": "./src/bundle.ts",
+    "./document-download": "./src/document-download.ts",
+    "./types": "./src/types.ts",
+    "./observability": "./src/observability/index.ts",
+    "./observability/reporter": "./src/observability/reporter.ts",
+    "./middleware": "./src/middleware/index.ts",
+    "./middleware/auth": "./src/middleware/auth.ts",
+    "./middleware/body-size": "./src/middleware/body-size.ts",
+    "./middleware/cors": "./src/middleware/cors.ts",
+    "./middleware/error-boundary": "./src/middleware/error-boundary.ts",
+    "./middleware/db": "./src/middleware/db.ts",
+    "./middleware/rate-limit": "./src/middleware/rate-limit.ts",
+    "./middleware/require-actor": "./src/middleware/require-actor.ts",
+    "./middleware/require-permission": "./src/middleware/require-permission.ts",
+    "./middleware/security-headers": "./src/middleware/security-headers.ts",
+    "./middleware/legacy-redirects": "./src/middleware/legacy-redirects.ts",
+    "./middleware/logger": "./src/middleware/logger.ts",
+    "./auth": "./src/auth/index.ts",
+    "./auth/session-jwt": "./src/auth/session-jwt.ts",
+    "./auth/crypto": "./src/auth/crypto.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/tools": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "@voyant-travel/utils": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "files": [
+    "dist"
+  ],
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "library",
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    }
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./app": {
+        "types": "./dist/app.d.ts",
+        "import": "./dist/app.js",
+        "default": "./dist/app.js"
+      },
+      "./openapi": {
+        "types": "./dist/openapi.d.ts",
+        "import": "./dist/openapi.js",
+        "default": "./dist/openapi.js"
+      },
+      "./module": {
+        "types": "./dist/module.d.ts",
+        "import": "./dist/module.js",
+        "default": "./dist/module.js"
+      },
+      "./composition": {
+        "types": "./dist/composition.d.ts",
+        "import": "./dist/composition.js",
+        "default": "./dist/composition.js"
+      },
+      "./bundle": {
+        "types": "./dist/bundle.d.ts",
+        "import": "./dist/bundle.js",
+        "default": "./dist/bundle.js"
+      },
+      "./document-download": {
+        "types": "./dist/document-download.d.ts",
+        "import": "./dist/document-download.js",
+        "default": "./dist/document-download.js"
+      },
+      "./types": {
+        "types": "./dist/types.d.ts",
+        "import": "./dist/types.js",
+        "default": "./dist/types.js"
+      },
+      "./observability": {
+        "types": "./dist/observability/index.d.ts",
+        "import": "./dist/observability/index.js",
+        "default": "./dist/observability/index.js"
+      },
+      "./observability/reporter": {
+        "types": "./dist/observability/reporter.d.ts",
+        "import": "./dist/observability/reporter.js",
+        "default": "./dist/observability/reporter.js"
+      },
+      "./middleware": {
+        "types": "./dist/middleware/index.d.ts",
+        "import": "./dist/middleware/index.js",
+        "default": "./dist/middleware/index.js"
+      },
+      "./middleware/auth": {
+        "types": "./dist/middleware/auth.d.ts",
+        "import": "./dist/middleware/auth.js",
+        "default": "./dist/middleware/auth.js"
+      },
+      "./middleware/body-size": {
+        "types": "./dist/middleware/body-size.d.ts",
+        "import": "./dist/middleware/body-size.js",
+        "default": "./dist/middleware/body-size.js"
+      },
+      "./middleware/cors": {
+        "types": "./dist/middleware/cors.d.ts",
+        "import": "./dist/middleware/cors.js",
+        "default": "./dist/middleware/cors.js"
+      },
+      "./middleware/error-boundary": {
+        "types": "./dist/middleware/error-boundary.d.ts",
+        "import": "./dist/middleware/error-boundary.js",
+        "default": "./dist/middleware/error-boundary.js"
+      },
+      "./middleware/db": {
+        "types": "./dist/middleware/db.d.ts",
+        "import": "./dist/middleware/db.js",
+        "default": "./dist/middleware/db.js"
+      },
+      "./middleware/rate-limit": {
+        "types": "./dist/middleware/rate-limit.d.ts",
+        "import": "./dist/middleware/rate-limit.js",
+        "default": "./dist/middleware/rate-limit.js"
+      },
+      "./middleware/require-actor": {
+        "types": "./dist/middleware/require-actor.d.ts",
+        "import": "./dist/middleware/require-actor.js",
+        "default": "./dist/middleware/require-actor.js"
+      },
+      "./middleware/require-permission": {
+        "types": "./dist/middleware/require-permission.d.ts",
+        "import": "./dist/middleware/require-permission.js",
+        "default": "./dist/middleware/require-permission.js"
+      },
+      "./middleware/security-headers": {
+        "types": "./dist/middleware/security-headers.d.ts",
+        "import": "./dist/middleware/security-headers.js",
+        "default": "./dist/middleware/security-headers.js"
+      },
+      "./middleware/legacy-redirects": {
+        "types": "./dist/middleware/legacy-redirects.d.ts",
+        "import": "./dist/middleware/legacy-redirects.js",
+        "default": "./dist/middleware/legacy-redirects.js"
+      },
+      "./middleware/logger": {
+        "types": "./dist/middleware/logger.d.ts",
+        "import": "./dist/middleware/logger.js",
+        "default": "./dist/middleware/logger.js"
+      },
+      "./auth": {
+        "types": "./dist/auth/index.d.ts",
+        "import": "./dist/auth/index.js",
+        "default": "./dist/auth/index.js"
+      },
+      "./auth/session-jwt": {
+        "types": "./dist/auth/session-jwt.d.ts",
+        "import": "./dist/auth/session-jwt.js",
+        "default": "./dist/auth/session-jwt.js"
+      },
+      "./auth/crypto": {
+        "types": "./dist/auth/crypto.d.ts",
+        "import": "./dist/auth/crypto.js",
+        "default": "./dist/auth/crypto.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/hono"
+  },
+  "private": true
+}

@@ -1,0 +1,72 @@
+{
+  "name": "@voyant-travel/types",
+  "version": "0.110.1",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/types"
+  },
+  "description": "Shared types for the workspace",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./api-keys": "./src/api-keys.ts",
+    "./member-roles": "./src/member-roles.ts",
+    "./public-api-key-scopes": "./src/public-api-key-scopes.ts",
+    "./schemas/*": "./src/schemas/*.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./api-keys": {
+        "types": "./dist/api-keys.d.ts",
+        "import": "./dist/api-keys.js",
+        "default": "./dist/api-keys.js"
+      },
+      "./member-roles": {
+        "types": "./dist/member-roles.d.ts",
+        "import": "./dist/member-roles.js",
+        "default": "./dist/member-roles.js"
+      },
+      "./public-api-key-scopes": {
+        "types": "./dist/public-api-key-scopes.d.ts",
+        "import": "./dist/public-api-key-scopes.js",
+        "default": "./dist/public-api-key-scopes.js"
+      },
+      "./schemas/*": {
+        "types": "./dist/schemas/*.d.ts",
+        "import": "./dist/schemas/*.js",
+        "default": "./dist/schemas/*.js"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "lint": "biome check src/",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "test": "vitest run",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@voyant-travel/db": "workspace:^",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "private": true
+}

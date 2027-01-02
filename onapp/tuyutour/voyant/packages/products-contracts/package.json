@@ -1,0 +1,108 @@
+{
+  "name": "@voyant-travel/products-contracts",
+  "version": "0.111.10",
+  "description": "Product content and validation contracts for adapter authors — validate products/v3 payloads without the runtime.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./content-shape": "./src/content-shape.ts",
+    "./product-version-snapshot": "./src/product-version-snapshot.ts",
+    "./occupancy-pricing": "./src/occupancy-pricing.ts",
+    "./validation": "./src/validation.ts",
+    "./validation-shared": "./src/validation-shared.ts",
+    "./validation-core": "./src/validation-core.ts",
+    "./validation-public": "./src/validation-public.ts",
+    "./validation-config": "./src/validation-config.ts",
+    "./validation-content": "./src/validation-content.ts",
+    "./validation-catalog": "./src/validation-catalog.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run --passWithNoTests",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./content-shape": {
+        "types": "./dist/content-shape.d.ts",
+        "import": "./dist/content-shape.js",
+        "default": "./dist/content-shape.js"
+      },
+      "./product-version-snapshot": {
+        "types": "./dist/product-version-snapshot.d.ts",
+        "import": "./dist/product-version-snapshot.js",
+        "default": "./dist/product-version-snapshot.js"
+      },
+      "./occupancy-pricing": {
+        "types": "./dist/occupancy-pricing.d.ts",
+        "import": "./dist/occupancy-pricing.js",
+        "default": "./dist/occupancy-pricing.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js",
+        "default": "./dist/validation.js"
+      },
+      "./validation-shared": {
+        "types": "./dist/validation-shared.d.ts",
+        "import": "./dist/validation-shared.js",
+        "default": "./dist/validation-shared.js"
+      },
+      "./validation-core": {
+        "types": "./dist/validation-core.d.ts",
+        "import": "./dist/validation-core.js",
+        "default": "./dist/validation-core.js"
+      },
+      "./validation-public": {
+        "types": "./dist/validation-public.d.ts",
+        "import": "./dist/validation-public.js",
+        "default": "./dist/validation-public.js"
+      },
+      "./validation-config": {
+        "types": "./dist/validation-config.d.ts",
+        "import": "./dist/validation-config.js",
+        "default": "./dist/validation-config.js"
+      },
+      "./validation-content": {
+        "types": "./dist/validation-content.d.ts",
+        "import": "./dist/validation-content.js",
+        "default": "./dist/validation-content.js"
+      },
+      "./validation-catalog": {
+        "types": "./dist/validation-catalog.d.ts",
+        "import": "./dist/validation-catalog.js",
+        "default": "./dist/validation-catalog.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "dependencies": {
+    "@voyant-travel/catalog-contracts": "workspace:^",
+    "@voyant-travel/schema-kit": "workspace:^",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/products-contracts"
+  }
+}

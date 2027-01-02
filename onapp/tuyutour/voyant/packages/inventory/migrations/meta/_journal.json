@@ -1,0 +1,90 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781947487847,
+      "tag": "0000_inventory_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1782045482478,
+      "tag": "0001_inventory_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1782855327922,
+      "tag": "0002_inventory_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1783890060000,
+      "tag": "20260713000100_standard_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1784051225307,
+      "tag": "0004_service_voucher_vocabulary",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1784544007859,
+      "tag": "20260720104007_product_media_asset_ref",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1784704800000,
+      "tag": "20260722072000_product_open_graph_media",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1785592980787,
+      "tag": "20260801140300_product_families_and_duration",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1785608160788,
+      "tag": "0008_product_duration_positive",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1785849290874,
+      "tag": "0009_inventory_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1785858423775,
+      "tag": "0010_inventory_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1785931200000,
+      "tag": "20260804120000_conservative_family_backfill",
+      "breakpoints": true
+    }
+  ]
+}

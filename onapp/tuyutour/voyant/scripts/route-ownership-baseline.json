@@ -1,0 +1,5 @@
+{
+  "_comment": "Baseline for scripts/check-route-ownership.mjs. Generated from the state of the Operator application API at the time docs/architecture/api-route-ownership-and-composition.md Phase 0 landed. Each entry records the number of direct `/v1/...` route definitions an application file carried at baseline. The checker fails when a new route-bearing application file appears without a `// voyant-route-owner:` annotation, or when an allowlisted file's `/v1/` route count grows above its baseline. As route families are extracted into packages (RFC Phases 3-4), lower these counts; never raise them. See docs/architecture/route-ownership-inventory.md for per-file ownership.",
+  "files": {},
+  "additionalRoutesAllowed": []
+}

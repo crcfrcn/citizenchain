@@ -1,0 +1,141 @@
+{
+  "name": "@voyant-travel/core",
+  "version": "0.144.2",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./analytics": "./src/analytics.ts",
+    "./env": "./src/env.ts",
+    "./module": "./src/module.ts",
+    "./hooks": "./src/hooks.ts",
+    "./locking": "./src/locking.ts",
+    "./registry": "./src/registry.ts",
+    "./container": "./src/container.ts",
+    "./events": "./src/events.ts",
+    "./custom-fields": "./src/custom-fields.ts",
+    "./document-rendering": "./src/document-rendering.ts",
+    "./runtime-port": "./src/runtime-port.ts",
+    "./links": "./src/links.ts",
+    "./query": "./src/query.ts",
+    "./saga": "./src/saga.ts",
+    "./plugin": "./src/plugin.ts",
+    "./project": "./src/project.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build"
+  },
+  "dependencies": {
+    "@voyant-travel/graph-contracts": "workspace:^"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./analytics": {
+        "types": "./dist/analytics.d.ts",
+        "import": "./dist/analytics.js",
+        "default": "./dist/analytics.js"
+      },
+      "./env": {
+        "types": "./dist/env.d.ts",
+        "import": "./dist/env.js",
+        "default": "./dist/env.js"
+      },
+      "./module": {
+        "types": "./dist/module.d.ts",
+        "import": "./dist/module.js",
+        "default": "./dist/module.js"
+      },
+      "./hooks": {
+        "types": "./dist/hooks.d.ts",
+        "import": "./dist/hooks.js",
+        "default": "./dist/hooks.js"
+      },
+      "./locking": {
+        "types": "./dist/locking.d.ts",
+        "import": "./dist/locking.js",
+        "default": "./dist/locking.js"
+      },
+      "./registry": {
+        "types": "./dist/registry.d.ts",
+        "import": "./dist/registry.js",
+        "default": "./dist/registry.js"
+      },
+      "./container": {
+        "types": "./dist/container.d.ts",
+        "import": "./dist/container.js",
+        "default": "./dist/container.js"
+      },
+      "./events": {
+        "types": "./dist/events.d.ts",
+        "import": "./dist/events.js",
+        "default": "./dist/events.js"
+      },
+      "./custom-fields": {
+        "types": "./dist/custom-fields.d.ts",
+        "import": "./dist/custom-fields.js",
+        "default": "./dist/custom-fields.js"
+      },
+      "./document-rendering": {
+        "types": "./dist/document-rendering.d.ts",
+        "import": "./dist/document-rendering.js",
+        "default": "./dist/document-rendering.js"
+      },
+      "./runtime-port": {
+        "types": "./dist/runtime-port.d.ts",
+        "import": "./dist/runtime-port.js",
+        "default": "./dist/runtime-port.js"
+      },
+      "./links": {
+        "types": "./dist/links.d.ts",
+        "import": "./dist/links.js",
+        "default": "./dist/links.js"
+      },
+      "./query": {
+        "types": "./dist/query.d.ts",
+        "import": "./dist/query.js",
+        "default": "./dist/query.js"
+      },
+      "./saga": {
+        "types": "./dist/saga.d.ts",
+        "import": "./dist/saga.js",
+        "default": "./dist/saga.js"
+      },
+      "./plugin": {
+        "types": "./dist/plugin.d.ts",
+        "import": "./dist/plugin.js",
+        "default": "./dist/plugin.js"
+      },
+      "./project": {
+        "types": "./dist/project.d.ts",
+        "import": "./dist/project.js",
+        "default": "./dist/project.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/core"
+  },
+  "private": true
+}

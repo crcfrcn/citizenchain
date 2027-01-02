@@ -1,0 +1,371 @@
+{
+  "name": "@voyant-travel/inventory",
+  "version": "0.43.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./linkables": "./src/linkables.ts",
+    "./standard-links": "./src/standard-links.ts",
+    "./schema": "./src/schema.ts",
+    "./validation": "./src/validation.ts",
+    "./tools": "./src/mcp-runtime.ts",
+    "./read-model": "./src/read-model.ts",
+    "./routes": "./src/routes.ts",
+    "./routes-brochure": "./src/routes-brochure.ts",
+    "./action-ledger-drift": "./src/action-ledger-drift.ts",
+    "./public-routes": "./src/public-routes.ts",
+    "./public-validation": "./src/public-validation.ts",
+    "./tasks": "./src/tasks.ts",
+    "./booking-extension": "./src/booking-extension.ts",
+    "./catalog-policy": "./src/catalog-policy.ts",
+    "./catalog-policy-destinations": "./src/catalog-policy-destinations.ts",
+    "./catalog-policy-taxonomy": "./src/catalog-policy-taxonomy.ts",
+    "./catalog-policy-departures": "./src/catalog-policy-departures.ts",
+    "./catalog-policy-pricing": "./src/catalog-policy-pricing.ts",
+    "./catalog-policy-promotions": "./src/catalog-policy-promotions.ts",
+    "./service-catalog-plane": "./src/service-catalog-plane.ts",
+    "./service-catalog-plane-destinations": "./src/service-catalog-plane-destinations.ts",
+    "./service-catalog-plane-taxonomy": "./src/service-catalog-plane-taxonomy.ts",
+    "./service-public": "./src/service-public.ts",
+    "./service-presentation-references": "./src/service-presentation-references.ts",
+    "./content-shape": "./src/content-shape.ts",
+    "./service-content": "./src/service-content.ts",
+    "./service-content-synthesizer": "./src/service-content-synthesizer.ts",
+    "./routes-content": "./src/routes-content.ts",
+    "./routes-editorial-overlays": "./src/routes-editorial-overlays.ts",
+    "./service-editorial-overlays": "./src/service-editorial-overlays.ts",
+    "./requirements": "./src/requirements.ts",
+    "./booking-engine": "./src/booking-engine.ts",
+    "./booking-engine/runtime": "./src/booking-engine/product-runtime.ts",
+    "./booking-payment-policy-runtime": "./src/booking-payment-policy-runtime.ts",
+    "./extras": "./src/extras.ts",
+    "./authoring": "./src/authoring.ts",
+    "./authoring/schema": "./src/authoring/schema.ts",
+    "./authoring/spec": "./src/authoring/spec.ts",
+    "./authoring/extension": "./src/authoring/extension.ts",
+    "./graph-runtime": "./src/graph-runtime.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./voyant": "./src/voyant.ts",
+    "./openapi/admin": "./openapi/admin/products.json",
+    "./openapi/admin/authoring": "./openapi/admin/inventory-authoring.json",
+    "./openapi/admin/booking": "./openapi/admin/inventory-booking.json",
+    "./openapi/admin/extras": "./openapi/admin/extras.json",
+    "./openapi/public-api": "./openapi/public-api/products.json",
+    "./catalog-runtime-extension": "./src/catalog-runtime-extension.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run --exclude='dist/**'",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build",
+    "db:generate": "drizzle-kit generate --config=drizzle.migrations.config.ts --name=inventory_baseline && node ../../scripts/migrations/guard-create-type.mjs ./migrations && node ../../scripts/migrations/ensure-extensions.mjs ./migrations",
+    "generate:openapi": "tsx scripts/generate-openapi.ts && node --import tsx scripts/generate-extras-openapi.ts && node --import tsx scripts/generate-booking-extension-openapi.ts && biome format --write openapi/admin/products.json openapi/admin/inventory-authoring.json openapi/public-api/products.json openapi/admin/extras.json openapi/admin/inventory-booking.json"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/action-ledger": "workspace:^",
+    "@voyant-travel/bookings": "workspace:^",
+    "@voyant-travel/catalog": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/finance": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "@voyant-travel/extras-contracts": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/commerce": "workspace:^",
+    "@voyant-travel/products-contracts": "workspace:^",
+    "@voyant-travel/relationships-contracts": "workspace:^",
+    "@voyant-travel/tools": "workspace:^",
+    "@voyant-travel/storage": "workspace:^",
+    "@voyant-travel/utils": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "marked": "^18.0.5",
+    "pdf-lib": "^1.17.1",
+    "sanitize-html": "^2.17.5",
+    "zod": "catalog:",
+    "@voyant-travel/operations": "workspace:^",
+    "@voyant-travel/operator-settings": "workspace:^"
+  },
+  "peerDependencies": {
+    "@voyant-travel/relationships": "workspace:^"
+  },
+  "devDependencies": {
+    "@types/sanitize-html": "^2.16.1",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./linkables": {
+        "types": "./dist/linkables.d.ts",
+        "import": "./dist/linkables.js",
+        "default": "./dist/linkables.js"
+      },
+      "./standard-links": {
+        "types": "./dist/standard-links.d.ts",
+        "import": "./dist/standard-links.js",
+        "default": "./dist/standard-links.js"
+      },
+      "./schema": {
+        "types": "./dist/schema.d.ts",
+        "import": "./dist/schema.js",
+        "default": "./dist/schema.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js",
+        "default": "./dist/validation.js"
+      },
+      "./tools": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./read-model": {
+        "types": "./dist/read-model.d.ts",
+        "import": "./dist/read-model.js",
+        "default": "./dist/read-model.js"
+      },
+      "./routes": {
+        "types": "./dist/routes.d.ts",
+        "import": "./dist/routes.js",
+        "default": "./dist/routes.js"
+      },
+      "./routes-brochure": {
+        "types": "./dist/routes-brochure.d.ts",
+        "import": "./dist/routes-brochure.js",
+        "default": "./dist/routes-brochure.js"
+      },
+      "./action-ledger-drift": {
+        "types": "./dist/action-ledger-drift.d.ts",
+        "import": "./dist/action-ledger-drift.js",
+        "default": "./dist/action-ledger-drift.js"
+      },
+      "./public-routes": {
+        "types": "./dist/public-routes.d.ts",
+        "import": "./dist/public-routes.js",
+        "default": "./dist/public-routes.js"
+      },
+      "./public-validation": {
+        "types": "./dist/public-validation.d.ts",
+        "import": "./dist/public-validation.js",
+        "default": "./dist/public-validation.js"
+      },
+      "./tasks": {
+        "types": "./dist/tasks.d.ts",
+        "import": "./dist/tasks.js",
+        "default": "./dist/tasks.js"
+      },
+      "./booking-extension": {
+        "types": "./dist/booking-extension.d.ts",
+        "import": "./dist/booking-extension.js",
+        "default": "./dist/booking-extension.js"
+      },
+      "./catalog-policy": {
+        "types": "./dist/catalog-policy.d.ts",
+        "import": "./dist/catalog-policy.js",
+        "default": "./dist/catalog-policy.js"
+      },
+      "./catalog-policy-destinations": {
+        "types": "./dist/catalog-policy-destinations.d.ts",
+        "import": "./dist/catalog-policy-destinations.js",
+        "default": "./dist/catalog-policy-destinations.js"
+      },
+      "./catalog-policy-taxonomy": {
+        "types": "./dist/catalog-policy-taxonomy.d.ts",
+        "import": "./dist/catalog-policy-taxonomy.js",
+        "default": "./dist/catalog-policy-taxonomy.js"
+      },
+      "./catalog-policy-departures": {
+        "types": "./dist/catalog-policy-departures.d.ts",
+        "import": "./dist/catalog-policy-departures.js",
+        "default": "./dist/catalog-policy-departures.js"
+      },
+      "./catalog-policy-pricing": {
+        "types": "./dist/catalog-policy-pricing.d.ts",
+        "import": "./dist/catalog-policy-pricing.js",
+        "default": "./dist/catalog-policy-pricing.js"
+      },
+      "./catalog-policy-promotions": {
+        "types": "./dist/catalog-policy-promotions.d.ts",
+        "import": "./dist/catalog-policy-promotions.js",
+        "default": "./dist/catalog-policy-promotions.js"
+      },
+      "./service-catalog-plane": {
+        "types": "./dist/service-catalog-plane.d.ts",
+        "import": "./dist/service-catalog-plane.js",
+        "default": "./dist/service-catalog-plane.js"
+      },
+      "./service-catalog-plane-destinations": {
+        "types": "./dist/service-catalog-plane-destinations.d.ts",
+        "import": "./dist/service-catalog-plane-destinations.js",
+        "default": "./dist/service-catalog-plane-destinations.js"
+      },
+      "./service-catalog-plane-taxonomy": {
+        "types": "./dist/service-catalog-plane-taxonomy.d.ts",
+        "import": "./dist/service-catalog-plane-taxonomy.js",
+        "default": "./dist/service-catalog-plane-taxonomy.js"
+      },
+      "./service-public": {
+        "types": "./dist/service-public.d.ts",
+        "import": "./dist/service-public.js",
+        "default": "./dist/service-public.js"
+      },
+      "./service-presentation-references": {
+        "types": "./dist/service-presentation-references.d.ts",
+        "import": "./dist/service-presentation-references.js",
+        "default": "./dist/service-presentation-references.js"
+      },
+      "./content-shape": {
+        "types": "./dist/content-shape.d.ts",
+        "import": "./dist/content-shape.js",
+        "default": "./dist/content-shape.js"
+      },
+      "./service-content": {
+        "types": "./dist/service-content.d.ts",
+        "import": "./dist/service-content.js",
+        "default": "./dist/service-content.js"
+      },
+      "./service-content-synthesizer": {
+        "types": "./dist/service-content-synthesizer.d.ts",
+        "import": "./dist/service-content-synthesizer.js",
+        "default": "./dist/service-content-synthesizer.js"
+      },
+      "./routes-content": {
+        "types": "./dist/routes-content.d.ts",
+        "import": "./dist/routes-content.js",
+        "default": "./dist/routes-content.js"
+      },
+      "./routes-editorial-overlays": {
+        "types": "./dist/routes-editorial-overlays.d.ts",
+        "import": "./dist/routes-editorial-overlays.js",
+        "default": "./dist/routes-editorial-overlays.js"
+      },
+      "./service-editorial-overlays": {
+        "types": "./dist/service-editorial-overlays.d.ts",
+        "import": "./dist/service-editorial-overlays.js",
+        "default": "./dist/service-editorial-overlays.js"
+      },
+      "./requirements": {
+        "types": "./dist/requirements.d.ts",
+        "import": "./dist/requirements.js",
+        "default": "./dist/requirements.js"
+      },
+      "./booking-engine": {
+        "types": "./dist/booking-engine.d.ts",
+        "import": "./dist/booking-engine.js",
+        "default": "./dist/booking-engine.js"
+      },
+      "./booking-engine/runtime": {
+        "types": "./dist/booking-engine/product-runtime.d.ts",
+        "import": "./dist/booking-engine/product-runtime.js",
+        "default": "./dist/booking-engine/product-runtime.js"
+      },
+      "./booking-payment-policy-runtime": {
+        "types": "./dist/booking-payment-policy-runtime.d.ts",
+        "import": "./dist/booking-payment-policy-runtime.js",
+        "default": "./dist/booking-payment-policy-runtime.js"
+      },
+      "./extras": {
+        "types": "./dist/extras.d.ts",
+        "import": "./dist/extras.js",
+        "default": "./dist/extras.js"
+      },
+      "./authoring": {
+        "types": "./dist/authoring.d.ts",
+        "import": "./dist/authoring.js",
+        "default": "./dist/authoring.js"
+      },
+      "./authoring/schema": {
+        "types": "./dist/authoring/schema.d.ts",
+        "import": "./dist/authoring/schema.js",
+        "default": "./dist/authoring/schema.js"
+      },
+      "./authoring/spec": {
+        "types": "./dist/authoring/spec.d.ts",
+        "import": "./dist/authoring/spec.js",
+        "default": "./dist/authoring/spec.js"
+      },
+      "./authoring/extension": {
+        "types": "./dist/authoring/extension.d.ts",
+        "import": "./dist/authoring/extension.js",
+        "default": "./dist/authoring/extension.js"
+      },
+      "./graph-runtime": {
+        "types": "./dist/graph-runtime.d.ts",
+        "import": "./dist/graph-runtime.js",
+        "default": "./dist/graph-runtime.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./openapi/admin": "./openapi/admin/products.json",
+      "./openapi/admin/authoring": "./openapi/admin/inventory-authoring.json",
+      "./openapi/admin/booking": "./openapi/admin/inventory-booking.json",
+      "./openapi/admin/extras": "./openapi/admin/extras.json",
+      "./openapi/public-api": "./openapi/public-api/products.json",
+      "./catalog-runtime-extension": {
+        "types": "./dist/catalog-runtime-extension.d.ts",
+        "import": "./dist/catalog-runtime-extension.js",
+        "default": "./dist/catalog-runtime-extension.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/inventory"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createInventoryRuntimePortContribution"
+    },
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "schema": "./schema",
+    "requiresSchemas": [
+      "@voyant-travel/db"
+    ]
+  },
+  "private": true
+}

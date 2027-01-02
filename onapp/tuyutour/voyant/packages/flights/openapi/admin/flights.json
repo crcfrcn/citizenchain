@@ -1,0 +1,370 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Operator API",
+    "version": "0.0.0",
+    "description": "Generated from the composed operator app. Do not edit by hand."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This deployment (same origin)"
+    }
+  ],
+  "components": {
+    "schemas": {
+      "CatalogSearchFilter": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["eq"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
+            "required": ["kind", "field", "value"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["in"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": ["kind", "field", "values"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["range"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "gte": {
+                "type": "number"
+              },
+              "lte": {
+                "type": "number"
+              }
+            },
+            "required": ["kind", "field"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["and"]
+              },
+              "clauses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSearchFilter"
+                }
+              }
+            },
+            "required": ["kind", "clauses"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["or"]
+              },
+              "clauses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSearchFilter"
+                }
+              }
+            },
+            "required": ["kind", "clauses"]
+          }
+        ]
+      }
+    },
+    "parameters": {}
+  },
+  "paths": {
+    "/v1/admin/flights/search": {
+      "post": {
+        "summary": "Search flights",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "postAdminFlightsSearch",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/fare-calendar": {
+      "post": {
+        "summary": "Quote departure dates across a window",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "postAdminFlightsFareCalendar",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/served-markets": {
+      "get": {
+        "summary": "List airports the connector sells",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "getAdminFlightsServedMarkets",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/ancillaries": {
+      "post": {
+        "summary": "Get flight ancillaries",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "postAdminFlightsAncillaries",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/seatmap": {
+      "post": {
+        "summary": "Get a flight seat map",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "postAdminFlightsSeatmap",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/price": {
+      "post": {
+        "summary": "Price a flight offer",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "postAdminFlightsPrice",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/book": {
+      "post": {
+        "summary": "Book a flight offer",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "postAdminFlightsBook",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/orders": {
+      "get": {
+        "summary": "List flight orders",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "getAdminFlightsOrders",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/orders/{orderId}": {
+      "get": {
+        "summary": "Get a flight order",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "getAdminFlightsOrdersByOrderId",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/orders/{orderId}/ticket": {
+      "post": {
+        "summary": "Ticket a flight order",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "postAdminFlightsOrdersByOrderIdTicket",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/orders/{orderId}/cancel": {
+      "post": {
+        "summary": "Cancel a flight order",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "postAdminFlightsOrdersByOrderIdCancel",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/reference/airports": {
+      "get": {
+        "summary": "List reference airports",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "getAdminFlightsReferenceAirports",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/reference/airlines": {
+      "get": {
+        "summary": "List reference airlines",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "getAdminFlightsReferenceAirlines",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    },
+    "/v1/admin/flights/reference/aircraft": {
+      "get": {
+        "summary": "List reference aircraft",
+        "x-voyant-api-id": "@voyant-travel/flights#api",
+        "responses": {
+          "200": {
+            "description": "Successful response."
+          }
+        },
+        "operationId": "getAdminFlightsReferenceAircraft",
+        "tags": ["flights"],
+        "x-voyant-module": "flights",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/flights",
+        "x-voyant-package-name": "@voyant-travel/flights"
+      }
+    }
+  },
+  "webhooks": {}
+}

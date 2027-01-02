@@ -1,0 +1,1905 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Operator API",
+    "version": "0.0.0",
+    "description": "Generated from the composed operator app. Do not edit by hand."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This deployment (same origin)"
+    }
+  ],
+  "components": {
+    "schemas": {},
+    "parameters": {}
+  },
+  "paths": {
+    "/v1/admin/accommodations/room-blocks": {
+      "post": {
+        "x-voyant-api-id": "@voyant-travel/accommodations#api",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "roomTypeId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "currency": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "programId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "supplierId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "propertyId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "netRateCents": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "sellRateCents": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "optionDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "cutoffDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "notes": {
+                    "type": "string"
+                  }
+                },
+                "required": ["roomTypeId", "name", "currency"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The created room block (starts in `inquiry`; nights are set separately)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "programId": {
+                          "type": ["string", "null"]
+                        },
+                        "supplierId": {
+                          "type": ["string", "null"]
+                        },
+                        "propertyId": {
+                          "type": ["string", "null"]
+                        },
+                        "roomTypeId": {
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "inquiry",
+                            "held",
+                            "confirmed",
+                            "released",
+                            "cancelled",
+                            "expired"
+                          ]
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "netRateCents": {
+                          "type": ["integer", "null"]
+                        },
+                        "sellRateCents": {
+                          "type": ["integer", "null"]
+                        },
+                        "optionDate": {
+                          "type": ["string", "null"]
+                        },
+                        "cutoffDate": {
+                          "type": ["string", "null"]
+                        },
+                        "attritionTerms": {
+                          "type": ["object", "null"],
+                          "additionalProperties": {}
+                        },
+                        "depositTerms": {
+                          "type": ["object", "null"],
+                          "additionalProperties": {}
+                        },
+                        "notes": {
+                          "type": ["string", "null"]
+                        },
+                        "metadata": {
+                          "type": ["object", "null"],
+                          "additionalProperties": {}
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "updatedAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "programId",
+                        "supplierId",
+                        "propertyId",
+                        "roomTypeId",
+                        "name",
+                        "status",
+                        "currency",
+                        "netRateCents",
+                        "sellRateCents",
+                        "optionDate",
+                        "cutoffDate",
+                        "attritionTerms",
+                        "depositTerms",
+                        "notes",
+                        "metadata",
+                        "createdAt",
+                        "updatedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postAdminAccommodationsRoomBlocks",
+        "summary": "POST /v1/admin/accommodations/room-blocks",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/accommodations/room-blocks/{id}": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/accommodations#api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room block header plus its derived pickup summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "block": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "programId": {
+                              "type": ["string", "null"]
+                            },
+                            "supplierId": {
+                              "type": ["string", "null"]
+                            },
+                            "propertyId": {
+                              "type": ["string", "null"]
+                            },
+                            "roomTypeId": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "inquiry",
+                                "held",
+                                "confirmed",
+                                "released",
+                                "cancelled",
+                                "expired"
+                              ]
+                            },
+                            "currency": {
+                              "type": "string"
+                            },
+                            "netRateCents": {
+                              "type": ["integer", "null"]
+                            },
+                            "sellRateCents": {
+                              "type": ["integer", "null"]
+                            },
+                            "optionDate": {
+                              "type": ["string", "null"]
+                            },
+                            "cutoffDate": {
+                              "type": ["string", "null"]
+                            },
+                            "attritionTerms": {
+                              "type": ["object", "null"],
+                              "additionalProperties": {}
+                            },
+                            "depositTerms": {
+                              "type": ["object", "null"],
+                              "additionalProperties": {}
+                            },
+                            "notes": {
+                              "type": ["string", "null"]
+                            },
+                            "metadata": {
+                              "type": ["object", "null"],
+                              "additionalProperties": {}
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "programId",
+                            "supplierId",
+                            "propertyId",
+                            "roomTypeId",
+                            "name",
+                            "status",
+                            "currency",
+                            "netRateCents",
+                            "sellRateCents",
+                            "optionDate",
+                            "cutoffDate",
+                            "attritionTerms",
+                            "depositTerms",
+                            "notes",
+                            "metadata",
+                            "createdAt",
+                            "updatedAt"
+                          ]
+                        },
+                        "summary": {
+                          "type": ["object", "null"],
+                          "properties": {
+                            "blockId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "inquiry",
+                                "held",
+                                "confirmed",
+                                "released",
+                                "cancelled",
+                                "expired"
+                              ]
+                            },
+                            "totalHeld": {
+                              "type": "integer"
+                            },
+                            "totalPickedUp": {
+                              "type": "integer"
+                            },
+                            "totalReleased": {
+                              "type": "integer"
+                            },
+                            "totalRemaining": {
+                              "type": "integer"
+                            },
+                            "pickupProgress": {
+                              "type": "string",
+                              "enum": ["none", "partial", "full"]
+                            }
+                          },
+                          "required": [
+                            "blockId",
+                            "status",
+                            "totalHeld",
+                            "totalPickedUp",
+                            "totalReleased",
+                            "totalRemaining",
+                            "pickupProgress"
+                          ]
+                        }
+                      },
+                      "required": ["block", "summary"]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Room block not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminAccommodationsRoomBlocksById",
+        "summary": "GET /v1/admin/accommodations/room-blocks/{id}",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/accommodations/room-blocks/{id}/nights": {
+      "put": {
+        "x-voyant-api-id": "@voyant-travel/accommodations#api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Upsert the held inventory (and optional rate overrides) per night. Only `roomsHeld` and the rate overrides are caller-controlled; the pickup / release counters are owned by the lifecycle actions and never set here.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "nights": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "date": {
+                          "type": "string",
+                          "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                        },
+                        "roomsHeld": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "netRateCentsOverride": {
+                          "type": "integer",
+                          "minimum": 0
+                        },
+                        "sellRateCentsOverride": {
+                          "type": "integer",
+                          "minimum": 0
+                        }
+                      },
+                      "required": ["date", "roomsHeld"]
+                    },
+                    "minItems": 1
+                  }
+                },
+                "required": ["nights"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The recomputed block summary after the nights upsert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": ["object", "null"],
+                      "properties": {
+                        "blockId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "inquiry",
+                            "held",
+                            "confirmed",
+                            "released",
+                            "cancelled",
+                            "expired"
+                          ]
+                        },
+                        "totalHeld": {
+                          "type": "integer"
+                        },
+                        "totalPickedUp": {
+                          "type": "integer"
+                        },
+                        "totalReleased": {
+                          "type": "integer"
+                        },
+                        "totalRemaining": {
+                          "type": "integer"
+                        },
+                        "pickupProgress": {
+                          "type": "string",
+                          "enum": ["none", "partial", "full"]
+                        }
+                      },
+                      "required": [
+                        "blockId",
+                        "status",
+                        "totalHeld",
+                        "totalPickedUp",
+                        "totalReleased",
+                        "totalRemaining",
+                        "pickupProgress"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Room block not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "putAdminAccommodationsRoomBlocksByIdNights",
+        "summary": "PUT /v1/admin/accommodations/room-blocks/{id}/nights",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/accommodations/room-blocks/{id}/pickups": {
+      "post": {
+        "x-voyant-api-id": "@voyant-travel/accommodations#api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Record a pickup against the block. Idempotent on `stayBookingItemId`: re-processing the same stay item returns the existing active pickup with a 200 instead of a 201.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "bookingId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "stayBookingItemId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "checkIn": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "checkOut": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "rooms": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 1
+                  }
+                },
+                "required": ["checkIn", "checkOut"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "An existing active pickup (idempotent replay on `stayBookingItemId`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "blockId": {
+                          "type": "string"
+                        },
+                        "bookingId": {
+                          "type": ["string", "null"]
+                        },
+                        "stayBookingItemId": {
+                          "type": ["string", "null"]
+                        },
+                        "checkIn": {
+                          "type": "string"
+                        },
+                        "checkOut": {
+                          "type": "string"
+                        },
+                        "rooms": {
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": ["active", "reversed"]
+                        },
+                        "pickedUpAt": {
+                          "type": "string"
+                        },
+                        "reversedAt": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "blockId",
+                        "bookingId",
+                        "stayBookingItemId",
+                        "checkIn",
+                        "checkOut",
+                        "rooms",
+                        "status",
+                        "pickedUpAt",
+                        "reversedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The newly recorded pickup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "blockId": {
+                          "type": "string"
+                        },
+                        "bookingId": {
+                          "type": ["string", "null"]
+                        },
+                        "stayBookingItemId": {
+                          "type": ["string", "null"]
+                        },
+                        "checkIn": {
+                          "type": "string"
+                        },
+                        "checkOut": {
+                          "type": "string"
+                        },
+                        "rooms": {
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": ["active", "reversed"]
+                        },
+                        "pickedUpAt": {
+                          "type": "string"
+                        },
+                        "reversedAt": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "blockId",
+                        "bookingId",
+                        "stayBookingItemId",
+                        "checkIn",
+                        "checkOut",
+                        "rooms",
+                        "status",
+                        "pickedUpAt",
+                        "reversedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid check-in/check-out range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Room block not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The block is no longer accepting pickups, or a night has insufficient inventory (the latter carries a `detail` with the short night)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        }
+                      },
+                      "required": ["error"]
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "string"
+                        },
+                        "detail": {
+                          "type": "object",
+                          "properties": {
+                            "date": {
+                              "type": "string"
+                            },
+                            "remaining": {
+                              "type": "integer"
+                            },
+                            "needed": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": ["date", "remaining", "needed"]
+                        }
+                      },
+                      "required": ["error", "detail"]
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postAdminAccommodationsRoomBlocksByIdPickups",
+        "summary": "POST /v1/admin/accommodations/room-blocks/{id}/pickups",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/accommodations/room-blocks/{id}/pickups/reverse": {
+      "post": {
+        "x-voyant-api-id": "@voyant-travel/accommodations#api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Reverse a pickup (booking cancelled / rooms reduced). Exactly one of `pickupId` or `stayBookingItemId` is required; the body schema enforces this, so a request with neither (or both) fails request validation with a 400 `invalid_request`. A well-formed request whose pickup isn't found (or belongs to a different block) returns 404.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pickupId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "stayBookingItemId": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The reversed pickup ledger row",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "blockId": {
+                          "type": "string"
+                        },
+                        "bookingId": {
+                          "type": ["string", "null"]
+                        },
+                        "stayBookingItemId": {
+                          "type": ["string", "null"]
+                        },
+                        "checkIn": {
+                          "type": "string"
+                        },
+                        "checkOut": {
+                          "type": "string"
+                        },
+                        "rooms": {
+                          "type": "integer"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": ["active", "reversed"]
+                        },
+                        "pickedUpAt": {
+                          "type": "string"
+                        },
+                        "reversedAt": {
+                          "type": ["string", "null"]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "blockId",
+                        "bookingId",
+                        "stayBookingItemId",
+                        "checkIn",
+                        "checkOut",
+                        "rooms",
+                        "status",
+                        "pickedUpAt",
+                        "reversedAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid body — neither (or both) of `pickupId`/`stayBookingItemId` supplied",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Active pickup not found (or it belongs to a different block)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postAdminAccommodationsRoomBlocksByIdPickupsReverse",
+        "summary": "POST /v1/admin/accommodations/room-blocks/{id}/pickups/reverse",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/accommodations/room-blocks/{id}/release": {
+      "post": {
+        "x-voyant-api-id": "@voyant-travel/accommodations#api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Unpicked rooms released back to the property; the block moves to `released`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "releasedRooms": {
+                          "type": "integer"
+                        },
+                        "block": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "programId": {
+                              "type": ["string", "null"]
+                            },
+                            "supplierId": {
+                              "type": ["string", "null"]
+                            },
+                            "propertyId": {
+                              "type": ["string", "null"]
+                            },
+                            "roomTypeId": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "inquiry",
+                                "held",
+                                "confirmed",
+                                "released",
+                                "cancelled",
+                                "expired"
+                              ]
+                            },
+                            "currency": {
+                              "type": "string"
+                            },
+                            "netRateCents": {
+                              "type": ["integer", "null"]
+                            },
+                            "sellRateCents": {
+                              "type": ["integer", "null"]
+                            },
+                            "optionDate": {
+                              "type": ["string", "null"]
+                            },
+                            "cutoffDate": {
+                              "type": ["string", "null"]
+                            },
+                            "attritionTerms": {
+                              "type": ["object", "null"],
+                              "additionalProperties": {}
+                            },
+                            "depositTerms": {
+                              "type": ["object", "null"],
+                              "additionalProperties": {}
+                            },
+                            "notes": {
+                              "type": ["string", "null"]
+                            },
+                            "metadata": {
+                              "type": ["object", "null"],
+                              "additionalProperties": {}
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "updatedAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "programId",
+                            "supplierId",
+                            "propertyId",
+                            "roomTypeId",
+                            "name",
+                            "status",
+                            "currency",
+                            "netRateCents",
+                            "sellRateCents",
+                            "optionDate",
+                            "cutoffDate",
+                            "attritionTerms",
+                            "depositTerms",
+                            "notes",
+                            "metadata",
+                            "createdAt",
+                            "updatedAt"
+                          ]
+                        }
+                      },
+                      "required": ["releasedRooms", "block"]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Room block not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postAdminAccommodationsRoomBlocksByIdRelease",
+        "summary": "POST /v1/admin/accommodations/room-blocks/{id}/release",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin"
+      }
+    },
+    "/v1/admin/accommodations/properties/{id}/effective": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "default": "en-GB"
+            },
+            "required": false,
+            "name": "locale",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["customer", "partner"],
+              "default": "customer"
+            },
+            "required": false,
+            "name": "audience",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "default": "default"
+            },
+            "required": false,
+            "name": "market",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Effective accommodation property content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "subject": {
+                          "type": "object",
+                          "properties": {
+                            "module": {
+                              "type": "string",
+                              "enum": ["accommodation-properties"]
+                            },
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": ["module", "id"]
+                        },
+                        "locale": {
+                          "type": "object",
+                          "properties": {
+                            "requestedLocale": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "sourceLocale": {
+                              "type": ["string", "null"],
+                              "minLength": 1
+                            },
+                            "servedLocale": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "matchKind": {
+                              "type": "string",
+                              "enum": ["exact", "mixed", "overlay-only"]
+                            }
+                          },
+                          "required": [
+                            "requestedLocale",
+                            "sourceLocale",
+                            "servedLocale",
+                            "matchKind"
+                          ]
+                        },
+                        "content": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            },
+                            "name": {
+                              "type": ["string", "null"]
+                            },
+                            "description": {
+                              "type": ["string", "null"]
+                            },
+                            "hero_image_url": {
+                              "type": ["string", "null"],
+                              "format": "uri"
+                            },
+                            "gallery": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "format": "uri"
+                              }
+                            },
+                            "highlights": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "amenities": {
+                              "type": "array",
+                              "items": {
+                                "type": "string",
+                                "minLength": 1
+                              }
+                            },
+                            "star_rating": {
+                              "type": ["integer", "null"],
+                              "minimum": 0,
+                              "maximum": 10
+                            },
+                            "brand": {
+                              "type": ["string", "null"]
+                            },
+                            "country": {
+                              "type": ["string", "null"]
+                            },
+                            "city": {
+                              "type": ["string", "null"]
+                            },
+                            "address": {
+                              "type": ["string", "null"]
+                            },
+                            "postal_code": {
+                              "type": ["string", "null"]
+                            },
+                            "latitude": {
+                              "type": ["number", "null"]
+                            },
+                            "longitude": {
+                              "type": ["number", "null"]
+                            },
+                            "check_in_time": {
+                              "type": ["string", "null"]
+                            },
+                            "check_out_time": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": ["id"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["subject", "locale", "content"]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Accommodation property was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "currentVersion": {
+                      "type": ["integer", "null"]
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminAccommodationsPropertiesByIdEffective",
+        "summary": "GET /v1/admin/accommodations/properties/{id}/effective",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/accommodations#content-extension.api.admin"
+      }
+    },
+    "/v1/admin/accommodations/properties/{id}/editorial-overlays": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "default": "en-GB"
+            },
+            "required": false,
+            "name": "locale",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["staff", "customer", "partner", "supplier", "default"],
+              "default": "customer"
+            },
+            "required": false,
+            "name": "audience",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "default": "default"
+            },
+            "required": false,
+            "name": "market",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Property source, overlays, and effective content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "subject": {
+                          "type": "object",
+                          "properties": {
+                            "module": {
+                              "type": "string",
+                              "enum": ["accommodation-properties"]
+                            },
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": ["module", "id"]
+                        }
+                      },
+                      "required": ["subject"],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Accommodation property was not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "currentVersion": {
+                      "type": ["integer", "null"]
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminAccommodationsPropertiesByIdEditorialOverlays",
+        "summary": "GET /v1/admin/accommodations/properties/{id}/editorial-overlays",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/accommodations#content-extension.api.admin"
+      },
+      "put": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "allOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "locale": {
+                        "type": "string",
+                        "minLength": 1,
+                        "default": "en-GB"
+                      },
+                      "audience": {
+                        "type": "string",
+                        "enum": ["staff", "customer", "partner", "supplier", "default"],
+                        "default": "customer"
+                      },
+                      "market": {
+                        "type": "string",
+                        "minLength": 1,
+                        "default": "default"
+                      },
+                      "expectedVersion": {
+                        "type": ["integer", "null"]
+                      },
+                      "editorialNote": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  {
+                    "oneOf": [
+                      {
+                        "type": "object",
+                        "properties": {
+                          "fieldPath": {
+                            "type": "string",
+                            "enum": ["name"]
+                          },
+                          "value": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": ["fieldPath", "value"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "fieldPath": {
+                            "type": "string",
+                            "enum": ["description"]
+                          },
+                          "value": {
+                            "type": "string"
+                          }
+                        },
+                        "required": ["fieldPath", "value"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "fieldPath": {
+                            "type": "string",
+                            "enum": ["hero_image_url"]
+                          },
+                          "value": {
+                            "type": "string",
+                            "format": "uri"
+                          }
+                        },
+                        "required": ["fieldPath", "value"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "fieldPath": {
+                            "type": "string",
+                            "enum": ["gallery"]
+                          },
+                          "value": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "format": "uri"
+                            }
+                          }
+                        },
+                        "required": ["fieldPath", "value"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "fieldPath": {
+                            "type": "string",
+                            "enum": ["highlights"]
+                          },
+                          "value": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        },
+                        "required": ["fieldPath", "value"]
+                      },
+                      {
+                        "type": "object",
+                        "properties": {
+                          "fieldPath": {
+                            "type": "string",
+                            "enum": ["amenities"]
+                          },
+                          "value": {
+                            "type": "array",
+                            "items": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          }
+                        },
+                        "required": ["fieldPath", "value"]
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Property editorial overlay written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "minLength": 1
+                        }
+                      },
+                      "required": ["id"],
+                      "additionalProperties": {}
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid overlay field, scope, or value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "currentVersion": {
+                      "type": ["integer", "null"]
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Overlay version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "currentVersion": {
+                      "type": ["integer", "null"]
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "putAdminAccommodationsPropertiesByIdEditorialOverlays",
+        "summary": "PUT /v1/admin/accommodations/properties/{id}/editorial-overlays",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/accommodations#content-extension.api.admin"
+      },
+      "delete": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "description",
+                "hero_image_url",
+                "gallery",
+                "highlights",
+                "amenities"
+              ]
+            },
+            "required": true,
+            "name": "fieldPath",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "default": "en-GB"
+            },
+            "required": false,
+            "name": "locale",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["staff", "customer", "partner", "supplier", "default"],
+              "default": "customer"
+            },
+            "required": false,
+            "name": "audience",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "default": "default"
+            },
+            "required": false,
+            "name": "market",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": ["integer", "null"]
+            },
+            "required": false,
+            "name": "expectedVersion",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Property editorial overlay cleared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "cleared": {
+                          "type": "boolean"
+                        },
+                        "overlay": {
+                          "type": ["object", "null"],
+                          "properties": {
+                            "id": {
+                              "type": "string",
+                              "minLength": 1
+                            }
+                          },
+                          "required": ["id"],
+                          "additionalProperties": {}
+                        }
+                      },
+                      "required": ["cleared", "overlay"]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid overlay field or scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "currentVersion": {
+                      "type": ["integer", "null"]
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Overlay version conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "currentVersion": {
+                      "type": ["integer", "null"]
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "deleteAdminAccommodationsPropertiesByIdEditorialOverlays",
+        "summary": "DELETE /v1/admin/accommodations/properties/{id}/editorial-overlays",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/accommodations#content-extension.api.admin"
+      }
+    },
+    "/v1/admin/accommodations/properties/{id}/editorial-overlays/history": {
+      "get": {
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "description",
+                "hero_image_url",
+                "gallery",
+                "highlights",
+                "amenities"
+              ]
+            },
+            "required": false,
+            "name": "fieldPath",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "default": "en-GB"
+            },
+            "required": false,
+            "name": "locale",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["staff", "customer", "partner", "supplier", "default"],
+              "default": "customer"
+            },
+            "required": false,
+            "name": "audience",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "default": "default"
+            },
+            "required": false,
+            "name": "market",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": ["integer", "null"]
+            },
+            "required": false,
+            "name": "expectedVersion",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Property editorial overlay audit history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        },
+                        "required": ["id"],
+                        "additionalProperties": {}
+                      }
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminAccommodationsPropertiesByIdEditorialOverlaysHistory",
+        "summary": "GET /v1/admin/accommodations/properties/{id}/editorial-overlays/history",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/accommodations#content-extension.api.admin"
+      }
+    },
+    "/v1/admin/accommodations/{id}/content": {
+      "get": {
+        "summary": "Get accommodation content",
+        "responses": {
+          "200": {
+            "description": "Localized accommodation content and provenance."
+          },
+          "404": {
+            "description": "Accommodation content was not found."
+          }
+        },
+        "operationId": "getAdminAccommodationsByIdContent",
+        "tags": ["accommodations"],
+        "x-voyant-module": "accommodations",
+        "x-voyant-surface": "admin",
+        "x-voyant-api-id": "@voyant-travel/accommodations#content-extension.api.admin"
+      }
+    }
+  },
+  "webhooks": {}
+}

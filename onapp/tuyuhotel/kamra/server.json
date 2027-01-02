@@ -1,0 +1,30 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.kamrapms/mcp",
+  "title": "Kamra PMS",
+  "description": "Run a hotel from an AI assistant: bookings, check-in, billing, housekeeping, night audit.",
+  "version": "2.8.17",
+  "websiteUrl": "https://kamrapms.com/mcp/",
+  "repository": {
+    "url": "https://github.com/Kamra-PMS/kamra-pms",
+    "source": "github"
+  },
+  "icons": [
+    {
+      "src": "https://kamrapms.com/assets/kamra-mark.svg",
+      "mimeType": "image/svg+xml"
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://{kamra_host}/mcp",
+      "variables": {
+        "kamra_host": {
+          "description": "Host name of your Kamra site, for example hotel.example.com. Sign in with OAuth when your client asks.",
+          "isRequired": true
+        }
+      }
+    }
+  ]
+}

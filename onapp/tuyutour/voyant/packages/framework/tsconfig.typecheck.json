@@ -1,0 +1,2254 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "paths": {
+      "@voyant-travel/accommodations": ["../accommodations/dist/index.d.ts"],
+      "@voyant-travel/accommodations-contracts": ["../accommodations-contracts/dist/index.d.ts"],
+      "@voyant-travel/accommodations-contracts/content-shape": [
+        "../accommodations-contracts/dist/content-shape.d.ts"
+      ],
+      "@voyant-travel/accommodations/booking-engine": [
+        "../accommodations/dist/booking-engine/index.d.ts"
+      ],
+      "@voyant-travel/accommodations/booking-engine/runtime": [
+        "../accommodations/dist/booking-engine/runtime.d.ts"
+      ],
+      "@voyant-travel/accommodations/booking-overview-enricher": [
+        "../accommodations/dist/booking-overview-enricher.d.ts"
+      ],
+      "@voyant-travel/accommodations/catalog-policy": [
+        "../accommodations/dist/catalog-policy.d.ts"
+      ],
+      "@voyant-travel/accommodations/catalog-policy-properties": [
+        "../accommodations/dist/catalog-policy-properties.d.ts"
+      ],
+      "@voyant-travel/accommodations/catalog-runtime-extension": [
+        "../accommodations/dist/catalog-runtime-extension.d.ts"
+      ],
+      "@voyant-travel/accommodations/content-shape": ["../accommodations/dist/content-shape.d.ts"],
+      "@voyant-travel/accommodations/graph-runtime": ["../accommodations/dist/graph-runtime.d.ts"],
+      "@voyant-travel/accommodations/linkables": ["../accommodations/dist/linkables.d.ts"],
+      "@voyant-travel/accommodations/payment-policy-runtime": [
+        "../accommodations/dist/payment-policy-runtime.d.ts"
+      ],
+      "@voyant-travel/accommodations/requirements": ["../accommodations/dist/requirements.d.ts"],
+      "@voyant-travel/accommodations/routes-content": [
+        "../accommodations/dist/routes-content.d.ts"
+      ],
+      "@voyant-travel/accommodations/runtime-contributor": [
+        "../accommodations/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/accommodations/schema": ["../accommodations/dist/schema.d.ts"],
+      "@voyant-travel/accommodations/service-catalog-plane": [
+        "../accommodations/dist/service-catalog-plane.d.ts"
+      ],
+      "@voyant-travel/accommodations/service-content": [
+        "../accommodations/dist/service-content.d.ts"
+      ],
+      "@voyant-travel/accommodations/service-content-synthesizer": [
+        "../accommodations/dist/service-content-synthesizer.d.ts"
+      ],
+      "@voyant-travel/accommodations/service-owned-stays": [
+        "../accommodations/dist/service-owned-stays.d.ts"
+      ],
+      "@voyant-travel/accommodations/service-presentation-subjects": [
+        "../accommodations/dist/service-presentation-subjects.d.ts"
+      ],
+      "@voyant-travel/accommodations/standard-links": [
+        "../accommodations/dist/standard-links.d.ts"
+      ],
+      "@voyant-travel/accommodations/tools": ["../accommodations/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/accommodations/voyant": ["../accommodations/dist/voyant.d.ts"],
+      "@voyant-travel/action-ledger": ["../action-ledger/dist/index.d.ts"],
+      "@voyant-travel/action-ledger-react": ["../action-ledger-react/dist/index.d.ts"],
+      "@voyant-travel/action-ledger-react/admin": ["../action-ledger-react/dist/admin/index.d.ts"],
+      "@voyant-travel/action-ledger-react/provider": ["../action-ledger-react/dist/provider.d.ts"],
+      "@voyant-travel/action-ledger/canary": ["../action-ledger/dist/canary.d.ts"],
+      "@voyant-travel/action-ledger/capability": ["../action-ledger/dist/capability.d.ts"],
+      "@voyant-travel/action-ledger/created-command": [
+        "../action-ledger/dist/created-command.d.ts"
+      ],
+      "@voyant-travel/action-ledger/fingerprint": ["../action-ledger/dist/fingerprint.d.ts"],
+      "@voyant-travel/action-ledger/graph-runtime": ["../action-ledger/dist/graph-runtime.d.ts"],
+      "@voyant-travel/action-ledger/health": ["../action-ledger/dist/health-routes.d.ts"],
+      "@voyant-travel/action-ledger/request-context": [
+        "../action-ledger/dist/request-context.d.ts"
+      ],
+      "@voyant-travel/action-ledger/routes": ["../action-ledger/dist/routes.d.ts"],
+      "@voyant-travel/action-ledger/runtime-port": ["../action-ledger/dist/runtime-port.d.ts"],
+      "@voyant-travel/action-ledger/schema": ["../action-ledger/dist/schema.d.ts"],
+      "@voyant-travel/action-ledger/service": ["../action-ledger/dist/service.d.ts"],
+      "@voyant-travel/action-ledger/timeline": ["../action-ledger/dist/timeline.d.ts"],
+      "@voyant-travel/action-ledger/tools": ["../action-ledger/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/action-ledger/voyant": ["../action-ledger/dist/voyant.d.ts"],
+      "@voyant-travel/admin": ["../admin/dist/index.d.ts"],
+      "@voyant-travel/admin-api-client": ["../admin-api-client/dist/index.d.ts"],
+      "@voyant-travel/admin-api-client/*": ["../admin-api-client/dist/generated/*.d.ts"],
+      "@voyant-travel/admin-app": ["../admin-app/dist/index.d.ts"],
+      "@voyant-travel/admin-app/core-extension": ["../admin-app/dist/core-extension/index.d.ts"],
+      "@voyant-travel/admin-app/runtime": ["../admin-app/dist/runtime.d.ts"],
+      "@voyant-travel/admin-contracts": ["../admin-contracts/dist/index.d.ts"],
+      "@voyant-travel/admin-extension-sdk": ["../admin-extension-sdk/dist/index.d.ts"],
+      "@voyant-travel/admin-extension-sdk/client": ["../admin-extension-sdk/dist/client.d.ts"],
+      "@voyant-travel/admin-extension-sdk/protocol": ["../admin-extension-sdk/dist/protocol.d.ts"],
+      "@voyant-travel/admin-extension-sdk/types": ["../admin-extension-sdk/dist/types.d.ts"],
+      "@voyant-travel/admin-extension-sdk/version": ["../admin-extension-sdk/dist/version.d.ts"],
+      "@voyant-travel/admin-host": ["../admin-host/dist/index.d.ts"],
+      "@voyant-travel/admin-host/destinations": ["../admin-host/dist/admin-destinations.d.ts"],
+      "@voyant-travel/admin-host/presentation": ["../admin-host/dist/admin-presentation.d.ts"],
+      "@voyant-travel/admin-host/serve": ["../admin-host/dist/serve.d.ts"],
+      "@voyant-travel/admin-host/ssr": ["../admin-host/dist/ssr.d.ts"],
+      "@voyant-travel/admin-host/start": ["../admin-host/dist/start.d.ts"],
+      "@voyant-travel/admin-host/workspace": ["../admin-host/dist/workspace.d.ts"],
+      "@voyant-travel/admin-react": ["../admin-react/dist/index.d.ts"],
+      "@voyant-travel/admin-react/client": ["../admin-react/dist/client/index.d.ts"],
+      "@voyant-travel/admin-react/hooks": ["../admin-react/dist/hooks.d.ts"],
+      "@voyant-travel/admin-react/provider": ["../admin-react/dist/provider.d.ts"],
+      "@voyant-travel/admin-react/query-keys": ["../admin-react/dist/query-keys.d.ts"],
+      "@voyant-travel/admin-react/user": ["../admin-react/dist/user.d.ts"],
+      "@voyant-travel/admin-react/user-bindings": ["../admin-react/dist/user-bindings.d.ts"],
+      "@voyant-travel/admin/app": ["../admin/dist/app/index.d.ts"],
+      "@voyant-travel/admin/app/extension-routes": ["../admin/dist/app/extension-routes.d.ts"],
+      "@voyant-travel/admin/app/root": ["../admin/dist/app/root.d.ts"],
+      "@voyant-travel/admin/app/router": ["../admin/dist/app/router.d.ts"],
+      "@voyant-travel/admin/app/workspace": ["../admin/dist/app/workspace.d.ts"],
+      "@voyant-travel/admin/components/admin-breadcrumbs": [
+        "../admin/dist/components/admin-breadcrumbs.d.ts"
+      ],
+      "@voyant-travel/admin/components/admin-nav-group": [
+        "../admin/dist/components/admin-nav-group.d.ts"
+      ],
+      "@voyant-travel/admin/components/admin-nav-link": [
+        "../admin/dist/components/admin-nav-link.d.ts"
+      ],
+      "@voyant-travel/admin/components/admin-page-head": [
+        "../admin/dist/components/admin-page-head.d.ts"
+      ],
+      "@voyant-travel/admin/components/admin-widget-slot": [
+        "../admin/dist/components/admin-widget-slot.d.ts"
+      ],
+      "@voyant-travel/admin/components/operator-admin-bootstrap-gate": [
+        "../admin/dist/components/operator-admin-bootstrap-gate.d.ts"
+      ],
+      "@voyant-travel/admin/components/operator-admin-page-shell": [
+        "../admin/dist/components/operator-admin-page-shell.d.ts"
+      ],
+      "@voyant-travel/admin/components/operator-admin-sidebar": [
+        "../admin/dist/components/operator-admin-sidebar.d.ts"
+      ],
+      "@voyant-travel/admin/components/operator-admin-user-menu": [
+        "../admin/dist/components/operator-admin-user-menu.d.ts"
+      ],
+      "@voyant-travel/admin/dashboard": ["../admin/dist/dashboard/dashboard-page.d.ts"],
+      "@voyant-travel/admin/dashboard/layout": ["../admin/dist/dashboard/dashboard-layout.d.ts"],
+      "@voyant-travel/admin/dashboard/query-options": [
+        "../admin/dist/dashboard/dashboard-query-options.d.ts"
+      ],
+      "@voyant-travel/admin/dashboard/skeleton": [
+        "../admin/dist/dashboard/dashboard-skeleton.d.ts"
+      ],
+      "@voyant-travel/admin/extensions": ["../admin/dist/extensions.d.ts"],
+      "@voyant-travel/admin/lib/i18n": ["../admin/dist/lib/i18n.d.ts"],
+      "@voyant-travel/admin/lib/initials": ["../admin/dist/lib/initials.d.ts"],
+      "@voyant-travel/admin/navigation/destinations": [
+        "../admin/dist/navigation/destinations.d.ts"
+      ],
+      "@voyant-travel/admin/navigation/operator-navigation": [
+        "../admin/dist/navigation/operator-navigation.d.ts"
+      ],
+      "@voyant-travel/admin/navigation/preferences": ["../admin/dist/navigation/preferences.d.ts"],
+      "@voyant-travel/admin/providers/admin-extensions": [
+        "../admin/dist/providers/admin-extensions.d.ts"
+      ],
+      "@voyant-travel/admin/providers/admin-provider": [
+        "../admin/dist/providers/admin-provider.d.ts"
+      ],
+      "@voyant-travel/admin/providers/locale": ["../admin/dist/providers/locale.d.ts"],
+      "@voyant-travel/admin/providers/locale-preferences": [
+        "../admin/dist/providers/locale-preferences.d.ts"
+      ],
+      "@voyant-travel/admin/providers/operator-admin-messages": [
+        "../admin/dist/providers/operator-admin-messages.d.ts"
+      ],
+      "@voyant-travel/admin/providers/operator-admin-shell": [
+        "../admin/dist/providers/operator-admin-shell.d.ts"
+      ],
+      "@voyant-travel/admin/providers/query-client": ["../admin/dist/providers/query-client.d.ts"],
+      "@voyant-travel/admin/providers/theme": ["../admin/dist/providers/theme.d.ts"],
+      "@voyant-travel/admin/types": ["../admin/dist/types.d.ts"],
+      "@voyant-travel/admin/ui-extensions": ["../admin/dist/ui-extensions/index.d.ts"],
+      "@voyant-travel/admin/ui-extensions/registry": ["../admin/dist/ui-extensions/registry.d.ts"],
+      "@voyant-travel/allotments": ["../allotments/dist/index.d.ts"],
+      "@voyant-travel/app-manifest": ["../app-manifest/dist/index.d.ts"],
+      "@voyant-travel/app-manifest/compiler": ["../app-manifest/dist/compiler.d.ts"],
+      "@voyant-travel/app-manifest/contracts": ["../app-manifest/dist/contracts.d.ts"],
+      "@voyant-travel/app-manifest/primitives": ["../app-manifest/dist/primitives.d.ts"],
+      "@voyant-travel/apps": ["../apps/dist/index.d.ts"],
+      "@voyant-travel/apps-react": ["../apps-react/dist/index.d.ts"],
+      "@voyant-travel/apps-react/admin": ["../apps-react/dist/admin.d.ts"],
+      "@voyant-travel/apps-react/hooks": ["../apps-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/apps-react/i18n": ["../apps-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/apps-react/i18n/en": ["../apps-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/apps-react/i18n/ro": ["../apps-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/apps-react/query-keys": ["../apps-react/dist/query-keys.d.ts"],
+      "@voyant-travel/apps-react/query-options": ["../apps-react/dist/query-options.d.ts"],
+      "@voyant-travel/apps/access-boundary": ["../apps/dist/access-boundary.d.ts"],
+      "@voyant-travel/apps/api-runtime": ["../apps/dist/api-runtime.d.ts"],
+      "@voyant-travel/apps/app-api-contracts": ["../apps/dist/app-api-contracts.d.ts"],
+      "@voyant-travel/apps/app-api-routes": ["../apps/dist/app-api-routes.d.ts"],
+      "@voyant-travel/apps/app-api-service": ["../apps/dist/app-api-service.d.ts"],
+      "@voyant-travel/apps/compiler": ["../apps/dist/compiler.d.ts"],
+      "@voyant-travel/apps/consent": ["../apps/dist/consent.d.ts"],
+      "@voyant-travel/apps/contracts": ["../apps/dist/contracts.d.ts"],
+      "@voyant-travel/apps/extension-resolution": ["../apps/dist/extension-resolution.d.ts"],
+      "@voyant-travel/apps/ingestion": ["../apps/dist/ingestion.d.ts"],
+      "@voyant-travel/apps/installation-service": ["../apps/dist/installation-service.d.ts"],
+      "@voyant-travel/apps/locale-resolution": ["../apps/dist/locale-resolution.d.ts"],
+      "@voyant-travel/apps/marketplace-acquisition": ["../apps/dist/marketplace-acquisition.d.ts"],
+      "@voyant-travel/apps/oauth-crypto": ["../apps/dist/oauth-crypto.d.ts"],
+      "@voyant-travel/apps/oauth-service": ["../apps/dist/oauth-service.d.ts"],
+      "@voyant-travel/apps/routes": ["../apps/dist/routes.d.ts"],
+      "@voyant-travel/apps/runtime-contributor": ["../apps/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/apps/runtime-port": ["../apps/dist/runtime-port.d.ts"],
+      "@voyant-travel/apps/schema": ["../apps/dist/schema.d.ts"],
+      "@voyant-travel/apps/service": ["../apps/dist/service.d.ts"],
+      "@voyant-travel/apps/session-token": ["../apps/dist/session-token.d.ts"],
+      "@voyant-travel/apps/session-token-service": ["../apps/dist/session-token-service.d.ts"],
+      "@voyant-travel/apps/voyant": ["../apps/dist/voyant.d.ts"],
+      "@voyant-travel/apps/webhook-delivery": ["../apps/dist/webhook-delivery.d.ts"],
+      "@voyant-travel/auth": ["../auth/dist/index.d.ts"],
+      "@voyant-travel/auth-react": ["../auth-react/dist/index.d.ts"],
+      "@voyant-travel/auth-react/account": ["../auth-react/dist/components/account-page.d.ts"],
+      "@voyant-travel/auth-react/admin": ["../auth-react/dist/admin.d.ts"],
+      "@voyant-travel/auth-react/client": ["../auth-react/dist/client.d.ts"],
+      "@voyant-travel/auth-react/components/*": ["../auth-react/dist/components/*.d.ts"],
+      "@voyant-travel/auth-react/hooks": ["../auth-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/auth-react/i18n": ["../auth-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/auth-react/i18n/en": ["../auth-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/auth-react/i18n/ro": ["../auth-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/auth-react/local-auth-routes": ["../auth-react/dist/local-auth-routes.d.ts"],
+      "@voyant-travel/auth-react/mcp-consent-routes": [
+        "../auth-react/dist/mcp-consent-routes.d.ts"
+      ],
+      "@voyant-travel/auth-react/organization-members": [
+        "../auth-react/dist/components/organization-members-page.d.ts"
+      ],
+      "@voyant-travel/auth-react/provider": ["../auth-react/dist/provider.d.ts"],
+      "@voyant-travel/auth-react/query-keys": ["../auth-react/dist/query-keys.d.ts"],
+      "@voyant-travel/auth-react/team-management": [
+        "../auth-react/dist/components/team-management-page.d.ts"
+      ],
+      "@voyant-travel/auth-react/ui": ["../auth-react/dist/ui.d.ts"],
+      "@voyant-travel/auth/auth-realms": ["../auth/dist/auth-realms.d.ts"],
+      "@voyant-travel/auth/backend": ["../auth/dist/backend.d.ts"],
+      "@voyant-travel/auth/cloud-admin-session": ["../auth/dist/cloud-admin-session-public.d.ts"],
+      "@voyant-travel/auth/cloud-broker": ["../auth/dist/cloud-broker.d.ts"],
+      "@voyant-travel/auth/customer-business-accounts": [
+        "../auth/dist/customer-business-accounts-contracts.d.ts"
+      ],
+      "@voyant-travel/auth/customer-business-onboarding-graph-runtime": [
+        "../auth/dist/customer-business-onboarding-graph-runtime.d.ts"
+      ],
+      "@voyant-travel/auth/customer-business-onboarding-runtime-port": [
+        "../auth/dist/customer-business-onboarding-runtime-port.d.ts"
+      ],
+      "@voyant-travel/auth/customer-business-onboarding-service": [
+        "../auth/dist/customer-business-onboarding-service.d.ts"
+      ],
+      "@voyant-travel/auth/edge": ["../auth/dist/edge.d.ts"],
+      "@voyant-travel/auth/identity-access-graph-runtime": [
+        "../auth/dist/identity-access-graph-runtime.d.ts"
+      ],
+      "@voyant-travel/auth/identity-access-runtime-port": [
+        "../auth/dist/identity-access-runtime-port.d.ts"
+      ],
+      "@voyant-travel/auth/node-runtime": ["../auth/dist/node-runtime.d.ts"],
+      "@voyant-travel/auth/permissions": ["../auth/dist/permissions.d.ts"],
+      "@voyant-travel/auth/ports": ["../auth/dist/ports.d.ts"],
+      "@voyant-travel/auth/public-api-admin-contracts": [
+        "../auth/dist/public-api-admin-contracts.d.ts"
+      ],
+      "@voyant-travel/auth/public-api-channel-provider": [
+        "../auth/dist/public-api-channel-provider.d.ts"
+      ],
+      "@voyant-travel/auth/public-api-credentials": ["../auth/dist/public-api-credentials.d.ts"],
+      "@voyant-travel/auth/public-api-customer-auth-resolver": [
+        "../auth/dist/public-api-customer-auth-resolver.d.ts"
+      ],
+      "@voyant-travel/auth/public-api-graph-runtime": [
+        "../auth/dist/public-api-graph-runtime.d.ts"
+      ],
+      "@voyant-travel/auth/public-api-local-adapter": [
+        "../auth/dist/public-api-local-adapter.d.ts"
+      ],
+      "@voyant-travel/auth/public-api-runtime-port": ["../auth/dist/public-api-runtime-port.d.ts"],
+      "@voyant-travel/auth/runtime-contributor": ["../auth/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/auth/server": ["../auth/dist/server.d.ts"],
+      "@voyant-travel/auth/team-management-runtime-port": [
+        "../auth/dist/team-management-runtime-port.d.ts"
+      ],
+      "@voyant-travel/auth/tools": ["../auth/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/auth/voyant": ["../auth/dist/voyant.d.ts"],
+      "@voyant-travel/auth/workspace": ["../auth/dist/workspace.d.ts"],
+      "@voyant-travel/bookings": ["../bookings/dist/index.d.ts"],
+      "@voyant-travel/bookings-contracts": ["../bookings-contracts/dist/index.d.ts"],
+      "@voyant-travel/bookings-contracts/amendments": [
+        "../bookings-contracts/dist/amendments.d.ts"
+      ],
+      "@voyant-travel/bookings-contracts/booking-actions": [
+        "../bookings-contracts/dist/booking-actions.d.ts"
+      ],
+      "@voyant-travel/bookings-contracts/traveler-schemas": [
+        "../bookings-contracts/dist/traveler-schemas.d.ts"
+      ],
+      "@voyant-travel/bookings-contracts/validation": [
+        "../bookings-contracts/dist/validation.d.ts"
+      ],
+      "@voyant-travel/bookings-react": ["../bookings-react/dist/index.d.ts"],
+      "@voyant-travel/bookings-react/admin": ["../bookings-react/dist/admin/index.d.ts"],
+      "@voyant-travel/bookings-react/admin/*": ["../bookings-react/dist/admin/*.d.ts"],
+      "@voyant-travel/bookings-react/client": ["../bookings-react/dist/client.d.ts"],
+      "@voyant-travel/bookings-react/components/*": ["../bookings-react/dist/components/*.d.ts"],
+      "@voyant-travel/bookings-react/extras": ["../bookings-react/dist/extras.d.ts"],
+      "@voyant-travel/bookings-react/hooks": ["../bookings-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/bookings-react/i18n": ["../bookings-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/bookings-react/i18n/en": ["../bookings-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/bookings-react/i18n/ro": ["../bookings-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/bookings-react/journey": ["../bookings-react/dist/journey/index.d.ts"],
+      "@voyant-travel/bookings-react/provider": ["../bookings-react/dist/provider.d.ts"],
+      "@voyant-travel/bookings-react/public-api": ["../bookings-react/dist/public-api/index.d.ts"],
+      "@voyant-travel/bookings-react/query-keys": ["../bookings-react/dist/query-keys.d.ts"],
+      "@voyant-travel/bookings-react/requirements": [
+        "../bookings-react/dist/requirements/index.d.ts"
+      ],
+      "@voyant-travel/bookings-react/requirements/client": [
+        "../bookings-react/dist/requirements/client.d.ts"
+      ],
+      "@voyant-travel/bookings-react/requirements/components/*": [
+        "../bookings-react/dist/requirements/components/*.d.ts"
+      ],
+      "@voyant-travel/bookings-react/requirements/hooks": [
+        "../bookings-react/dist/requirements/hooks/index.d.ts"
+      ],
+      "@voyant-travel/bookings-react/requirements/i18n": [
+        "../bookings-react/dist/requirements/i18n/index.d.ts"
+      ],
+      "@voyant-travel/bookings-react/requirements/i18n/en": [
+        "../bookings-react/dist/requirements/i18n/en.d.ts"
+      ],
+      "@voyant-travel/bookings-react/requirements/i18n/ro": [
+        "../bookings-react/dist/requirements/i18n/ro.d.ts"
+      ],
+      "@voyant-travel/bookings-react/requirements/provider": [
+        "../bookings-react/dist/requirements/provider.d.ts"
+      ],
+      "@voyant-travel/bookings-react/requirements/query-keys": [
+        "../bookings-react/dist/requirements/query-keys.d.ts"
+      ],
+      "@voyant-travel/bookings-react/requirements/ui": [
+        "../bookings-react/dist/requirements/ui.d.ts"
+      ],
+      "@voyant-travel/bookings-react/ui": ["../bookings-react/dist/ui.d.ts"],
+      "@voyant-travel/bookings/action-ledger-capabilities": [
+        "../bookings/dist/action-ledger-capabilities.d.ts"
+      ],
+      "@voyant-travel/bookings/action-ledger-drift": ["../bookings/dist/action-ledger-drift.d.ts"],
+      "@voyant-travel/bookings/action-ledger-drift-remediation": [
+        "../bookings/dist/action-ledger-drift-remediation.d.ts"
+      ],
+      "@voyant-travel/bookings/booking-create-command-domain": [
+        "../bookings/dist/booking-create-command-domain.d.ts"
+      ],
+      "@voyant-travel/bookings/cancellation-consequences": [
+        "../bookings/dist/cancellation-consequences.d.ts"
+      ],
+      "@voyant-travel/bookings/checkout-capability": ["../bookings/dist/checkout-capability.d.ts"],
+      "@voyant-travel/bookings/customer-access": ["../bookings/dist/customer-access.d.ts"],
+      "@voyant-travel/bookings/customer-access-claims": [
+        "../bookings/dist/customer-access-claims.d.ts"
+      ],
+      "@voyant-travel/bookings/extensions/suppliers": [
+        "../bookings/dist/extensions/suppliers.d.ts"
+      ],
+      "@voyant-travel/bookings/extras": ["../bookings/dist/extras.d.ts"],
+      "@voyant-travel/bookings/extras/validation": ["../bookings/dist/extras/validation.d.ts"],
+      "@voyant-travel/bookings/guest-booking-guard": ["../bookings/dist/guest-booking-guard.d.ts"],
+      "@voyant-travel/bookings/inquiry-intake-runtime-port": [
+        "../bookings/dist/inquiry-intake-runtime-port.d.ts"
+      ],
+      "@voyant-travel/bookings/inquiry/ports": ["../bookings/dist/inquiry/ports.d.ts"],
+      "@voyant-travel/bookings/legacy-customer-access-backfill": [
+        "../bookings/dist/legacy-customer-access-backfill.d.ts"
+      ],
+      "@voyant-travel/bookings/legacy-inquiry-read-runtime-port": [
+        "../bookings/dist/legacy-inquiry-read-runtime-port.d.ts"
+      ],
+      "@voyant-travel/bookings/linkables": ["../bookings/dist/linkables.d.ts"],
+      "@voyant-travel/bookings/pii": ["../bookings/dist/pii.d.ts"],
+      "@voyant-travel/bookings/pricing-assignment": ["../bookings/dist/pricing-assignment.d.ts"],
+      "@voyant-travel/bookings/public-routes": ["../bookings/dist/routes-public.d.ts"],
+      "@voyant-travel/bookings/public-validation": ["../bookings/dist/validation-public.d.ts"],
+      "@voyant-travel/bookings/reporting": ["../bookings/dist/reporting.d.ts"],
+      "@voyant-travel/bookings/requirements": ["../bookings/dist/requirements/index.d.ts"],
+      "@voyant-travel/bookings/requirements/public-routes": [
+        "../bookings/dist/requirements/routes-public.d.ts"
+      ],
+      "@voyant-travel/bookings/requirements/routes": ["../bookings/dist/requirements/routes.d.ts"],
+      "@voyant-travel/bookings/requirements/schema": ["../bookings/dist/requirements/schema.d.ts"],
+      "@voyant-travel/bookings/requirements/validation": [
+        "../bookings/dist/requirements/validation.d.ts"
+      ],
+      "@voyant-travel/bookings/reservation-plans": ["../bookings/dist/reservation-plans.d.ts"],
+      "@voyant-travel/bookings/routes": ["../bookings/dist/routes.d.ts"],
+      "@voyant-travel/bookings/runtime-contributor": ["../bookings/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/bookings/runtime-port": ["../bookings/dist/runtime-port.d.ts"],
+      "@voyant-travel/bookings/schema": ["../bookings/dist/schema.d.ts"],
+      "@voyant-travel/bookings/service-sourced-commitment": [
+        "../bookings/dist/service-sourced-commitment.d.ts"
+      ],
+      "@voyant-travel/bookings/status": ["../bookings/dist/status.d.ts"],
+      "@voyant-travel/bookings/status-dispatch": ["../bookings/dist/status-dispatch.d.ts"],
+      "@voyant-travel/bookings/tools": ["../bookings/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/bookings/validation": ["../bookings/dist/validation.d.ts"],
+      "@voyant-travel/bookings/voyant": ["../bookings/dist/voyant.d.ts"],
+      "@voyant-travel/catalog": ["../catalog/dist/index.d.ts"],
+      "@voyant-travel/catalog-authoring": ["../catalog-authoring/dist/index.d.ts"],
+      "@voyant-travel/catalog-authoring/extension": ["../catalog-authoring/dist/extension.d.ts"],
+      "@voyant-travel/catalog-authoring/schema": ["../catalog-authoring/dist/schema.d.ts"],
+      "@voyant-travel/catalog-authoring/spec": ["../catalog-authoring/dist/spec.d.ts"],
+      "@voyant-travel/catalog-authoring/voyant": ["../catalog-authoring/dist/voyant.d.ts"],
+      "@voyant-travel/catalog-contracts": ["../catalog-contracts/dist/index.d.ts"],
+      "@voyant-travel/catalog-contracts/adapter/booking-forwarding": [
+        "../catalog-contracts/dist/adapter/booking-forwarding.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/adapter/channel-push-contracts": [
+        "../catalog-contracts/dist/adapter/channel-push-contracts.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/adapter/contract": [
+        "../catalog-contracts/dist/adapter/contract.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/adapter/provider-contracts": [
+        "../catalog-contracts/dist/adapter/provider-contracts.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/adapter/schemas": [
+        "../catalog-contracts/dist/adapter/schemas.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/ancillary-contracts": [
+        "../catalog-contracts/dist/booking-engine/ancillary-contracts.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/contracts": [
+        "../catalog-contracts/dist/booking-engine/contracts.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/lifecycle-conformance": [
+        "../catalog-contracts/dist/booking-engine/lifecycle-conformance.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/preview-contracts": [
+        "../catalog-contracts/dist/booking-engine/preview-contracts.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/pricing-contracts": [
+        "../catalog-contracts/dist/booking-engine/pricing-contracts.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/promotions-contract": [
+        "../catalog-contracts/dist/booking-engine/promotions-contract.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/requirements-contracts": [
+        "../catalog-contracts/dist/booking-engine/requirements-contracts.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/requirements-defaults": [
+        "../catalog-contracts/dist/booking-engine/requirements-defaults.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/requirements-validation": [
+        "../catalog-contracts/dist/booking-engine/requirements-validation.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/selection-contracts": [
+        "../catalog-contracts/dist/booking-engine/selection-contracts.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/session-contracts": [
+        "../catalog-contracts/dist/booking-engine/session-contracts.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/booking-engine/supplier-operations": [
+        "../catalog-contracts/dist/booking-engine/supplier-operations.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/content": ["../catalog-contracts/dist/content.d.ts"],
+      "@voyant-travel/catalog-contracts/contract": ["../catalog-contracts/dist/contract.d.ts"],
+      "@voyant-travel/catalog-contracts/drift/events": [
+        "../catalog-contracts/dist/drift/events.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/indexer/conformance": [
+        "../catalog-contracts/dist/indexer/conformance.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/indexer/contract": [
+        "../catalog-contracts/dist/indexer/contract.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/presentation-money": [
+        "../catalog-contracts/dist/presentation-money.d.ts"
+      ],
+      "@voyant-travel/catalog-contracts/provenance": ["../catalog-contracts/dist/provenance.d.ts"],
+      "@voyant-travel/catalog-contracts/snapshot": ["../catalog-contracts/dist/snapshot.d.ts"],
+      "@voyant-travel/catalog-react": ["../catalog-react/dist/index.d.ts"],
+      "@voyant-travel/catalog-react/admin": ["../catalog-react/dist/admin/index.d.ts"],
+      "@voyant-travel/catalog-react/booking-engine": [
+        "../catalog-react/dist/booking-engine/index.d.ts"
+      ],
+      "@voyant-travel/catalog-react/client": ["../catalog-react/dist/client.d.ts"],
+      "@voyant-travel/catalog-react/components/*": ["../catalog-react/dist/components/*.d.ts"],
+      "@voyant-travel/catalog-react/hooks": ["../catalog-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/catalog-react/i18n": ["../catalog-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/catalog-react/i18n/en": ["../catalog-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/catalog-react/i18n/ro": ["../catalog-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/catalog-react/provider": ["../catalog-react/dist/provider.d.ts"],
+      "@voyant-travel/catalog-react/public-api": ["../catalog-react/dist/public-api/index.d.ts"],
+      "@voyant-travel/catalog-react/ui": ["../catalog-react/dist/ui.d.ts"],
+      "@voyant-travel/catalog/adapter/contract": ["../catalog/dist/adapter/contract.d.ts"],
+      "@voyant-travel/catalog/adapter/schemas": ["../catalog/dist/adapter/schemas.d.ts"],
+      "@voyant-travel/catalog/api-runtime-ports": ["../catalog/dist/api-runtime-ports.d.ts"],
+      "@voyant-travel/catalog/booking-engine": ["../catalog/dist/booking-engine/index.d.ts"],
+      "@voyant-travel/catalog/booking-engine/contracts": [
+        "../catalog/dist/booking-engine/contracts.d.ts"
+      ],
+      "@voyant-travel/catalog/booking-engine/operator-routes": [
+        "../catalog/dist/booking-engine/operator-routes.d.ts"
+      ],
+      "@voyant-travel/catalog/booking-engine/schema": [
+        "../catalog/dist/booking-engine/schema.d.ts"
+      ],
+      "@voyant-travel/catalog/booking-engine/sessions": [
+        "../catalog/dist/booking-engine/sessions-service.d.ts"
+      ],
+      "@voyant-travel/catalog/booking-engine/sessions-drizzle": [
+        "../catalog/dist/booking-engine/sessions-drizzle.d.ts"
+      ],
+      "@voyant-travel/catalog/booking-engine/sessions-routes": [
+        "../catalog/dist/booking-engine/sessions-routes.d.ts"
+      ],
+      "@voyant-travel/catalog/booking-engine/sessions-schema": [
+        "../catalog/dist/booking-engine/sessions-schema.d.ts"
+      ],
+      "@voyant-travel/catalog/booking-engine/supplier-operations": [
+        "../catalog/dist/booking-engine/supplier-operations.d.ts"
+      ],
+      "@voyant-travel/catalog/booking-session-created-analytics-subscriber": [
+        "../catalog/dist/booking-session-created-analytics-subscriber.d.ts"
+      ],
+      "@voyant-travel/catalog/booking-session-maintenance-job": [
+        "../catalog/dist/booking-session-maintenance-job.d.ts"
+      ],
+      "@voyant-travel/catalog/booking-snapshot-subscriber": [
+        "../catalog/dist/booking-snapshot-subscriber-runtime.d.ts"
+      ],
+      "@voyant-travel/catalog/catalog-runtime": ["../catalog/dist/runtime/catalog-runtime.d.ts"],
+      "@voyant-travel/catalog/composite-booking-session-runtime-port": [
+        "../catalog/dist/composite-booking-session-runtime-port.d.ts"
+      ],
+      "@voyant-travel/catalog/contract": ["../catalog/dist/contract.d.ts"],
+      "@voyant-travel/catalog/drift/events": ["../catalog/dist/drift/events.d.ts"],
+      "@voyant-travel/catalog/embeddings/contract": ["../catalog/dist/embeddings/contract.d.ts"],
+      "@voyant-travel/catalog/embeddings/gemini": ["../catalog/dist/embeddings/gemini.d.ts"],
+      "@voyant-travel/catalog/embeddings/model-registry": [
+        "../catalog/dist/embeddings/model-registry.d.ts"
+      ],
+      "@voyant-travel/catalog/embeddings/openai": ["../catalog/dist/embeddings/openai.d.ts"],
+      "@voyant-travel/catalog/events/taxonomy": ["../catalog/dist/events/taxonomy.d.ts"],
+      "@voyant-travel/catalog/graph-runtime": ["../catalog/dist/graph-runtime.d.ts"],
+      "@voyant-travel/catalog/index-subscribers": ["../catalog/dist/index-subscriber-runtime.d.ts"],
+      "@voyant-travel/catalog/indexer/postgres": ["../catalog/dist/indexer/postgres.d.ts"],
+      "@voyant-travel/catalog/indexer/postgres-provider": [
+        "../catalog/dist/indexer/postgres-provider.d.ts"
+      ],
+      "@voyant-travel/catalog/indexer/provider": ["../catalog/dist/indexer/provider.d.ts"],
+      "@voyant-travel/catalog/indexer/reconciliation-node": [
+        "../catalog/dist/indexer/reconciliation-node.d.ts"
+      ],
+      "@voyant-travel/catalog/indexer/relevance": ["../catalog/dist/indexer/relevance.d.ts"],
+      "@voyant-travel/catalog/indexer/typesense": ["../catalog/dist/indexer/typesense.d.ts"],
+      "@voyant-travel/catalog/indexer/typesense-provider": [
+        "../catalog/dist/indexer/typesense-provider.d.ts"
+      ],
+      "@voyant-travel/catalog/inquiry-booking-session-runtime-port": [
+        "../catalog/dist/inquiry-booking-session-runtime-port.d.ts"
+      ],
+      "@voyant-travel/catalog/inquiry/ports": ["../catalog/dist/inquiry/ports.d.ts"],
+      "@voyant-travel/catalog/offers": ["../catalog/dist/offers/operator-routes.d.ts"],
+      "@voyant-travel/catalog/overlay/resolver": ["../catalog/dist/overlay/resolver.d.ts"],
+      "@voyant-travel/catalog/overlay/schema": ["../catalog/dist/overlay/schema.d.ts"],
+      "@voyant-travel/catalog/personal-buyer-person-runtime-port": [
+        "../catalog/dist/personal-buyer-person-runtime-port.d.ts"
+      ],
+      "@voyant-travel/catalog/ports": ["../catalog/dist/runtime-contracts.d.ts"],
+      "@voyant-travel/catalog/presentation-subjects": [
+        "../catalog/dist/presentation-subjects.d.ts"
+      ],
+      "@voyant-travel/catalog/projection-runtime": ["../catalog/dist/projection-runtime.d.ts"],
+      "@voyant-travel/catalog/provenance": ["../catalog/dist/provenance.d.ts"],
+      "@voyant-travel/catalog/reindex-job": ["../catalog/dist/reindex-job.d.ts"],
+      "@voyant-travel/catalog/runtime-contracts": ["../catalog/dist/runtime-contracts.d.ts"],
+      "@voyant-travel/catalog/runtime-contributor": ["../catalog/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/catalog/runtime-port": ["../catalog/dist/content-runtime-port.d.ts"],
+      "@voyant-travel/catalog/runtime-support": ["../catalog/dist/runtime-support.d.ts"],
+      "@voyant-travel/catalog/schema": ["../catalog/dist/schema.d.ts"],
+      "@voyant-travel/catalog/schema-sourced-entries": [
+        "../catalog/dist/schema-sourced-entries.d.ts"
+      ],
+      "@voyant-travel/catalog/search/federate": ["../catalog/dist/search/federate.d.ts"],
+      "@voyant-travel/catalog/search/presentation-money": [
+        "../catalog/dist/search/presentation-money.d.ts"
+      ],
+      "@voyant-travel/catalog/search/rerank": ["../catalog/dist/search/rerank.d.ts"],
+      "@voyant-travel/catalog/search/routes": ["../catalog/dist/search/routes.d.ts"],
+      "@voyant-travel/catalog/search/semantic": ["../catalog/dist/search/semantic.d.ts"],
+      "@voyant-travel/catalog/services/content": ["../catalog/dist/services/content-service.d.ts"],
+      "@voyant-travel/catalog/services/indexer": ["../catalog/dist/services/indexer-service.d.ts"],
+      "@voyant-travel/catalog/services/overlay": ["../catalog/dist/services/overlay-service.d.ts"],
+      "@voyant-travel/catalog/services/snapshot": [
+        "../catalog/dist/services/snapshot-service.d.ts"
+      ],
+      "@voyant-travel/catalog/services/sourced-entry": [
+        "../catalog/dist/services/sourced-entry-service.d.ts"
+      ],
+      "@voyant-travel/catalog/snapshot/schema": ["../catalog/dist/snapshot/schema.d.ts"],
+      "@voyant-travel/catalog/sources-sync-job": ["../catalog/dist/sources-sync-job.d.ts"],
+      "@voyant-travel/catalog/subscriber-runtime-ports": [
+        "../catalog/dist/subscriber-runtime-ports.d.ts"
+      ],
+      "@voyant-travel/catalog/tools": ["../catalog/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/catalog/voyant": ["../catalog/dist/voyant.d.ts"],
+      "@voyant-travel/charters": ["../charters/dist/index.d.ts"],
+      "@voyant-travel/charters-contracts": ["../charters-contracts/dist/index.d.ts"],
+      "@voyant-travel/charters-contracts/content-shape": [
+        "../charters-contracts/dist/content-shape.d.ts"
+      ],
+      "@voyant-travel/charters-react": ["../charters-react/dist/index.d.ts"],
+      "@voyant-travel/charters-react/client": ["../charters-react/dist/client.d.ts"],
+      "@voyant-travel/charters-react/components/*": ["../charters-react/dist/components/*.d.ts"],
+      "@voyant-travel/charters-react/hooks": ["../charters-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/charters-react/i18n": ["../charters-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/charters-react/i18n/en": ["../charters-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/charters-react/i18n/ro": ["../charters-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/charters-react/provider": ["../charters-react/dist/provider.d.ts"],
+      "@voyant-travel/charters-react/query-keys": ["../charters-react/dist/query-keys.d.ts"],
+      "@voyant-travel/charters-react/ui": ["../charters-react/dist/ui.d.ts"],
+      "@voyant-travel/charters/adapters": ["../charters/dist/adapters/index.d.ts"],
+      "@voyant-travel/charters/booking-extension": ["../charters/dist/booking-extension.d.ts"],
+      "@voyant-travel/charters/catalog-policy": ["../charters/dist/catalog-policy.d.ts"],
+      "@voyant-travel/charters/catalog-runtime-extension": [
+        "../charters/dist/catalog-runtime-extension.d.ts"
+      ],
+      "@voyant-travel/charters/content-shape": ["../charters/dist/content-shape.d.ts"],
+      "@voyant-travel/charters/public-routes": ["../charters/dist/routes-public.d.ts"],
+      "@voyant-travel/charters/requirements": ["../charters/dist/requirements.d.ts"],
+      "@voyant-travel/charters/routes": ["../charters/dist/routes.d.ts"],
+      "@voyant-travel/charters/runtime-contributor": ["../charters/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/charters/schema": ["../charters/dist/schema.d.ts"],
+      "@voyant-travel/charters/service-catalog-plane": [
+        "../charters/dist/service-catalog-plane.d.ts"
+      ],
+      "@voyant-travel/charters/service-content": ["../charters/dist/service-content.d.ts"],
+      "@voyant-travel/charters/service-content-synthesizer": [
+        "../charters/dist/service-content-synthesizer.d.ts"
+      ],
+      "@voyant-travel/charters/tools": ["../charters/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/charters/validation": ["../charters/dist/validation.d.ts"],
+      "@voyant-travel/charters/voyant": ["../charters/dist/voyant.d.ts"],
+      "@voyant-travel/commerce": ["../commerce/dist/index.d.ts"],
+      "@voyant-travel/commerce-react": ["../commerce-react/dist/index.d.ts"],
+      "@voyant-travel/commerce-react/admin": ["../commerce-react/dist/admin.d.ts"],
+      "@voyant-travel/commerce-react/i18n": ["../commerce-react/dist/i18n.d.ts"],
+      "@voyant-travel/commerce-react/markets": ["../commerce-react/dist/markets.d.ts"],
+      "@voyant-travel/commerce-react/markets/client": [
+        "../commerce-react/dist/markets/client.d.ts"
+      ],
+      "@voyant-travel/commerce-react/markets/components/*": [
+        "../commerce-react/dist/markets/components/*.d.ts"
+      ],
+      "@voyant-travel/commerce-react/markets/hooks": [
+        "../commerce-react/dist/markets/hooks/index.d.ts"
+      ],
+      "@voyant-travel/commerce-react/markets/i18n": [
+        "../commerce-react/dist/markets/i18n/index.d.ts"
+      ],
+      "@voyant-travel/commerce-react/markets/i18n/en": [
+        "../commerce-react/dist/markets/i18n/en.d.ts"
+      ],
+      "@voyant-travel/commerce-react/markets/i18n/ro": [
+        "../commerce-react/dist/markets/i18n/ro.d.ts"
+      ],
+      "@voyant-travel/commerce-react/markets/provider": [
+        "../commerce-react/dist/markets/provider.d.ts"
+      ],
+      "@voyant-travel/commerce-react/markets/query-keys": [
+        "../commerce-react/dist/markets/query-keys.d.ts"
+      ],
+      "@voyant-travel/commerce-react/markets/ui": ["../commerce-react/dist/markets/ui.d.ts"],
+      "@voyant-travel/commerce-react/pricing": ["../commerce-react/dist/pricing.d.ts"],
+      "@voyant-travel/commerce-react/pricing/client": [
+        "../commerce-react/dist/pricing/client.d.ts"
+      ],
+      "@voyant-travel/commerce-react/pricing/components/*": [
+        "../commerce-react/dist/pricing/components/*.d.ts"
+      ],
+      "@voyant-travel/commerce-react/pricing/hooks": [
+        "../commerce-react/dist/pricing/hooks/index.d.ts"
+      ],
+      "@voyant-travel/commerce-react/pricing/i18n": [
+        "../commerce-react/dist/pricing/i18n/index.d.ts"
+      ],
+      "@voyant-travel/commerce-react/pricing/i18n/en": [
+        "../commerce-react/dist/pricing/i18n/en.d.ts"
+      ],
+      "@voyant-travel/commerce-react/pricing/i18n/ro": [
+        "../commerce-react/dist/pricing/i18n/ro.d.ts"
+      ],
+      "@voyant-travel/commerce-react/pricing/provider": [
+        "../commerce-react/dist/pricing/provider.d.ts"
+      ],
+      "@voyant-travel/commerce-react/pricing/query-keys": [
+        "../commerce-react/dist/pricing/query-keys.d.ts"
+      ],
+      "@voyant-travel/commerce-react/pricing/ui": ["../commerce-react/dist/pricing/ui.d.ts"],
+      "@voyant-travel/commerce-react/promotions": ["../commerce-react/dist/promotions.d.ts"],
+      "@voyant-travel/commerce-react/promotions/admin": [
+        "../commerce-react/dist/promotions-admin.d.ts"
+      ],
+      "@voyant-travel/commerce-react/promotions/components/*": [
+        "../commerce-react/dist/promotions/*.d.ts"
+      ],
+      "@voyant-travel/commerce-react/promotions/i18n": [
+        "../commerce-react/dist/promotions/i18n/index.d.ts"
+      ],
+      "@voyant-travel/commerce-react/promotions/i18n/en": [
+        "../commerce-react/dist/promotions/i18n/en.d.ts"
+      ],
+      "@voyant-travel/commerce-react/promotions/i18n/ro": [
+        "../commerce-react/dist/promotions/i18n/ro.d.ts"
+      ],
+      "@voyant-travel/commerce-react/promotions/ui": ["../commerce-react/dist/promotions/ui.d.ts"],
+      "@voyant-travel/commerce-react/sellability": ["../commerce-react/dist/sellability.d.ts"],
+      "@voyant-travel/commerce-react/sellability/client": [
+        "../commerce-react/dist/sellability/client.d.ts"
+      ],
+      "@voyant-travel/commerce-react/sellability/components/*": [
+        "../commerce-react/dist/sellability/components/*.d.ts"
+      ],
+      "@voyant-travel/commerce-react/sellability/hooks": [
+        "../commerce-react/dist/sellability/hooks/index.d.ts"
+      ],
+      "@voyant-travel/commerce-react/sellability/i18n": [
+        "../commerce-react/dist/sellability/i18n/index.d.ts"
+      ],
+      "@voyant-travel/commerce-react/sellability/i18n/en": [
+        "../commerce-react/dist/sellability/i18n/en.d.ts"
+      ],
+      "@voyant-travel/commerce-react/sellability/i18n/ro": [
+        "../commerce-react/dist/sellability/i18n/ro.d.ts"
+      ],
+      "@voyant-travel/commerce-react/sellability/provider": [
+        "../commerce-react/dist/sellability/provider.d.ts"
+      ],
+      "@voyant-travel/commerce-react/sellability/query-keys": [
+        "../commerce-react/dist/sellability/query-keys.d.ts"
+      ],
+      "@voyant-travel/commerce-react/sellability/ui": [
+        "../commerce-react/dist/sellability/ui.d.ts"
+      ],
+      "@voyant-travel/commerce/catalog-checkout-subscribers": [
+        "../commerce/dist/checkout/subscriber-runtime.d.ts"
+      ],
+      "@voyant-travel/commerce/catalog-runtime-extension": [
+        "../commerce/dist/catalog-runtime-extension.d.ts"
+      ],
+      "@voyant-travel/commerce/checkout": ["../commerce/dist/checkout/index.d.ts"],
+      "@voyant-travel/commerce/checkout/ancillary-ports": [
+        "../commerce/dist/checkout/ancillary-ports.d.ts"
+      ],
+      "@voyant-travel/commerce/promotion-boundary-job": [
+        "../commerce/dist/promotions/job-boundary-scheduler.d.ts"
+      ],
+      "@voyant-travel/commerce/promotion-redemption-subscriber": [
+        "../commerce/dist/promotions/subscriber-runtime.d.ts"
+      ],
+      "@voyant-travel/commerce/promotion-reindex-job": [
+        "../commerce/dist/promotions/reindex-job.d.ts"
+      ],
+      "@voyant-travel/commerce/promotion-reindex-subscriber": [
+        "../commerce/dist/promotions/reindex-subscriber.d.ts"
+      ],
+      "@voyant-travel/commerce/runtime-contributor": ["../commerce/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/commerce/runtime-port": ["../commerce/dist/runtime-port.d.ts"],
+      "@voyant-travel/commerce/schema": ["../commerce/dist/schema.d.ts"],
+      "@voyant-travel/commerce/tools": ["../commerce/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/commerce/validation": ["../commerce/dist/validation.d.ts"],
+      "@voyant-travel/commerce/voyant": ["../commerce/dist/voyant.d.ts"],
+      "@voyant-travel/core": ["../core/dist/index.d.ts"],
+      "@voyant-travel/core/analytics": ["../core/dist/analytics.d.ts"],
+      "@voyant-travel/core/container": ["../core/dist/container.d.ts"],
+      "@voyant-travel/core/custom-fields": ["../core/dist/custom-fields.d.ts"],
+      "@voyant-travel/core/document-rendering": ["../core/dist/document-rendering.d.ts"],
+      "@voyant-travel/core/env": ["../core/dist/env.d.ts"],
+      "@voyant-travel/core/events": ["../core/dist/events.d.ts"],
+      "@voyant-travel/core/hooks": ["../core/dist/hooks.d.ts"],
+      "@voyant-travel/core/links": ["../core/dist/links.d.ts"],
+      "@voyant-travel/core/locking": ["../core/dist/locking.d.ts"],
+      "@voyant-travel/core/module": ["../core/dist/module.d.ts"],
+      "@voyant-travel/core/plugin": ["../core/dist/plugin.d.ts"],
+      "@voyant-travel/core/project": ["../core/dist/project.d.ts"],
+      "@voyant-travel/core/query": ["../core/dist/query.d.ts"],
+      "@voyant-travel/core/registry": ["../core/dist/registry.d.ts"],
+      "@voyant-travel/core/runtime-port": ["../core/dist/runtime-port.d.ts"],
+      "@voyant-travel/core/saga": ["../core/dist/saga.d.ts"],
+      "@voyant-travel/cruises": ["../cruises/dist/index.d.ts"],
+      "@voyant-travel/cruises-contracts": ["../cruises-contracts/dist/index.d.ts"],
+      "@voyant-travel/cruises-contracts/cabin-features": [
+        "../cruises-contracts/dist/cabin-features.d.ts"
+      ],
+      "@voyant-travel/cruises-contracts/content-shape": [
+        "../cruises-contracts/dist/content-shape.d.ts"
+      ],
+      "@voyant-travel/cruises-react": ["../cruises-react/dist/index.d.ts"],
+      "@voyant-travel/cruises-react/admin": ["../cruises-react/dist/admin/index.d.ts"],
+      "@voyant-travel/cruises-react/client": ["../cruises-react/dist/client.d.ts"],
+      "@voyant-travel/cruises-react/components/*": ["../cruises-react/dist/components/*.d.ts"],
+      "@voyant-travel/cruises-react/hooks": ["../cruises-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/cruises-react/i18n": ["../cruises-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/cruises-react/i18n/en": ["../cruises-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/cruises-react/i18n/ro": ["../cruises-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/cruises-react/provider": ["../cruises-react/dist/provider.d.ts"],
+      "@voyant-travel/cruises-react/public-api": ["../cruises-react/dist/public-api/index.d.ts"],
+      "@voyant-travel/cruises-react/query-keys": ["../cruises-react/dist/query-keys.d.ts"],
+      "@voyant-travel/cruises-react/ui": ["../cruises-react/dist/ui.d.ts"],
+      "@voyant-travel/cruises/adapters": ["../cruises/dist/adapters/index.d.ts"],
+      "@voyant-travel/cruises/booking-engine": ["../cruises/dist/booking-engine/index.d.ts"],
+      "@voyant-travel/cruises/booking-engine/runtime": [
+        "../cruises/dist/booking-engine/runtime.d.ts"
+      ],
+      "@voyant-travel/cruises/booking-extension": ["../cruises/dist/booking-extension.d.ts"],
+      "@voyant-travel/cruises/catalog-policy": ["../cruises/dist/catalog-policy.d.ts"],
+      "@voyant-travel/cruises/catalog-policy-cabins": [
+        "../cruises/dist/catalog-policy-cabins.d.ts"
+      ],
+      "@voyant-travel/cruises/catalog-policy-ships": ["../cruises/dist/catalog-policy-ships.d.ts"],
+      "@voyant-travel/cruises/catalog-runtime-extension": [
+        "../cruises/dist/catalog-runtime-extension.d.ts"
+      ],
+      "@voyant-travel/cruises/content-shape": ["../cruises/dist/content-shape.d.ts"],
+      "@voyant-travel/cruises/external-refresh-job": ["../cruises/dist/external-refresh-job.d.ts"],
+      "@voyant-travel/cruises/graph-runtime": ["../cruises/dist/graph-runtime.d.ts"],
+      "@voyant-travel/cruises/payment-policy-runtime": [
+        "../cruises/dist/payment-policy-runtime.d.ts"
+      ],
+      "@voyant-travel/cruises/public-routes": ["../cruises/dist/routes-public.d.ts"],
+      "@voyant-travel/cruises/requirements": ["../cruises/dist/requirements.d.ts"],
+      "@voyant-travel/cruises/routes": ["../cruises/dist/routes.d.ts"],
+      "@voyant-travel/cruises/routes-content": ["../cruises/dist/routes-content.d.ts"],
+      "@voyant-travel/cruises/runtime-contributor": ["../cruises/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/cruises/runtime-port": ["../cruises/dist/runtime-port.d.ts"],
+      "@voyant-travel/cruises/schema": ["../cruises/dist/schema.d.ts"],
+      "@voyant-travel/cruises/service-catalog-plane": [
+        "../cruises/dist/service-catalog-plane.d.ts"
+      ],
+      "@voyant-travel/cruises/service-catalog-plane-cabins": [
+        "../cruises/dist/service-catalog-plane-cabins.d.ts"
+      ],
+      "@voyant-travel/cruises/service-content": ["../cruises/dist/service-content.d.ts"],
+      "@voyant-travel/cruises/service-content-synthesizer": [
+        "../cruises/dist/service-content-synthesizer.d.ts"
+      ],
+      "@voyant-travel/cruises/service-external-refresh": [
+        "../cruises/dist/service-external-refresh.d.ts"
+      ],
+      "@voyant-travel/cruises/service-presentation-subjects": [
+        "../cruises/dist/service-presentation-subjects.d.ts"
+      ],
+      "@voyant-travel/cruises/service-pricing": ["../cruises/dist/service-pricing.d.ts"],
+      "@voyant-travel/cruises/tools": ["../cruises/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/cruises/validation": ["../cruises/dist/validation.d.ts"],
+      "@voyant-travel/cruises/voyant": ["../cruises/dist/voyant.d.ts"],
+      "@voyant-travel/custom-fields": ["../custom-fields/dist/index.d.ts"],
+      "@voyant-travel/custom-fields-contracts": ["../custom-fields-contracts/dist/index.d.ts"],
+      "@voyant-travel/custom-fields-react": ["../custom-fields-react/dist/index.d.ts"],
+      "@voyant-travel/custom-fields-react/admin": ["../custom-fields-react/dist/admin.d.ts"],
+      "@voyant-travel/custom-fields-react/hooks": ["../custom-fields-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/custom-fields-react/i18n": ["../custom-fields-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/custom-fields-react/i18n/en": ["../custom-fields-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/custom-fields-react/i18n/ro": ["../custom-fields-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/custom-fields-react/query-keys": [
+        "../custom-fields-react/dist/query-keys.d.ts"
+      ],
+      "@voyant-travel/custom-fields-react/query-options": [
+        "../custom-fields-react/dist/query-options.d.ts"
+      ],
+      "@voyant-travel/custom-fields/api-runtime": ["../custom-fields/dist/api-runtime.d.ts"],
+      "@voyant-travel/custom-fields/contracts": ["../custom-fields/dist/contracts.d.ts"],
+      "@voyant-travel/custom-fields/routes": ["../custom-fields/dist/routes.d.ts"],
+      "@voyant-travel/custom-fields/runtime-contributor": [
+        "../custom-fields/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/custom-fields/schema": ["../custom-fields/dist/schema.d.ts"],
+      "@voyant-travel/custom-fields/target-capabilities": [
+        "../custom-fields/dist/target-capabilities.d.ts"
+      ],
+      "@voyant-travel/custom-fields/voyant": ["../custom-fields/dist/voyant.d.ts"],
+      "@voyant-travel/db": ["../db/dist/index.d.ts"],
+      "@voyant-travel/db/aggregate-snapshots": ["../db/dist/aggregate-snapshots.d.ts"],
+      "@voyant-travel/db/booking-finance-fence": ["../db/dist/booking-finance-fence.d.ts"],
+      "@voyant-travel/db/columns": ["../db/dist/columns/index.d.ts"],
+      "@voyant-travel/db/crud": ["../db/dist/crud.d.ts"],
+      "@voyant-travel/db/helpers": ["../db/dist/helpers.d.ts"],
+      "@voyant-travel/db/lib": ["../db/dist/lib/index.d.ts"],
+      "@voyant-travel/db/lib/typeid": ["../db/dist/lib/typeid.d.ts"],
+      "@voyant-travel/db/lib/typeid-column": ["../db/dist/lib/typeid-column.d.ts"],
+      "@voyant-travel/db/links": ["../db/dist/links.d.ts"],
+      "@voyant-travel/db/operators": ["../db/dist/operators.d.ts"],
+      "@voyant-travel/db/outbox": ["../db/dist/outbox.d.ts"],
+      "@voyant-travel/db/outbox-job": ["../db/dist/outbox-job.d.ts"],
+      "@voyant-travel/db/primitives": ["../db/dist/primitives/index.d.ts"],
+      "@voyant-travel/db/primitives/*": ["../db/dist/primitives/*.d.ts"],
+      "@voyant-travel/db/queries": ["../db/dist/queries/index.d.ts"],
+      "@voyant-travel/db/runtime": ["../db/dist/runtime/index.d.ts"],
+      "@voyant-travel/db/runtime-contributor": ["../db/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/db/schema": ["../db/dist/schema/index.d.ts"],
+      "@voyant-travel/db/schema/*": ["../db/dist/schema/*.d.ts"],
+      "@voyant-travel/db/schema/00_ensure_schemas": ["../db/dist/schema/00_ensure_schemas.d.ts"],
+      "@voyant-travel/db/schema/aggregate-snapshots": [
+        "../db/dist/schema/aggregate-snapshots.d.ts"
+      ],
+      "@voyant-travel/db/schema/iam": ["../db/dist/schema/iam/index.d.ts"],
+      "@voyant-travel/db/schema/iam/*": ["../db/dist/schema/iam/*.d.ts"],
+      "@voyant-travel/db/schema/iam/apikey": ["../db/dist/schema/iam/apikey.d.ts"],
+      "@voyant-travel/db/schema/iam/auth": ["../db/dist/schema/iam/auth.d.ts"],
+      "@voyant-travel/db/schema/iam/cloud_auth": ["../db/dist/schema/iam/cloud_auth.d.ts"],
+      "@voyant-travel/db/schema/iam/customer_auth": ["../db/dist/schema/iam/customer_auth.d.ts"],
+      "@voyant-travel/db/schema/iam/customer_profiles": [
+        "../db/dist/schema/iam/customer_profiles.d.ts"
+      ],
+      "@voyant-travel/db/schema/iam/invitations": ["../db/dist/schema/iam/invitations.d.ts"],
+      "@voyant-travel/db/schema/iam/kms": ["../db/dist/schema/iam/kms.d.ts"],
+      "@voyant-travel/db/schema/iam/mcp": ["../db/dist/schema/iam/mcp.d.ts"],
+      "@voyant-travel/db/schema/iam/oauth_provider": ["../db/dist/schema/iam/oauth_provider.d.ts"],
+      "@voyant-travel/db/schema/iam/public-api": ["../db/dist/schema/iam/public-api.d.ts"],
+      "@voyant-travel/db/schema/iam/roles": ["../db/dist/schema/iam/roles.d.ts"],
+      "@voyant-travel/db/schema/iam/user_profiles": ["../db/dist/schema/iam/user_profiles.d.ts"],
+      "@voyant-travel/db/schema/infra": ["../db/dist/schema/infra/index.d.ts"],
+      "@voyant-travel/db/schema/infra/*": ["../db/dist/schema/infra/*.d.ts"],
+      "@voyant-travel/db/schema/infra/domains": ["../db/dist/schema/infra/domains.d.ts"],
+      "@voyant-travel/db/schema/infra/email_domain_records": [
+        "../db/dist/schema/infra/email_domain_records.d.ts"
+      ],
+      "@voyant-travel/db/schema/infra/event_outbox": ["../db/dist/schema/infra/event_outbox.d.ts"],
+      "@voyant-travel/db/schema/infra/fixed_window_rate_limits": [
+        "../db/dist/schema/infra/fixed_window_rate_limits.d.ts"
+      ],
+      "@voyant-travel/db/schema/infra/idempotency_keys": [
+        "../db/dist/schema/infra/idempotency_keys.d.ts"
+      ],
+      "@voyant-travel/db/schema/infra/kv_store": ["../db/dist/schema/infra/kv_store.d.ts"],
+      "@voyant-travel/db/schema/infra/public_document_delivery_grants": [
+        "../db/dist/schema/infra/public_document_delivery_grants.d.ts"
+      ],
+      "@voyant-travel/db/schema/infra/rate_limit_buckets": [
+        "../db/dist/schema/infra/rate_limit_buckets.d.ts"
+      ],
+      "@voyant-travel/db/schema/infra/webhook_deliveries": [
+        "../db/dist/schema/infra/webhook_deliveries.d.ts"
+      ],
+      "@voyant-travel/db/schema/infra/webhook_subscriptions": [
+        "../db/dist/schema/infra/webhook_subscriptions.d.ts"
+      ],
+      "@voyant-travel/db/schema/infra/write_intents": [
+        "../db/dist/schema/infra/write_intents.d.ts"
+      ],
+      "@voyant-travel/db/schema/voyant/*": ["../db/dist/schema/voyant/*.d.ts"],
+      "@voyant-travel/db/schema/voyant/bookings": ["../db/dist/schema/voyant/bookings.d.ts"],
+      "@voyant-travel/db/schema/voyant/finance": ["../db/dist/schema/voyant/finance.d.ts"],
+      "@voyant-travel/db/test-utils": ["../db/dist/test-utils.d.ts"],
+      "@voyant-travel/db/transaction": ["../db/dist/transaction.d.ts"],
+      "@voyant-travel/db/transaction-capability": ["../db/dist/transaction-capability.d.ts"],
+      "@voyant-travel/db/types": ["../db/dist/types.d.ts"],
+      "@voyant-travel/db/utils": ["../db/dist/utils.d.ts"],
+      "@voyant-travel/db/voyant": ["../db/dist/voyant.d.ts"],
+      "@voyant-travel/db/write-intents": ["../db/dist/write-intents.d.ts"],
+      "@voyant-travel/distribution": ["../distribution/dist/index.d.ts"],
+      "@voyant-travel/distribution-react": ["../distribution-react/dist/index.d.ts"],
+      "@voyant-travel/distribution-react/admin": ["../distribution-react/dist/admin/index.d.ts"],
+      "@voyant-travel/distribution-react/client": ["../distribution-react/dist/client.d.ts"],
+      "@voyant-travel/distribution-react/components/*": [
+        "../distribution-react/dist/components/*.d.ts"
+      ],
+      "@voyant-travel/distribution-react/external-refs": [
+        "../distribution-react/dist/external-refs/index.d.ts"
+      ],
+      "@voyant-travel/distribution-react/external-refs/client": [
+        "../distribution-react/dist/external-refs/client.d.ts"
+      ],
+      "@voyant-travel/distribution-react/external-refs/components/*": [
+        "../distribution-react/dist/external-refs/components/*.d.ts"
+      ],
+      "@voyant-travel/distribution-react/external-refs/hooks": [
+        "../distribution-react/dist/external-refs/hooks/index.d.ts"
+      ],
+      "@voyant-travel/distribution-react/external-refs/i18n": [
+        "../distribution-react/dist/external-refs/i18n/index.d.ts"
+      ],
+      "@voyant-travel/distribution-react/external-refs/i18n/en": [
+        "../distribution-react/dist/external-refs/i18n/en.d.ts"
+      ],
+      "@voyant-travel/distribution-react/external-refs/i18n/ro": [
+        "../distribution-react/dist/external-refs/i18n/ro.d.ts"
+      ],
+      "@voyant-travel/distribution-react/external-refs/provider": [
+        "../distribution-react/dist/external-refs/provider.d.ts"
+      ],
+      "@voyant-travel/distribution-react/external-refs/query-keys": [
+        "../distribution-react/dist/external-refs/query-keys.d.ts"
+      ],
+      "@voyant-travel/distribution-react/external-refs/ui": [
+        "../distribution-react/dist/external-refs/ui.d.ts"
+      ],
+      "@voyant-travel/distribution-react/hooks": ["../distribution-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/distribution-react/i18n": ["../distribution-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/distribution-react/i18n/en": ["../distribution-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/distribution-react/i18n/ro": ["../distribution-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/distribution-react/provider": ["../distribution-react/dist/provider.d.ts"],
+      "@voyant-travel/distribution-react/query-keys": [
+        "../distribution-react/dist/query-keys.d.ts"
+      ],
+      "@voyant-travel/distribution-react/suppliers": [
+        "../distribution-react/dist/suppliers/index.d.ts"
+      ],
+      "@voyant-travel/distribution-react/suppliers/admin": [
+        "../distribution-react/dist/suppliers/admin/index.d.ts"
+      ],
+      "@voyant-travel/distribution-react/suppliers/client": [
+        "../distribution-react/dist/suppliers/client.d.ts"
+      ],
+      "@voyant-travel/distribution-react/suppliers/components/*": [
+        "../distribution-react/dist/suppliers/components/*.d.ts"
+      ],
+      "@voyant-travel/distribution-react/suppliers/hooks": [
+        "../distribution-react/dist/suppliers/hooks/index.d.ts"
+      ],
+      "@voyant-travel/distribution-react/suppliers/i18n": [
+        "../distribution-react/dist/suppliers/i18n/index.d.ts"
+      ],
+      "@voyant-travel/distribution-react/suppliers/i18n/en": [
+        "../distribution-react/dist/suppliers/i18n/en.d.ts"
+      ],
+      "@voyant-travel/distribution-react/suppliers/i18n/ro": [
+        "../distribution-react/dist/suppliers/i18n/ro.d.ts"
+      ],
+      "@voyant-travel/distribution-react/suppliers/provider": [
+        "../distribution-react/dist/suppliers/provider.d.ts"
+      ],
+      "@voyant-travel/distribution-react/suppliers/query-keys": [
+        "../distribution-react/dist/suppliers/query-keys.d.ts"
+      ],
+      "@voyant-travel/distribution-react/suppliers/ui": [
+        "../distribution-react/dist/suppliers/ui.d.ts"
+      ],
+      "@voyant-travel/distribution-react/ui": ["../distribution-react/dist/ui.d.ts"],
+      "@voyant-travel/distribution/catalog-runtime-extension": [
+        "../distribution/dist/catalog-runtime-extension.d.ts"
+      ],
+      "@voyant-travel/distribution/channel-push-jobs": [
+        "../distribution/dist/channel-push/jobs.d.ts"
+      ],
+      "@voyant-travel/distribution/channel-push-runtime": [
+        "../distribution/dist/channel-push/types.d.ts"
+      ],
+      "@voyant-travel/distribution/channel-push-subscribers": [
+        "../distribution/dist/channel-push/subscriber-runtime.d.ts"
+      ],
+      "@voyant-travel/distribution/linkables": ["../distribution/dist/linkables.d.ts"],
+      "@voyant-travel/distribution/mcp-runtime": ["../distribution/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/distribution/payment-policy-runtime": [
+        "../distribution/dist/payment-policy-runtime.d.ts"
+      ],
+      "@voyant-travel/distribution/publication-intent-runtime-port": [
+        "../distribution/dist/publication-intent-runtime-port.d.ts"
+      ],
+      "@voyant-travel/distribution/publication-intent-subscribers": [
+        "../distribution/dist/publication-intent-subscribers.d.ts"
+      ],
+      "@voyant-travel/distribution/publication-intent-worker": [
+        "../distribution/dist/publication-intent-worker.d.ts"
+      ],
+      "@voyant-travel/distribution/routes": ["../distribution/dist/routes.d.ts"],
+      "@voyant-travel/distribution/runtime-contributor": [
+        "../distribution/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/distribution/schema": ["../distribution/dist/schema.d.ts"],
+      "@voyant-travel/distribution/setup/publication-catalog-backfill": [
+        "../distribution/dist/publication-catalog-backfill-setup.d.ts"
+      ],
+      "@voyant-travel/distribution/setup/publication-source-backfill": [
+        "../distribution/dist/publication-source-backfill-setup.d.ts"
+      ],
+      "@voyant-travel/distribution/tools": ["../distribution/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/distribution/validation": ["../distribution/dist/validation.d.ts"],
+      "@voyant-travel/distribution/voyant": ["../distribution/dist/voyant.d.ts"],
+      "@voyant-travel/event-catalog": ["../event-catalog/dist/index.d.ts"],
+      "@voyant-travel/event-catalog-react": ["../event-catalog-react/dist/index.d.ts"],
+      "@voyant-travel/event-catalog-react/admin": ["../event-catalog-react/dist/admin.d.ts"],
+      "@voyant-travel/event-catalog-react/i18n": ["../event-catalog-react/dist/i18n.d.ts"],
+      "@voyant-travel/event-catalog/runtime": ["../event-catalog/dist/runtime.d.ts"],
+      "@voyant-travel/event-catalog/voyant": ["../event-catalog/dist/voyant.d.ts"],
+      "@voyant-travel/extras-contracts": ["../extras-contracts/dist/index.d.ts"],
+      "@voyant-travel/extras-contracts/content-shape": [
+        "../extras-contracts/dist/content-shape.d.ts"
+      ],
+      "@voyant-travel/finance": ["../finance/dist/index.d.ts"],
+      "@voyant-travel/finance-contracts": ["../finance-contracts/dist/index.d.ts"],
+      "@voyant-travel/finance-contracts/app-api": ["../finance-contracts/dist/app-api.d.ts"],
+      "@voyant-travel/finance-contracts/runtime-port": [
+        "../finance-contracts/dist/runtime-port.d.ts"
+      ],
+      "@voyant-travel/finance-contracts/travel-credits": [
+        "../finance-contracts/dist/validation-travel-credits.d.ts"
+      ],
+      "@voyant-travel/finance-contracts/validation": ["../finance-contracts/dist/validation.d.ts"],
+      "@voyant-travel/finance-react": ["../finance-react/dist/index.d.ts"],
+      "@voyant-travel/finance-react/admin": ["../finance-react/dist/admin/index.d.ts"],
+      "@voyant-travel/finance-react/checkout": ["../finance-react/dist/checkout.d.ts"],
+      "@voyant-travel/finance-react/checkout-i18n": [
+        "../finance-react/dist/checkout-i18n/index.d.ts"
+      ],
+      "@voyant-travel/finance-react/checkout-ui": ["../finance-react/dist/checkout-ui.d.ts"],
+      "@voyant-travel/finance-react/client": ["../finance-react/dist/client.d.ts"],
+      "@voyant-travel/finance-react/components/*": ["../finance-react/dist/components/*.d.ts"],
+      "@voyant-travel/finance-react/hooks": ["../finance-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/finance-react/i18n": ["../finance-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/finance-react/i18n/en": ["../finance-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/finance-react/i18n/ro": ["../finance-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/finance-react/provider": ["../finance-react/dist/provider.d.ts"],
+      "@voyant-travel/finance-react/public-api": ["../finance-react/dist/public-api/index.d.ts"],
+      "@voyant-travel/finance-react/public-routes": ["../finance-react/dist/public-routes.d.ts"],
+      "@voyant-travel/finance-react/query-keys": ["../finance-react/dist/query-keys.d.ts"],
+      "@voyant-travel/finance-react/ui": ["../finance-react/dist/ui.d.ts"],
+      "@voyant-travel/finance/action-ledger-drift": ["../finance/dist/action-ledger-drift.d.ts"],
+      "@voyant-travel/finance/booking-schedule-subscriber": [
+        "../finance/dist/booking-schedule/subscriber-runtime.d.ts"
+      ],
+      "@voyant-travel/finance/booking-settlement": [
+        "../finance/dist/service-booking-settlement.d.ts"
+      ],
+      "@voyant-travel/finance/booking-tax": ["../finance/dist/booking-tax.d.ts"],
+      "@voyant-travel/finance/card-payment": ["../finance/dist/card-payment.d.ts"],
+      "@voyant-travel/finance/checkout": ["../finance/dist/checkout-service.d.ts"],
+      "@voyant-travel/finance/checkout-routes": ["../finance/dist/checkout-routes.d.ts"],
+      "@voyant-travel/finance/checkout-validation": ["../finance/dist/checkout-validation.d.ts"],
+      "@voyant-travel/finance/invoice-document-job": ["../finance/dist/invoice-document-job.d.ts"],
+      "@voyant-travel/finance/invoice-fx": ["../finance/dist/invoice-fx.d.ts"],
+      "@voyant-travel/finance/invoice-issued-subscriber": [
+        "../finance/dist/invoice-issued-subscriber.d.ts"
+      ],
+      "@voyant-travel/finance/linkables": ["../finance/dist/linkables.d.ts"],
+      "@voyant-travel/finance/order-payment-sessions": [
+        "../finance/dist/order-payment-sessions.d.ts"
+      ],
+      "@voyant-travel/finance/payment-link": ["../finance/dist/payment-link.d.ts"],
+      "@voyant-travel/finance/payment-link-routes": ["../finance/dist/payment-link-routes.d.ts"],
+      "@voyant-travel/finance/payment-policy": ["../finance/dist/payment-policy.d.ts"],
+      "@voyant-travel/finance/payment-policy-cascade": [
+        "../finance/dist/payment-policy-cascade.d.ts"
+      ],
+      "@voyant-travel/finance/payment-reconciliation-job": [
+        "../finance/dist/payment-reconciliation-job.d.ts"
+      ],
+      "@voyant-travel/finance/proforma-conversion-subscriber": [
+        "../finance/dist/proforma-conversion-runtime.d.ts"
+      ],
+      "@voyant-travel/finance/public-routes": ["../finance/dist/routes-public.d.ts"],
+      "@voyant-travel/finance/public-validation": ["../finance/dist/validation-public.d.ts"],
+      "@voyant-travel/finance/reporting": ["../finance/dist/reporting.d.ts"],
+      "@voyant-travel/finance/reporting-unperformed-services": [
+        "../finance/dist/reporting-unperformed-services.d.ts"
+      ],
+      "@voyant-travel/finance/routes": ["../finance/dist/routes.d.ts"],
+      "@voyant-travel/finance/runtime-contributor": ["../finance/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/finance/runtime-port": ["../finance/dist/runtime-port.d.ts"],
+      "@voyant-travel/finance/schema": ["../finance/dist/schema.d.ts"],
+      "@voyant-travel/finance/self-service-booking-source": [
+        "../finance/dist/self-service-booking-source.d.ts"
+      ],
+      "@voyant-travel/finance/service-invoice-core": ["../finance/dist/service-invoice-core.d.ts"],
+      "@voyant-travel/finance/setup/travel-credits": [
+        "../finance/dist/service-travel-credits-migration.d.ts"
+      ],
+      "@voyant-travel/finance/tools": ["../finance/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/finance/travel-credits": ["../finance/dist/service-travel-credits.d.ts"],
+      "@voyant-travel/finance/validation": ["../finance/dist/validation.d.ts"],
+      "@voyant-travel/finance/voyant": ["../finance/dist/voyant.d.ts"],
+      "@voyant-travel/flights": ["../flights/dist/index.d.ts"],
+      "@voyant-travel/flights-contracts": ["../flights-contracts/dist/index.d.ts"],
+      "@voyant-travel/flights-contracts/contract/adapter": [
+        "../flights-contracts/dist/contract/adapter.d.ts"
+      ],
+      "@voyant-travel/flights-contracts/contract/post-book-types": [
+        "../flights-contracts/dist/contract/post-book-types.d.ts"
+      ],
+      "@voyant-travel/flights-contracts/contract/schemas": [
+        "../flights-contracts/dist/contract/schemas.d.ts"
+      ],
+      "@voyant-travel/flights-contracts/contract/types": [
+        "../flights-contracts/dist/contract/types.d.ts"
+      ],
+      "@voyant-travel/flights-contracts/reference/contract": [
+        "../flights-contracts/dist/reference/contract.d.ts"
+      ],
+      "@voyant-travel/flights-contracts/reference/static-bundle": [
+        "../flights-contracts/dist/reference/static-bundle.d.ts"
+      ],
+      "@voyant-travel/flights-contracts/snapshot": ["../flights-contracts/dist/snapshot.d.ts"],
+      "@voyant-travel/flights-react": ["../flights-react/dist/index.d.ts"],
+      "@voyant-travel/flights-react/admin": ["../flights-react/dist/admin/index.d.ts"],
+      "@voyant-travel/flights-react/client": ["../flights-react/dist/client.d.ts"],
+      "@voyant-travel/flights-react/components/*": ["../flights-react/dist/components/*.d.ts"],
+      "@voyant-travel/flights-react/hooks": ["../flights-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/flights-react/i18n": ["../flights-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/flights-react/i18n/en": ["../flights-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/flights-react/i18n/ro": ["../flights-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/flights-react/provider": ["../flights-react/dist/provider.d.ts"],
+      "@voyant-travel/flights-react/query-keys": ["../flights-react/dist/query-keys.d.ts"],
+      "@voyant-travel/flights-react/ui": ["../flights-react/dist/ui.d.ts"],
+      "@voyant-travel/flights/api-runtime": ["../flights/dist/api-runtime.d.ts"],
+      "@voyant-travel/flights/contract/adapter": ["../flights/dist/contract/adapter.d.ts"],
+      "@voyant-travel/flights/contract/schemas": ["../flights/dist/contract/schemas.d.ts"],
+      "@voyant-travel/flights/contract/types": ["../flights/dist/contract/types.d.ts"],
+      "@voyant-travel/flights/durable-action-runtime-port": [
+        "../flights/dist/durable-action-runtime-port.d.ts"
+      ],
+      "@voyant-travel/flights/mcp-runtime": ["../flights/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/flights/orchestration/fan-out": [
+        "../flights/dist/orchestration/fan-out.d.ts"
+      ],
+      "@voyant-travel/flights/orchestration/fingerprint": [
+        "../flights/dist/orchestration/fingerprint.d.ts"
+      ],
+      "@voyant-travel/flights/payment-integration": ["../flights/dist/payment-integration.d.ts"],
+      "@voyant-travel/flights/public-api-booking-lifecycle": [
+        "../flights/dist/public-api-booking-lifecycle.d.ts"
+      ],
+      "@voyant-travel/flights/reference/contract": ["../flights/dist/reference/contract.d.ts"],
+      "@voyant-travel/flights/reference/fixtures": ["../flights/dist/reference/fixtures.d.ts"],
+      "@voyant-travel/flights/reference/local-postgres": [
+        "../flights/dist/reference/local-postgres.d.ts"
+      ],
+      "@voyant-travel/flights/reference/static-bundle": [
+        "../flights/dist/reference/static-bundle.d.ts"
+      ],
+      "@voyant-travel/flights/runtime-contributor": ["../flights/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/flights/snapshot": ["../flights/dist/snapshot.d.ts"],
+      "@voyant-travel/flights/tools": ["../flights/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/flights/transport-eligibility": [
+        "../flights/dist/transport-eligibility.d.ts"
+      ],
+      "@voyant-travel/flights/voyant": ["../flights/dist/voyant.d.ts"],
+      "@voyant-travel/framework": ["./dist/index.d.ts"],
+      "@voyant-travel/framework-migrations": ["../framework-migrations/dist/index.d.ts"],
+      "@voyant-travel/framework/deployment-artifacts": ["./dist/deployment-artifacts.d.ts"],
+      "@voyant-travel/framework/deployment-graph": ["./dist/deployment-graph.d.ts"],
+      "@voyant-travel/framework/graph-lifecycle": ["./dist/graph-lifecycle.d.ts"],
+      "@voyant-travel/framework/node-cell-runtime": ["./dist/node-cell-runtime.d.ts"],
+      "@voyant-travel/framework/node-host": ["./dist/node-host.d.ts"],
+      "@voyant-travel/framework/node-runtime": ["./dist/node-runtime.d.ts"],
+      "@voyant-travel/framework/operator-distribution": ["./dist/operator-distribution.d.ts"],
+      "@voyant-travel/framework/project": ["./dist/project.d.ts"],
+      "@voyant-travel/framework/project-admin-conventions": [
+        "./dist/project-admin-conventions.d.ts"
+      ],
+      "@voyant-travel/framework/project-api-conventions": ["./dist/project-api-conventions.d.ts"],
+      "@voyant-travel/framework/project-artifacts": ["./dist/project-artifacts.d.ts"],
+      "@voyant-travel/framework/project-runtime": ["./dist/project-runtime.d.ts"],
+      "@voyant-travel/framework/project-subscriber-link-conventions": [
+        "./dist/project-subscriber-link-conventions.d.ts"
+      ],
+      "@voyant-travel/framework/runtime-attestation": ["./dist/runtime-attestation.d.ts"],
+      "@voyant-travel/framework/scheduled-jobs": ["./dist/scheduled-jobs.d.ts"],
+      "@voyant-travel/framework/selected-graph-openapi": ["./dist/selected-graph-openapi.d.ts"],
+      "@voyant-travel/framework/self-host-export": ["./dist/self-host-export.d.ts"],
+      "@voyant-travel/framework/worker-job-host": ["./dist/worker-job-host.d.ts"],
+      "@voyant-travel/graph-contracts": ["../graph-contracts/dist/index.d.ts"],
+      "@voyant-travel/graph-contracts/facets": ["../graph-contracts/dist/facets.d.ts"],
+      "@voyant-travel/hono": ["../hono/dist/index.d.ts"],
+      "@voyant-travel/hono/app": ["../hono/dist/app.d.ts"],
+      "@voyant-travel/hono/auth": ["../hono/dist/auth/index.d.ts"],
+      "@voyant-travel/hono/auth/crypto": ["../hono/dist/auth/crypto.d.ts"],
+      "@voyant-travel/hono/auth/session-jwt": ["../hono/dist/auth/session-jwt.d.ts"],
+      "@voyant-travel/hono/bundle": ["../hono/dist/bundle.d.ts"],
+      "@voyant-travel/hono/composition": ["../hono/dist/composition.d.ts"],
+      "@voyant-travel/hono/document-download": ["../hono/dist/document-download.d.ts"],
+      "@voyant-travel/hono/middleware": ["../hono/dist/middleware/index.d.ts"],
+      "@voyant-travel/hono/middleware/auth": ["../hono/dist/middleware/auth.d.ts"],
+      "@voyant-travel/hono/middleware/body-size": ["../hono/dist/middleware/body-size.d.ts"],
+      "@voyant-travel/hono/middleware/cors": ["../hono/dist/middleware/cors.d.ts"],
+      "@voyant-travel/hono/middleware/db": ["../hono/dist/middleware/db.d.ts"],
+      "@voyant-travel/hono/middleware/error-boundary": [
+        "../hono/dist/middleware/error-boundary.d.ts"
+      ],
+      "@voyant-travel/hono/middleware/legacy-redirects": [
+        "../hono/dist/middleware/legacy-redirects.d.ts"
+      ],
+      "@voyant-travel/hono/middleware/logger": ["../hono/dist/middleware/logger.d.ts"],
+      "@voyant-travel/hono/middleware/rate-limit": ["../hono/dist/middleware/rate-limit.d.ts"],
+      "@voyant-travel/hono/middleware/require-actor": [
+        "../hono/dist/middleware/require-actor.d.ts"
+      ],
+      "@voyant-travel/hono/middleware/require-permission": [
+        "../hono/dist/middleware/require-permission.d.ts"
+      ],
+      "@voyant-travel/hono/middleware/security-headers": [
+        "../hono/dist/middleware/security-headers.d.ts"
+      ],
+      "@voyant-travel/hono/module": ["../hono/dist/module.d.ts"],
+      "@voyant-travel/hono/observability": ["../hono/dist/observability/index.d.ts"],
+      "@voyant-travel/hono/observability/reporter": ["../hono/dist/observability/reporter.d.ts"],
+      "@voyant-travel/hono/openapi": ["../hono/dist/openapi.d.ts"],
+      "@voyant-travel/hono/types": ["../hono/dist/types.d.ts"],
+      "@voyant-travel/i18n": ["../i18n/dist/index.d.ts"],
+      "@voyant-travel/identity": ["../identity/dist/index.d.ts"],
+      "@voyant-travel/identity-contracts": ["../identity-contracts/dist/index.d.ts"],
+      "@voyant-travel/identity-contracts/validation": [
+        "../identity-contracts/dist/validation.d.ts"
+      ],
+      "@voyant-travel/identity-react": ["../identity-react/dist/index.d.ts"],
+      "@voyant-travel/identity-react/client": ["../identity-react/dist/client.d.ts"],
+      "@voyant-travel/identity-react/components/*": ["../identity-react/dist/components/*.d.ts"],
+      "@voyant-travel/identity-react/hooks": ["../identity-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/identity-react/i18n": ["../identity-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/identity-react/i18n/en": ["../identity-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/identity-react/i18n/ro": ["../identity-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/identity-react/provider": ["../identity-react/dist/provider.d.ts"],
+      "@voyant-travel/identity-react/query-keys": ["../identity-react/dist/query-keys.d.ts"],
+      "@voyant-travel/identity-react/ui": ["../identity-react/dist/ui.d.ts"],
+      "@voyant-travel/identity/routes": ["../identity/dist/routes.d.ts"],
+      "@voyant-travel/identity/runtime-port": ["../identity/dist/runtime-port.d.ts"],
+      "@voyant-travel/identity/schema": ["../identity/dist/schema.d.ts"],
+      "@voyant-travel/identity/service": ["../identity/dist/service.d.ts"],
+      "@voyant-travel/identity/tools": ["../identity/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/identity/validation": ["../identity/dist/validation.d.ts"],
+      "@voyant-travel/identity/verification": ["../identity/dist/verification/index.d.ts"],
+      "@voyant-travel/identity/verification/public-routes": [
+        "../identity/dist/verification/routes-public.d.ts"
+      ],
+      "@voyant-travel/identity/verification/schema": ["../identity/dist/verification/schema.d.ts"],
+      "@voyant-travel/identity/verification/service": [
+        "../identity/dist/verification/service.d.ts"
+      ],
+      "@voyant-travel/identity/verification/validation": [
+        "../identity/dist/verification/validation.d.ts"
+      ],
+      "@voyant-travel/identity/voyant": ["../identity/dist/voyant.d.ts"],
+      "@voyant-travel/insurance": ["../insurance/dist/index.d.ts"],
+      "@voyant-travel/insurance-contracts": ["../insurance-contracts/dist/index.d.ts"],
+      "@voyant-travel/insurance-contracts/application": [
+        "../insurance-contracts/dist/application.d.ts"
+      ],
+      "@voyant-travel/insurance-contracts/cover": ["../insurance-contracts/dist/cover.d.ts"],
+      "@voyant-travel/insurance-contracts/disclosure": [
+        "../insurance-contracts/dist/disclosure.d.ts"
+      ],
+      "@voyant-travel/insurance-contracts/document": ["../insurance-contracts/dist/document.d.ts"],
+      "@voyant-travel/insurance-contracts/eligibility": [
+        "../insurance-contracts/dist/eligibility.d.ts"
+      ],
+      "@voyant-travel/insurance-contracts/money": ["../insurance-contracts/dist/money.d.ts"],
+      "@voyant-travel/insurance-contracts/policy": ["../insurance-contracts/dist/policy.d.ts"],
+      "@voyant-travel/insurance-contracts/provider": ["../insurance-contracts/dist/provider.d.ts"],
+      "@voyant-travel/insurance-contracts/quote": ["../insurance-contracts/dist/quote.d.ts"],
+      "@voyant-travel/insurance-react": ["../insurance-react/dist/index.d.ts"],
+      "@voyant-travel/insurance-react/client": ["../insurance-react/dist/client.d.ts"],
+      "@voyant-travel/insurance-react/components/*": ["../insurance-react/dist/components/*.d.ts"],
+      "@voyant-travel/insurance-react/hooks": ["../insurance-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/insurance-react/i18n": ["../insurance-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/insurance-react/i18n/en": ["../insurance-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/insurance-react/i18n/ro": ["../insurance-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/insurance-react/query-keys": ["../insurance-react/dist/query-keys.d.ts"],
+      "@voyant-travel/insurance/ancillary-source": ["../insurance/dist/ancillary-source.d.ts"],
+      "@voyant-travel/insurance/customer-portal-runtime": [
+        "../insurance/dist/customer-portal-runtime.d.ts"
+      ],
+      "@voyant-travel/insurance/ports": ["../insurance/dist/provider-ports.d.ts"],
+      "@voyant-travel/insurance/routes": ["../insurance/dist/routes.d.ts"],
+      "@voyant-travel/insurance/runtime-contributor": [
+        "../insurance/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/insurance/runtime-port": ["../insurance/dist/runtime-port.d.ts"],
+      "@voyant-travel/insurance/schema": ["../insurance/dist/schema.d.ts"],
+      "@voyant-travel/insurance/tools": ["../insurance/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/insurance/validation": ["../insurance/dist/validation.d.ts"],
+      "@voyant-travel/insurance/voyant": ["../insurance/dist/voyant.d.ts"],
+      "@voyant-travel/inventory": ["../inventory/dist/index.d.ts"],
+      "@voyant-travel/inventory-react": ["../inventory-react/dist/index.d.ts"],
+      "@voyant-travel/inventory-react/admin": ["../inventory-react/dist/admin/index.d.ts"],
+      "@voyant-travel/inventory-react/client": ["../inventory-react/dist/client.d.ts"],
+      "@voyant-travel/inventory-react/components/*": ["../inventory-react/dist/components/*.d.ts"],
+      "@voyant-travel/inventory-react/components/product-detail": [
+        "../inventory-react/dist/components/product-detail.d.ts"
+      ],
+      "@voyant-travel/inventory-react/extras": ["../inventory-react/dist/extras.d.ts"],
+      "@voyant-travel/inventory-react/hooks": ["../inventory-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/inventory-react/i18n": ["../inventory-react/dist/i18n.d.ts"],
+      "@voyant-travel/inventory-react/i18n/en": ["../inventory-react/dist/i18n-en.d.ts"],
+      "@voyant-travel/inventory-react/i18n/ro": ["../inventory-react/dist/i18n-ro.d.ts"],
+      "@voyant-travel/inventory-react/provider": ["../inventory-react/dist/provider.d.ts"],
+      "@voyant-travel/inventory-react/public-api": [
+        "../inventory-react/dist/public-api/index.d.ts"
+      ],
+      "@voyant-travel/inventory-react/query-keys": ["../inventory-react/dist/query-keys.d.ts"],
+      "@voyant-travel/inventory-react/ui": ["../inventory-react/dist/ui.d.ts"],
+      "@voyant-travel/inventory/action-ledger-drift": [
+        "../inventory/dist/action-ledger-drift.d.ts"
+      ],
+      "@voyant-travel/inventory/authoring": ["../inventory/dist/authoring.d.ts"],
+      "@voyant-travel/inventory/authoring/extension": [
+        "../inventory/dist/authoring/extension.d.ts"
+      ],
+      "@voyant-travel/inventory/authoring/schema": ["../inventory/dist/authoring/schema.d.ts"],
+      "@voyant-travel/inventory/authoring/spec": ["../inventory/dist/authoring/spec.d.ts"],
+      "@voyant-travel/inventory/booking-engine": ["../inventory/dist/booking-engine.d.ts"],
+      "@voyant-travel/inventory/booking-engine/runtime": [
+        "../inventory/dist/booking-engine/product-runtime.d.ts"
+      ],
+      "@voyant-travel/inventory/booking-extension": ["../inventory/dist/booking-extension.d.ts"],
+      "@voyant-travel/inventory/booking-payment-policy-runtime": [
+        "../inventory/dist/booking-payment-policy-runtime.d.ts"
+      ],
+      "@voyant-travel/inventory/catalog-policy": ["../inventory/dist/catalog-policy.d.ts"],
+      "@voyant-travel/inventory/catalog-policy-departures": [
+        "../inventory/dist/catalog-policy-departures.d.ts"
+      ],
+      "@voyant-travel/inventory/catalog-policy-destinations": [
+        "../inventory/dist/catalog-policy-destinations.d.ts"
+      ],
+      "@voyant-travel/inventory/catalog-policy-pricing": [
+        "../inventory/dist/catalog-policy-pricing.d.ts"
+      ],
+      "@voyant-travel/inventory/catalog-policy-promotions": [
+        "../inventory/dist/catalog-policy-promotions.d.ts"
+      ],
+      "@voyant-travel/inventory/catalog-policy-taxonomy": [
+        "../inventory/dist/catalog-policy-taxonomy.d.ts"
+      ],
+      "@voyant-travel/inventory/catalog-runtime-extension": [
+        "../inventory/dist/catalog-runtime-extension.d.ts"
+      ],
+      "@voyant-travel/inventory/content-shape": ["../inventory/dist/content-shape.d.ts"],
+      "@voyant-travel/inventory/extras": ["../inventory/dist/extras.d.ts"],
+      "@voyant-travel/inventory/graph-runtime": ["../inventory/dist/graph-runtime.d.ts"],
+      "@voyant-travel/inventory/linkables": ["../inventory/dist/linkables.d.ts"],
+      "@voyant-travel/inventory/public-routes": ["../inventory/dist/public-routes.d.ts"],
+      "@voyant-travel/inventory/public-validation": ["../inventory/dist/public-validation.d.ts"],
+      "@voyant-travel/inventory/read-model": ["../inventory/dist/read-model.d.ts"],
+      "@voyant-travel/inventory/requirements": ["../inventory/dist/requirements.d.ts"],
+      "@voyant-travel/inventory/routes": ["../inventory/dist/routes.d.ts"],
+      "@voyant-travel/inventory/routes-brochure": ["../inventory/dist/routes-brochure.d.ts"],
+      "@voyant-travel/inventory/routes-content": ["../inventory/dist/routes-content.d.ts"],
+      "@voyant-travel/inventory/routes-editorial-overlays": [
+        "../inventory/dist/routes-editorial-overlays.d.ts"
+      ],
+      "@voyant-travel/inventory/runtime-contributor": [
+        "../inventory/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/inventory/schema": ["../inventory/dist/schema.d.ts"],
+      "@voyant-travel/inventory/service-catalog-plane": [
+        "../inventory/dist/service-catalog-plane.d.ts"
+      ],
+      "@voyant-travel/inventory/service-catalog-plane-destinations": [
+        "../inventory/dist/service-catalog-plane-destinations.d.ts"
+      ],
+      "@voyant-travel/inventory/service-catalog-plane-taxonomy": [
+        "../inventory/dist/service-catalog-plane-taxonomy.d.ts"
+      ],
+      "@voyant-travel/inventory/service-content": ["../inventory/dist/service-content.d.ts"],
+      "@voyant-travel/inventory/service-content-synthesizer": [
+        "../inventory/dist/service-content-synthesizer.d.ts"
+      ],
+      "@voyant-travel/inventory/service-editorial-overlays": [
+        "../inventory/dist/service-editorial-overlays.d.ts"
+      ],
+      "@voyant-travel/inventory/service-presentation-references": [
+        "../inventory/dist/service-presentation-references.d.ts"
+      ],
+      "@voyant-travel/inventory/service-public": ["../inventory/dist/service-public.d.ts"],
+      "@voyant-travel/inventory/standard-links": ["../inventory/dist/standard-links.d.ts"],
+      "@voyant-travel/inventory/tasks": ["../inventory/dist/tasks.d.ts"],
+      "@voyant-travel/inventory/tools": ["../inventory/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/inventory/validation": ["../inventory/dist/validation.d.ts"],
+      "@voyant-travel/inventory/voyant": ["../inventory/dist/voyant.d.ts"],
+      "@voyant-travel/legal": ["../legal/dist/index.d.ts"],
+      "@voyant-travel/legal-contracts": ["../legal-contracts/dist/index.d.ts"],
+      "@voyant-travel/legal-contracts/contracts/validation": [
+        "../legal-contracts/dist/contracts/validation.d.ts"
+      ],
+      "@voyant-travel/legal-contracts/policies/validation": [
+        "../legal-contracts/dist/policies/validation.d.ts"
+      ],
+      "@voyant-travel/legal-contracts/targets/validation": [
+        "../legal-contracts/dist/targets/validation.d.ts"
+      ],
+      "@voyant-travel/legal-contracts/terms/validation": [
+        "../legal-contracts/dist/terms/validation.d.ts"
+      ],
+      "@voyant-travel/legal-react": ["../legal-react/dist/index.d.ts"],
+      "@voyant-travel/legal-react/admin": ["../legal-react/dist/admin/index.d.ts"],
+      "@voyant-travel/legal-react/client": ["../legal-react/dist/client.d.ts"],
+      "@voyant-travel/legal-react/components/*": ["../legal-react/dist/components/*.d.ts"],
+      "@voyant-travel/legal-react/hooks": ["../legal-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/legal-react/i18n": ["../legal-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/legal-react/i18n/en": ["../legal-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/legal-react/i18n/ro": ["../legal-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/legal-react/provider": ["../legal-react/dist/provider.d.ts"],
+      "@voyant-travel/legal-react/query-keys": ["../legal-react/dist/query-keys.d.ts"],
+      "@voyant-travel/legal-react/ui": ["../legal-react/dist/ui.d.ts"],
+      "@voyant-travel/legal/booking-contract-confirmed-subscriber": [
+        "../legal/dist/booking-contract-confirmed-subscriber.d.ts"
+      ],
+      "@voyant-travel/legal/contract-document-job": ["../legal/dist/contract-document-job.d.ts"],
+      "@voyant-travel/legal/contract-document-routes": [
+        "../legal/dist/contract-document-routes.d.ts"
+      ],
+      "@voyant-travel/legal/contract-document-runtime-port": [
+        "../legal/dist/contract-document-runtime-port.d.ts"
+      ],
+      "@voyant-travel/legal/contracts": ["../legal/dist/contracts/index.d.ts"],
+      "@voyant-travel/legal/contracts/linkables": ["../legal/dist/contracts/linkables.d.ts"],
+      "@voyant-travel/legal/contracts/routes": ["../legal/dist/contracts/routes.d.ts"],
+      "@voyant-travel/legal/contracts/service": ["../legal/dist/contracts/service.d.ts"],
+      "@voyant-travel/legal/contracts/template-authoring": [
+        "../legal/dist/contracts/template-authoring.d.ts"
+      ],
+      "@voyant-travel/legal/contracts/validation": ["../legal/dist/contracts/validation.d.ts"],
+      "@voyant-travel/legal/linkables": ["../legal/dist/linkables.d.ts"],
+      "@voyant-travel/legal/policies": ["../legal/dist/policies/index.d.ts"],
+      "@voyant-travel/legal/policies/linkables": ["../legal/dist/policies/linkables.d.ts"],
+      "@voyant-travel/legal/policies/routes": ["../legal/dist/policies/routes.d.ts"],
+      "@voyant-travel/legal/policies/service": ["../legal/dist/policies/service.d.ts"],
+      "@voyant-travel/legal/policies/validation": ["../legal/dist/policies/validation.d.ts"],
+      "@voyant-travel/legal/runtime-contributor": ["../legal/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/legal/runtime-port": ["../legal/dist/runtime-port.d.ts"],
+      "@voyant-travel/legal/schema": ["../legal/dist/schema.d.ts"],
+      "@voyant-travel/legal/standard-links": ["../legal/dist/standard-links.d.ts"],
+      "@voyant-travel/legal/terms": ["../legal/dist/terms/index.d.ts"],
+      "@voyant-travel/legal/terms/linkables": ["../legal/dist/terms/linkables.d.ts"],
+      "@voyant-travel/legal/terms/routes": ["../legal/dist/terms/routes.d.ts"],
+      "@voyant-travel/legal/terms/service": ["../legal/dist/terms/service.d.ts"],
+      "@voyant-travel/legal/terms/validation": ["../legal/dist/terms/validation.d.ts"],
+      "@voyant-travel/legal/tools": ["../legal/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/legal/voyant": ["../legal/dist/voyant.d.ts"],
+      "@voyant-travel/mcp": ["../mcp/dist/index.d.ts"],
+      "@voyant-travel/mcp/runtime": ["../mcp/dist/runtime.d.ts"],
+      "@voyant-travel/mcp/voyant": ["../mcp/dist/voyant.d.ts"],
+      "@voyant-travel/media": ["../media/dist/index.d.ts"],
+      "@voyant-travel/media-react": ["../media-react/dist/index.d.ts"],
+      "@voyant-travel/media-react/admin": ["../media-react/dist/admin/index.d.ts"],
+      "@voyant-travel/media-react/client": ["../media-react/dist/client.d.ts"],
+      "@voyant-travel/media-react/components/*": ["../media-react/dist/components/*.d.ts"],
+      "@voyant-travel/media-react/hooks": ["../media-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/media-react/i18n": ["../media-react/dist/i18n.d.ts"],
+      "@voyant-travel/media-react/i18n/en": ["../media-react/dist/i18n-en.d.ts"],
+      "@voyant-travel/media-react/i18n/ro": ["../media-react/dist/i18n-ro.d.ts"],
+      "@voyant-travel/media-react/provider": ["../media-react/dist/provider.d.ts"],
+      "@voyant-travel/media-react/query-keys": ["../media-react/dist/query-keys.d.ts"],
+      "@voyant-travel/media-react/ui": ["../media-react/dist/ui.d.ts"],
+      "@voyant-travel/media/graph-runtime": ["../media/dist/graph-runtime.d.ts"],
+      "@voyant-travel/media/linkables": ["../media/dist/linkables.d.ts"],
+      "@voyant-travel/media/prepared-attachment-cleanup-job": [
+        "../media/dist/prepared-attachment-cleanup-job.d.ts"
+      ],
+      "@voyant-travel/media/routes": ["../media/dist/routes.d.ts"],
+      "@voyant-travel/media/runtime-contributor": ["../media/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/media/runtime-port": ["../media/dist/runtime-port.d.ts"],
+      "@voyant-travel/media/schema": ["../media/dist/schema.d.ts"],
+      "@voyant-travel/media/service": ["../media/dist/service.d.ts"],
+      "@voyant-travel/media/validation": ["../media/dist/validation.d.ts"],
+      "@voyant-travel/media/voyant": ["../media/dist/voyant.d.ts"],
+      "@voyant-travel/mice": ["../mice/dist/index.d.ts"],
+      "@voyant-travel/mice-react": ["../mice-react/dist/index.d.ts"],
+      "@voyant-travel/mice-react/admin": ["../mice-react/dist/admin/index.d.ts"],
+      "@voyant-travel/mice-react/client": ["../mice-react/dist/client.d.ts"],
+      "@voyant-travel/mice-react/components/*": ["../mice-react/dist/components/*.d.ts"],
+      "@voyant-travel/mice-react/hooks": ["../mice-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/mice-react/provider": ["../mice-react/dist/provider.d.ts"],
+      "@voyant-travel/mice-react/query-keys": ["../mice-react/dist/query-keys.d.ts"],
+      "@voyant-travel/mice-react/query-options": ["../mice-react/dist/query-options.d.ts"],
+      "@voyant-travel/mice-react/schemas": ["../mice-react/dist/schemas.d.ts"],
+      "@voyant-travel/mice-react/ui": ["../mice-react/dist/ui.d.ts"],
+      "@voyant-travel/mice/booking-extension": ["../mice/dist/booking-extension.d.ts"],
+      "@voyant-travel/mice/linkables": ["../mice/dist/linkables.d.ts"],
+      "@voyant-travel/mice/mcp-runtime": ["../mice/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/mice/routes": ["../mice/dist/routes.d.ts"],
+      "@voyant-travel/mice/runtime-contributor": ["../mice/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/mice/schema": ["../mice/dist/schema.d.ts"],
+      "@voyant-travel/mice/standard-links": ["../mice/dist/standard-links.d.ts"],
+      "@voyant-travel/mice/tools": ["../mice/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/mice/validation": ["../mice/dist/validation.d.ts"],
+      "@voyant-travel/mice/voyant": ["../mice/dist/voyant.d.ts"],
+      "@voyant-travel/navigation-preferences": ["../navigation-preferences/dist/index.d.ts"],
+      "@voyant-travel/navigation-preferences-react": [
+        "../navigation-preferences-react/dist/index.d.ts"
+      ],
+      "@voyant-travel/navigation-preferences-react/i18n": [
+        "../navigation-preferences-react/dist/i18n/index.d.ts"
+      ],
+      "@voyant-travel/navigation-preferences-react/settings": [
+        "../navigation-preferences-react/dist/settings.d.ts"
+      ],
+      "@voyant-travel/navigation-preferences/api-runtime": [
+        "../navigation-preferences/dist/api-runtime.d.ts"
+      ],
+      "@voyant-travel/navigation-preferences/contracts": [
+        "../navigation-preferences/dist/contracts.d.ts"
+      ],
+      "@voyant-travel/navigation-preferences/routes": [
+        "../navigation-preferences/dist/routes.d.ts"
+      ],
+      "@voyant-travel/navigation-preferences/schema": [
+        "../navigation-preferences/dist/schema.d.ts"
+      ],
+      "@voyant-travel/navigation-preferences/service": [
+        "../navigation-preferences/dist/service.d.ts"
+      ],
+      "@voyant-travel/navigation-preferences/tools": [
+        "../navigation-preferences/dist/mcp-runtime.d.ts"
+      ],
+      "@voyant-travel/navigation-preferences/voyant": [
+        "../navigation-preferences/dist/voyant.d.ts"
+      ],
+      "@voyant-travel/notifications": ["../notifications/dist/index.d.ts"],
+      "@voyant-travel/notifications-react": ["../notifications-react/dist/index.d.ts"],
+      "@voyant-travel/notifications-react/admin": ["../notifications-react/dist/admin/index.d.ts"],
+      "@voyant-travel/notifications-react/client": ["../notifications-react/dist/client.d.ts"],
+      "@voyant-travel/notifications-react/components/*": [
+        "../notifications-react/dist/components/*.d.ts"
+      ],
+      "@voyant-travel/notifications-react/hooks": ["../notifications-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/notifications-react/i18n": ["../notifications-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/notifications-react/i18n/en": ["../notifications-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/notifications-react/i18n/ro": ["../notifications-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/notifications-react/provider": ["../notifications-react/dist/provider.d.ts"],
+      "@voyant-travel/notifications-react/query-keys": [
+        "../notifications-react/dist/query-keys.d.ts"
+      ],
+      "@voyant-travel/notifications-react/ui": ["../notifications-react/dist/ui.d.ts"],
+      "@voyant-travel/notifications/durable-provider-port": [
+        "../notifications/dist/durable-provider-port.d.ts"
+      ],
+      "@voyant-travel/notifications/emails": ["../notifications/dist/emails/index.d.ts"],
+      "@voyant-travel/notifications/job-runtime": ["../notifications/dist/job-runtime.d.ts"],
+      "@voyant-travel/notifications/reminder-job": ["../notifications/dist/reminder-job.d.ts"],
+      "@voyant-travel/notifications/routes": ["../notifications/dist/routes.d.ts"],
+      "@voyant-travel/notifications/runtime-contributor": [
+        "../notifications/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/notifications/runtime-port": ["../notifications/dist/runtime-port.d.ts"],
+      "@voyant-travel/notifications/schema": ["../notifications/dist/schema.d.ts"],
+      "@voyant-travel/notifications/staff-alert-subscriber": [
+        "../notifications/dist/staff-alert-subscriber.d.ts"
+      ],
+      "@voyant-travel/notifications/subscriber-runtime": [
+        "../notifications/dist/subscriber-runtime.d.ts"
+      ],
+      "@voyant-travel/notifications/tasks": ["../notifications/dist/tasks/index.d.ts"],
+      "@voyant-travel/notifications/template-authoring": [
+        "../notifications/dist/template-authoring.d.ts"
+      ],
+      "@voyant-travel/notifications/tools": ["../notifications/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/notifications/types": ["../notifications/dist/types.d.ts"],
+      "@voyant-travel/notifications/validation": ["../notifications/dist/validation.d.ts"],
+      "@voyant-travel/notifications/voyant": ["../notifications/dist/voyant.d.ts"],
+      "@voyant-travel/observability-sentry": ["../observability-sentry/dist/index.d.ts"],
+      "@voyant-travel/operations": ["../operations/dist/index.d.ts"],
+      "@voyant-travel/operations-react": ["../operations-react/dist/index.d.ts"],
+      "@voyant-travel/operations-react/admin": ["../operations-react/dist/admin.d.ts"],
+      "@voyant-travel/operations-react/admin-shell": ["../operations-react/dist/admin-shell.d.ts"],
+      "@voyant-travel/operations-react/availability": [
+        "../operations-react/dist/availability/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/admin": [
+        "../operations-react/dist/availability/admin/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/admin/*": [
+        "../operations-react/dist/availability/admin/*.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/allocation": [
+        "../operations-react/dist/availability/allocation/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/allocation/components/*": [
+        "../operations-react/dist/availability/allocation/components/*.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/allocation/components/slot-allocation-model": [
+        "../operations-react/dist/availability/allocation/components/slot-allocation-model.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/allocation/i18n": [
+        "../operations-react/dist/availability/allocation/i18n/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/client": [
+        "../operations-react/dist/availability/client.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/components/*": [
+        "../operations-react/dist/availability/components/*.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/hooks": [
+        "../operations-react/dist/availability/hooks/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/i18n": [
+        "../operations-react/dist/availability/i18n/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/provider": [
+        "../operations-react/dist/availability/provider.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/query-keys": [
+        "../operations-react/dist/availability/query-keys.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/ui": [
+        "../operations-react/dist/availability/ui.d.ts"
+      ],
+      "@voyant-travel/operations-react/availability/utils": [
+        "../operations-react/dist/availability/utils.d.ts"
+      ],
+      "@voyant-travel/operations-react/ground": ["../operations-react/dist/ground/index.d.ts"],
+      "@voyant-travel/operations-react/ground/client": [
+        "../operations-react/dist/ground/client.d.ts"
+      ],
+      "@voyant-travel/operations-react/ground/hooks": [
+        "../operations-react/dist/ground/hooks/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/ground/provider": [
+        "../operations-react/dist/ground/provider.d.ts"
+      ],
+      "@voyant-travel/operations-react/ground/query-keys": [
+        "../operations-react/dist/ground/query-keys.d.ts"
+      ],
+      "@voyant-travel/operations-react/places": ["../operations-react/dist/places/index.d.ts"],
+      "@voyant-travel/operations-react/places/client": [
+        "../operations-react/dist/places/client.d.ts"
+      ],
+      "@voyant-travel/operations-react/places/components/*": [
+        "../operations-react/dist/places/components/*.d.ts"
+      ],
+      "@voyant-travel/operations-react/places/hooks": [
+        "../operations-react/dist/places/hooks/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/places/i18n": [
+        "../operations-react/dist/places/i18n/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/places/i18n/en": [
+        "../operations-react/dist/places/i18n/en.d.ts"
+      ],
+      "@voyant-travel/operations-react/places/i18n/ro": [
+        "../operations-react/dist/places/i18n/ro.d.ts"
+      ],
+      "@voyant-travel/operations-react/places/provider": [
+        "../operations-react/dist/places/provider.d.ts"
+      ],
+      "@voyant-travel/operations-react/places/query-keys": [
+        "../operations-react/dist/places/query-keys.d.ts"
+      ],
+      "@voyant-travel/operations-react/places/ui": ["../operations-react/dist/places/ui.d.ts"],
+      "@voyant-travel/operations-react/resources": [
+        "../operations-react/dist/resources/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/resources/admin": [
+        "../operations-react/dist/resources/admin/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/resources/client": [
+        "../operations-react/dist/resources/client.d.ts"
+      ],
+      "@voyant-travel/operations-react/resources/components/*": [
+        "../operations-react/dist/resources/components/*.d.ts"
+      ],
+      "@voyant-travel/operations-react/resources/hooks": [
+        "../operations-react/dist/resources/hooks/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/resources/i18n": [
+        "../operations-react/dist/resources/i18n/index.d.ts"
+      ],
+      "@voyant-travel/operations-react/resources/i18n/en": [
+        "../operations-react/dist/resources/i18n/en.d.ts"
+      ],
+      "@voyant-travel/operations-react/resources/i18n/ro": [
+        "../operations-react/dist/resources/i18n/ro.d.ts"
+      ],
+      "@voyant-travel/operations-react/resources/provider": [
+        "../operations-react/dist/resources/provider.d.ts"
+      ],
+      "@voyant-travel/operations-react/resources/query-keys": [
+        "../operations-react/dist/resources/query-keys.d.ts"
+      ],
+      "@voyant-travel/operations-react/resources/ui": [
+        "../operations-react/dist/resources/ui.d.ts"
+      ],
+      "@voyant-travel/operations/booking-actions-job": [
+        "../operations/dist/booking-actions/job.d.ts"
+      ],
+      "@voyant-travel/operations/catalog-runtime-extension": [
+        "../operations/dist/catalog-runtime-extension.d.ts"
+      ],
+      "@voyant-travel/operations/dashboard": ["../operations/dist/dashboard.d.ts"],
+      "@voyant-travel/operations/expired-holds-job": ["../operations/dist/expired-holds-job.d.ts"],
+      "@voyant-travel/operations/linkables": ["../operations/dist/linkables.d.ts"],
+      "@voyant-travel/operations/routes": ["../operations/dist/routes.d.ts"],
+      "@voyant-travel/operations/runtime-contributor": [
+        "../operations/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/operations/scheduling": [
+        "../operations/dist/availability/slot-timezone.d.ts"
+      ],
+      "@voyant-travel/operations/schema": ["../operations/dist/schema.d.ts"],
+      "@voyant-travel/operations/tools": ["../operations/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/operations/validation": ["../operations/dist/validation.d.ts"],
+      "@voyant-travel/operations/voyant": ["../operations/dist/voyant.d.ts"],
+      "@voyant-travel/operator-settings": ["../operator-settings/dist/index.d.ts"],
+      "@voyant-travel/operator-settings-react": ["../operator-settings-react/dist/index.d.ts"],
+      "@voyant-travel/operator-settings-react/settings": [
+        "../operator-settings-react/dist/settings.d.ts"
+      ],
+      "@voyant-travel/operator-settings-react/webhooks": [
+        "../operator-settings-react/dist/webhooks.d.ts"
+      ],
+      "@voyant-travel/operator-settings/api-runtime": [
+        "../operator-settings/dist/api-runtime.d.ts"
+      ],
+      "@voyant-travel/operator-settings/branding": ["../operator-settings/dist/branding.d.ts"],
+      "@voyant-travel/operator-settings/routes": ["../operator-settings/dist/routes.d.ts"],
+      "@voyant-travel/operator-settings/runtime-contributor": [
+        "../operator-settings/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/operator-settings/schema": ["../operator-settings/dist/schema.d.ts"],
+      "@voyant-travel/operator-settings/service": ["../operator-settings/dist/service.d.ts"],
+      "@voyant-travel/operator-settings/tools": ["../operator-settings/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/operator-settings/voyant": ["../operator-settings/dist/voyant.d.ts"],
+      "@voyant-travel/operator-standard": ["../operator-standard/dist/index.d.ts"],
+      "@voyant-travel/operator-standard/standard-frontend": [
+        "../operator-standard/dist/standard-frontend.d.ts"
+      ],
+      "@voyant-travel/operator-standard/standard-route-files": [
+        "../operator-standard/dist/standard-route-files.d.ts"
+      ],
+      "@voyant-travel/payments": ["../payments/dist/index.d.ts"],
+      "@voyant-travel/payments/conformance": ["../payments/dist/conformance.d.ts"],
+      "@voyant-travel/payments/runtime-port": ["../payments/dist/runtime-port.d.ts"],
+      "@voyant-travel/products-contracts": ["../products-contracts/dist/index.d.ts"],
+      "@voyant-travel/products-contracts/content-shape": [
+        "../products-contracts/dist/content-shape.d.ts"
+      ],
+      "@voyant-travel/products-contracts/occupancy-pricing": [
+        "../products-contracts/dist/occupancy-pricing.d.ts"
+      ],
+      "@voyant-travel/products-contracts/product-version-snapshot": [
+        "../products-contracts/dist/product-version-snapshot.d.ts"
+      ],
+      "@voyant-travel/products-contracts/validation": [
+        "../products-contracts/dist/validation.d.ts"
+      ],
+      "@voyant-travel/products-contracts/validation-catalog": [
+        "../products-contracts/dist/validation-catalog.d.ts"
+      ],
+      "@voyant-travel/products-contracts/validation-config": [
+        "../products-contracts/dist/validation-config.d.ts"
+      ],
+      "@voyant-travel/products-contracts/validation-content": [
+        "../products-contracts/dist/validation-content.d.ts"
+      ],
+      "@voyant-travel/products-contracts/validation-core": [
+        "../products-contracts/dist/validation-core.d.ts"
+      ],
+      "@voyant-travel/products-contracts/validation-public": [
+        "../products-contracts/dist/validation-public.d.ts"
+      ],
+      "@voyant-travel/products-contracts/validation-shared": [
+        "../products-contracts/dist/validation-shared.d.ts"
+      ],
+      "@voyant-travel/proposals": ["../proposals/dist/index.d.ts"],
+      "@voyant-travel/proposals-contracts": ["../proposals-contracts/dist/index.d.ts"],
+      "@voyant-travel/proposals-contracts/inquiry-conversion": [
+        "../proposals-contracts/dist/inquiry-conversion.d.ts"
+      ],
+      "@voyant-travel/proposals-contracts/inquiry-conversion/runtime-port": [
+        "../proposals-contracts/dist/inquiry-conversion/runtime-port.d.ts"
+      ],
+      "@voyant-travel/proposals-contracts/validation": [
+        "../proposals-contracts/dist/validation.d.ts"
+      ],
+      "@voyant-travel/proposals-react": ["../proposals-react/dist/index.d.ts"],
+      "@voyant-travel/proposals-react/admin": ["../proposals-react/dist/admin/index.d.ts"],
+      "@voyant-travel/proposals-react/client": ["../proposals-react/dist/client.d.ts"],
+      "@voyant-travel/proposals-react/components/*": ["../proposals-react/dist/components/*.d.ts"],
+      "@voyant-travel/proposals-react/hooks": ["../proposals-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/proposals-react/i18n": ["../proposals-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/proposals-react/i18n/en": ["../proposals-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/proposals-react/i18n/ro": ["../proposals-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/proposals-react/provider": ["../proposals-react/dist/provider.d.ts"],
+      "@voyant-travel/proposals-react/public-api": [
+        "../proposals-react/dist/public-api/index.d.ts"
+      ],
+      "@voyant-travel/proposals-react/public-routes": [
+        "../proposals-react/dist/public-routes.d.ts"
+      ],
+      "@voyant-travel/proposals-react/query-keys": ["../proposals-react/dist/query-keys.d.ts"],
+      "@voyant-travel/proposals-react/ui": ["../proposals-react/dist/ui.d.ts"],
+      "@voyant-travel/proposals/booking-extension": ["../proposals/dist/booking-extension.d.ts"],
+      "@voyant-travel/proposals/linkables": ["../proposals/dist/linkables.d.ts"],
+      "@voyant-travel/proposals/proposal-routes": ["../proposals/dist/proposal-routes.d.ts"],
+      "@voyant-travel/proposals/routes": ["../proposals/dist/routes/index.d.ts"],
+      "@voyant-travel/proposals/runtime-contributor": [
+        "../proposals/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/proposals/runtime-port": ["../proposals/dist/runtime-port.d.ts"],
+      "@voyant-travel/proposals/schema": ["../proposals/dist/schema.d.ts"],
+      "@voyant-travel/proposals/tools": ["../proposals/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/proposals/validation": ["../proposals/dist/validation.d.ts"],
+      "@voyant-travel/proposals/voyant": ["../proposals/dist/voyant.d.ts"],
+      "@voyant-travel/public-api": ["../public-api/dist/index.d.ts"],
+      "@voyant-travel/public-api-client": ["../public-api-client/dist/index.d.ts"],
+      "@voyant-travel/public-api-client/generated": [
+        "../public-api-client/dist/generated/index.d.ts"
+      ],
+      "@voyant-travel/public-api-client/managed-fetch": [
+        "../public-api-client/dist/managed-fetch.d.ts"
+      ],
+      "@voyant-travel/public-api-client/typed-client": [
+        "../public-api-client/dist/typed-client.d.ts"
+      ],
+      "@voyant-travel/public-api-contracts": ["../public-api-contracts/dist/index.d.ts"],
+      "@voyant-travel/public-api-contracts/bookings": [
+        "../public-api-contracts/dist/bookings.d.ts"
+      ],
+      "@voyant-travel/public-api-contracts/common": ["../public-api-contracts/dist/common.d.ts"],
+      "@voyant-travel/public-api-contracts/profile": ["../public-api-contracts/dist/profile.d.ts"],
+      "@voyant-travel/public-api-react": ["../public-api-react/dist/index.d.ts"],
+      "@voyant-travel/public-api-react/client": ["../public-api-react/dist/client.d.ts"],
+      "@voyant-travel/public-api-react/customer-portal": [
+        "../public-api-react/dist/customer-portal/index.d.ts"
+      ],
+      "@voyant-travel/public-api-react/customer-portal/client": [
+        "../public-api-react/dist/customer-portal/client.d.ts"
+      ],
+      "@voyant-travel/public-api-react/customer-portal/hooks": [
+        "../public-api-react/dist/customer-portal/hooks/index.d.ts"
+      ],
+      "@voyant-travel/public-api-react/customer-portal/operations": [
+        "../public-api-react/dist/customer-portal/operations.d.ts"
+      ],
+      "@voyant-travel/public-api-react/customer-portal/provider": [
+        "../public-api-react/dist/customer-portal/provider.d.ts"
+      ],
+      "@voyant-travel/public-api-react/customer-portal/query-keys": [
+        "../public-api-react/dist/customer-portal/query-keys.d.ts"
+      ],
+      "@voyant-travel/public-api-react/hooks": ["../public-api-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/public-api-react/provider": ["../public-api-react/dist/provider.d.ts"],
+      "@voyant-travel/public-api-react/public-api": [
+        "../public-api-react/dist/public-api/index.d.ts"
+      ],
+      "@voyant-travel/public-api-react/public-api/messages": [
+        "../public-api-react/dist/public-api/messages.d.ts"
+      ],
+      "@voyant-travel/public-api-react/public-api/presentation-routes": [
+        "../public-api-react/dist/public-api/presentation-routes.d.ts"
+      ],
+      "@voyant-travel/public-api-react/query-keys": ["../public-api-react/dist/query-keys.d.ts"],
+      "@voyant-travel/public-api/admin-routes": ["../public-api/dist/routes-admin.d.ts"],
+      "@voyant-travel/public-api/customer-auth-client": [
+        "../public-api/dist/customer-auth-client.d.ts"
+      ],
+      "@voyant-travel/public-api/customer-portal": [
+        "../public-api/dist/customer-portal/index.d.ts"
+      ],
+      "@voyant-travel/public-api/customer-portal/public-routes": [
+        "../public-api/dist/customer-portal/routes-public.d.ts"
+      ],
+      "@voyant-travel/public-api/customer-portal/public-validation": [
+        "../public-api/dist/customer-portal/validation-public.d.ts"
+      ],
+      "@voyant-travel/public-api/customer-portal/routes": [
+        "../public-api/dist/customer-portal/routes.d.ts"
+      ],
+      "@voyant-travel/public-api/presentation-money/voyant-data-fx": [
+        "../public-api/dist/presentation-money/voyant-data-fx.d.ts"
+      ],
+      "@voyant-travel/public-api/public-routes": ["../public-api/dist/routes-public.d.ts"],
+      "@voyant-travel/public-api/runtime-contributor": [
+        "../public-api/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/public-api/runtime-port": ["../public-api/dist/runtime-port.d.ts"],
+      "@voyant-travel/public-api/service": ["../public-api/dist/service.d.ts"],
+      "@voyant-travel/public-api/shopping": ["../public-api/dist/shopping/index.d.ts"],
+      "@voyant-travel/public-api/shopping/live-provider": [
+        "../public-api/dist/shopping/live-provider.d.ts"
+      ],
+      "@voyant-travel/public-api/shopping/managed-runtime": [
+        "../public-api/dist/shopping/managed-runtime.d.ts"
+      ],
+      "@voyant-travel/public-api/shopping/ports": [
+        "../public-api/dist/shopping/provider-ports.d.ts"
+      ],
+      "@voyant-travel/public-api/shopping/provider-ports": [
+        "../public-api/dist/shopping/provider-ports.d.ts"
+      ],
+      "@voyant-travel/public-api/shopping/runtime-port": [
+        "../public-api/dist/shopping/runtime-port.d.ts"
+      ],
+      "@voyant-travel/public-api/tools": ["../public-api/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/public-api/validation": ["../public-api/dist/validation.d.ts"],
+      "@voyant-travel/public-api/voyant": ["../public-api/dist/voyant.d.ts"],
+      "@voyant-travel/public-document-delivery": ["../public-document-delivery/dist/index.d.ts"],
+      "@voyant-travel/public-document-delivery/voyant": [
+        "../public-document-delivery/dist/voyant.d.ts"
+      ],
+      "@voyant-travel/react": ["../react/dist/index.d.ts"],
+      "@voyant-travel/react/analytics": ["../react/dist/analytics.d.ts"],
+      "@voyant-travel/react/provider": ["../react/dist/provider.d.ts"],
+      "@voyant-travel/realtime": ["../realtime/dist/index.d.ts"],
+      "@voyant-travel/realtime-react": ["../realtime-react/dist/index.d.ts"],
+      "@voyant-travel/realtime-react/admin": ["../realtime-react/dist/admin.d.ts"],
+      "@voyant-travel/realtime-react/admin-workspace": [
+        "../realtime-react/dist/admin-workspace.d.ts"
+      ],
+      "@voyant-travel/realtime-react/connector": ["../realtime-react/dist/connector.d.ts"],
+      "@voyant-travel/realtime-react/connector-cloud": [
+        "../realtime-react/dist/connector-cloud.d.ts"
+      ],
+      "@voyant-travel/realtime-react/provider": ["../realtime-react/dist/provider.d.ts"],
+      "@voyant-travel/realtime-react/query-keys": ["../realtime-react/dist/query-keys.d.ts"],
+      "@voyant-travel/realtime/admin-invalidation-subscriber": [
+        "../realtime/dist/admin-invalidation-subscriber.d.ts"
+      ],
+      "@voyant-travel/realtime/bridge": ["../realtime/dist/bridge.d.ts"],
+      "@voyant-travel/realtime/capabilities": ["../realtime/dist/capabilities.d.ts"],
+      "@voyant-travel/realtime/providers/local": ["../realtime/dist/providers/local.d.ts"],
+      "@voyant-travel/realtime/providers/voyant-cloud": [
+        "../realtime/dist/providers/voyant-cloud.d.ts"
+      ],
+      "@voyant-travel/realtime/routes": ["../realtime/dist/routes.d.ts"],
+      "@voyant-travel/realtime/runtime": ["../realtime/dist/runtime.d.ts"],
+      "@voyant-travel/realtime/runtime-contributor": ["../realtime/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/realtime/runtime-port": ["../realtime/dist/runtime-port.d.ts"],
+      "@voyant-travel/realtime/service": ["../realtime/dist/service.d.ts"],
+      "@voyant-travel/realtime/types": ["../realtime/dist/types.d.ts"],
+      "@voyant-travel/realtime/voyant": ["../realtime/dist/voyant.d.ts"],
+      "@voyant-travel/relationships": ["../relationships/dist/index.d.ts"],
+      "@voyant-travel/relationships-contracts": ["../relationships-contracts/dist/index.d.ts"],
+      "@voyant-travel/relationships-contracts/inquiry-navigation": [
+        "../relationships-contracts/dist/inquiry-navigation.d.ts"
+      ],
+      "@voyant-travel/relationships-contracts/inquiry-target-authority/runtime-port": [
+        "../relationships-contracts/dist/inquiry-target-authority/runtime-port.d.ts"
+      ],
+      "@voyant-travel/relationships-contracts/public-api-intake": [
+        "../relationships-contracts/dist/public-api-intake.d.ts"
+      ],
+      "@voyant-travel/relationships-contracts/validation": [
+        "../relationships-contracts/dist/validation.d.ts"
+      ],
+      "@voyant-travel/relationships-react": ["../relationships-react/dist/index.d.ts"],
+      "@voyant-travel/relationships-react/admin": ["../relationships-react/dist/admin/index.d.ts"],
+      "@voyant-travel/relationships-react/client": ["../relationships-react/dist/client.d.ts"],
+      "@voyant-travel/relationships-react/components/*": [
+        "../relationships-react/dist/components/*.d.ts"
+      ],
+      "@voyant-travel/relationships-react/hooks": ["../relationships-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/relationships-react/i18n": ["../relationships-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/relationships-react/i18n/en": ["../relationships-react/dist/i18n/en.d.ts"],
+      "@voyant-travel/relationships-react/i18n/ro": ["../relationships-react/dist/i18n/ro.d.ts"],
+      "@voyant-travel/relationships-react/provider": ["../relationships-react/dist/provider.d.ts"],
+      "@voyant-travel/relationships-react/query-keys": [
+        "../relationships-react/dist/query-keys.d.ts"
+      ],
+      "@voyant-travel/relationships-react/ui": ["../relationships-react/dist/ui.d.ts"],
+      "@voyant-travel/relationships/action-ledger-capabilities": [
+        "../relationships/dist/action-ledger-capabilities.d.ts"
+      ],
+      "@voyant-travel/relationships/booking-enrichment-subscriber": [
+        "../relationships/dist/booking-enrichment/subscriber-runtime.d.ts"
+      ],
+      "@voyant-travel/relationships/events": ["../relationships/dist/events.d.ts"],
+      "@voyant-travel/relationships/inquiry-overdue-job": [
+        "../relationships/dist/inquiry-overdue-job.d.ts"
+      ],
+      "@voyant-travel/relationships/legacy-inquiry-cutover": [
+        "../relationships/dist/legacy-inquiry-cutover.d.ts"
+      ],
+      "@voyant-travel/relationships/legacy-inquiry-cutover-job": [
+        "../relationships/dist/legacy-inquiry-cutover-job.d.ts"
+      ],
+      "@voyant-travel/relationships/linkables": ["../relationships/dist/linkables.d.ts"],
+      "@voyant-travel/relationships/reporting": ["../relationships/dist/reporting.d.ts"],
+      "@voyant-travel/relationships/routes": ["../relationships/dist/routes/index.d.ts"],
+      "@voyant-travel/relationships/runtime-contributor": [
+        "../relationships/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/relationships/runtime-port": ["../relationships/dist/runtime-port.d.ts"],
+      "@voyant-travel/relationships/schema": ["../relationships/dist/schema.d.ts"],
+      "@voyant-travel/relationships/standard-links": ["../relationships/dist/standard-links.d.ts"],
+      "@voyant-travel/relationships/tools": ["../relationships/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/relationships/validation": ["../relationships/dist/validation.d.ts"],
+      "@voyant-travel/relationships/voyant": ["../relationships/dist/voyant.d.ts"],
+      "@voyant-travel/reporting": ["../reporting/dist/index.d.ts"],
+      "@voyant-travel/reporting-contracts": ["../reporting-contracts/dist/index.d.ts"],
+      "@voyant-travel/reporting-contracts/runtime-port": [
+        "../reporting-contracts/dist/runtime-port.d.ts"
+      ],
+      "@voyant-travel/reporting-react": ["../reporting-react/dist/index.d.ts"],
+      "@voyant-travel/reporting-react/admin": ["../reporting-react/dist/admin/index.d.ts"],
+      "@voyant-travel/reporting-react/grid": ["../reporting-react/dist/grid/voyant-grid.d.ts"],
+      "@voyant-travel/reporting-react/hooks": ["../reporting-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/reporting-react/layout": ["../reporting-react/dist/layout/grid-model.d.ts"],
+      "@voyant-travel/reporting/api-runtime": ["../reporting/dist/api-runtime.d.ts"],
+      "@voyant-travel/reporting/registry": ["../reporting/dist/registry.d.ts"],
+      "@voyant-travel/reporting/routes": ["../reporting/dist/routes.d.ts"],
+      "@voyant-travel/reporting/schema": ["../reporting/dist/schema.d.ts"],
+      "@voyant-travel/reporting/service": ["../reporting/dist/service.d.ts"],
+      "@voyant-travel/reporting/voyant": ["../reporting/dist/voyant.d.ts"],
+      "@voyant-travel/runtime": ["../runtime/dist/index.d.ts"],
+      "@voyant-travel/runtime-core": ["../runtime-core/dist/index.d.ts"],
+      "@voyant-travel/runtime-core/api-dispatch": ["../runtime-core/dist/api-dispatch.d.ts"],
+      "@voyant-travel/runtime-core/env": ["../runtime-core/dist/env.d.ts"],
+      "@voyant-travel/runtime-core/memory-kv": ["../runtime-core/dist/memory-kv.d.ts"],
+      "@voyant-travel/runtime-core/node-server": ["../runtime-core/dist/node-server.d.ts"],
+      "@voyant-travel/runtime-core/ssr-manifest": ["../runtime-core/dist/ssr-manifest.d.ts"],
+      "@voyant-travel/runtime-core/trust": ["../runtime-core/dist/trust.d.ts"],
+      "@voyant-travel/runtime-core/types": ["../runtime-core/dist/types.d.ts"],
+      "@voyant-travel/runtime-core/wait-until": ["../runtime-core/dist/wait-until.d.ts"],
+      "@voyant-travel/runtime-core/worker-fetch": ["../runtime-core/dist/worker-fetch.d.ts"],
+      "@voyant-travel/runtime/deployment-resources": ["../runtime/dist/deployment-resources.d.ts"],
+      "@voyant-travel/runtime/openapi": ["../runtime/dist/openapi.d.ts"],
+      "@voyant-travel/runtime/tooling": ["../runtime/dist/tooling.d.ts"],
+      "@voyant-travel/schema-kit": ["../schema-kit/dist/index.d.ts"],
+      "@voyant-travel/schema-kit/email": ["../schema-kit/dist/email.d.ts"],
+      "@voyant-travel/schema-kit/kms": ["../schema-kit/dist/kms.d.ts"],
+      "@voyant-travel/schema-kit/query-params": ["../schema-kit/dist/query-params.d.ts"],
+      "@voyant-travel/schema-kit/typeid": ["../schema-kit/dist/typeid/index.d.ts"],
+      "@voyant-travel/setup": ["../setup/dist/index.d.ts"],
+      "@voyant-travel/setup-react": ["../setup-react/dist/index.d.ts"],
+      "@voyant-travel/setup-react/admin": ["../setup-react/dist/admin.d.ts"],
+      "@voyant-travel/setup-react/client": ["../setup-react/dist/client.d.ts"],
+      "@voyant-travel/setup-react/i18n": ["../setup-react/dist/i18n/index.d.ts"],
+      "@voyant-travel/setup/api-runtime": ["../setup/dist/api-runtime.d.ts"],
+      "@voyant-travel/setup/contracts": ["../setup/dist/contracts.d.ts"],
+      "@voyant-travel/setup/routes": ["../setup/dist/routes.d.ts"],
+      "@voyant-travel/setup/schema": ["../setup/dist/schema.d.ts"],
+      "@voyant-travel/setup/service": ["../setup/dist/service.d.ts"],
+      "@voyant-travel/setup/tools": ["../setup/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/setup/voyant": ["../setup/dist/voyant.d.ts"],
+      "@voyant-travel/storage": ["../storage/dist/index.d.ts"],
+      "@voyant-travel/storage/conformance": ["../storage/dist/conformance.d.ts"],
+      "@voyant-travel/storage/providers/gateway": ["../storage/dist/providers/gateway.d.ts"],
+      "@voyant-travel/storage/providers/graph": ["../storage/dist/providers/graph.d.ts"],
+      "@voyant-travel/storage/providers/local": ["../storage/dist/providers/local.d.ts"],
+      "@voyant-travel/storage/providers/s3-compatible": [
+        "../storage/dist/providers/s3-compatible.d.ts"
+      ],
+      "@voyant-travel/storage/routes": ["../storage/dist/routes.d.ts"],
+      "@voyant-travel/storage/runtime": ["../storage/dist/runtime.d.ts"],
+      "@voyant-travel/storage/runtime-contributor": ["../storage/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/storage/runtime-port": ["../storage/dist/runtime-port.d.ts"],
+      "@voyant-travel/storage/service": ["../storage/dist/service.d.ts"],
+      "@voyant-travel/storage/types": ["../storage/dist/types.d.ts"],
+      "@voyant-travel/storage/voyant": ["../storage/dist/voyant.d.ts"],
+      "@voyant-travel/suppliers-contracts": ["../suppliers-contracts/dist/index.d.ts"],
+      "@voyant-travel/suppliers-contracts/validation": [
+        "../suppliers-contracts/dist/validation.d.ts"
+      ],
+      "@voyant-travel/templating": ["../templating/dist/index.d.ts"],
+      "@voyant-travel/templating/html-hardening": ["../templating/dist/html-hardening.d.ts"],
+      "@voyant-travel/templating/template-renderer": ["../templating/dist/template-renderer.d.ts"],
+      "@voyant-travel/tools": ["../tools/dist/index.d.ts"],
+      "@voyant-travel/trips": ["../trips/dist/index.d.ts"],
+      "@voyant-travel/trips-react": ["../trips-react/dist/index.d.ts"],
+      "@voyant-travel/trips-react/admin": ["../trips-react/dist/admin/index.d.ts"],
+      "@voyant-travel/trips-react/client": ["../trips-react/dist/client.d.ts"],
+      "@voyant-travel/trips-react/hooks": ["../trips-react/dist/hooks/index.d.ts"],
+      "@voyant-travel/trips-react/provider": ["../trips-react/dist/provider.d.ts"],
+      "@voyant-travel/trips-react/public-api": ["../trips-react/dist/public-api/index.d.ts"],
+      "@voyant-travel/trips-react/query-keys": ["../trips-react/dist/query-keys.d.ts"],
+      "@voyant-travel/trips/action-job": ["../trips/dist/action-job.d.ts"],
+      "@voyant-travel/trips/catalog-component": ["../trips/dist/catalog-component.d.ts"],
+      "@voyant-travel/trips/checkout": ["../trips/dist/checkout/index.d.ts"],
+      "@voyant-travel/trips/cruise-extension": ["../trips/dist/cruise-extension.d.ts"],
+      "@voyant-travel/trips/durable-action-runtime-port": [
+        "../trips/dist/durable-action-runtime-port.d.ts"
+      ],
+      "@voyant-travel/trips/flight-component": ["../trips/dist/flight-component.d.ts"],
+      "@voyant-travel/trips/payment-subscribers": ["../trips/dist/payment-subscriber-runtime.d.ts"],
+      "@voyant-travel/trips/public-api-trip-offer-resolver-port": [
+        "../trips/dist/public-api-trip-offer-resolver-port.d.ts"
+      ],
+      "@voyant-travel/trips/public-api-trip-selections-runtime": [
+        "../trips/dist/public-api-trip-selections-runtime.d.ts"
+      ],
+      "@voyant-travel/trips/route-runtime": ["../trips/dist/route-runtime.d.ts"],
+      "@voyant-travel/trips/routes": ["../trips/dist/routes.d.ts"],
+      "@voyant-travel/trips/runtime-contributor": ["../trips/dist/runtime-contributor.d.ts"],
+      "@voyant-travel/trips/runtime-port": ["../trips/dist/runtime-port.d.ts"],
+      "@voyant-travel/trips/schema": ["../trips/dist/schema.d.ts"],
+      "@voyant-travel/trips/service": ["../trips/dist/service.d.ts"],
+      "@voyant-travel/trips/sourcing-job": ["../trips/dist/sourcing-job.d.ts"],
+      "@voyant-travel/trips/tools": ["../trips/dist/mcp-runtime.d.ts"],
+      "@voyant-travel/trips/validation": ["../trips/dist/validation.d.ts"],
+      "@voyant-travel/trips/voyant": ["../trips/dist/voyant.d.ts"],
+      "@voyant-travel/types": ["../types/dist/index.d.ts"],
+      "@voyant-travel/types/api-keys": ["../types/dist/api-keys.d.ts"],
+      "@voyant-travel/types/member-roles": ["../types/dist/member-roles.d.ts"],
+      "@voyant-travel/types/public-api-key-scopes": ["../types/dist/public-api-key-scopes.d.ts"],
+      "@voyant-travel/types/schemas/*": ["../types/dist/schemas/*.d.ts"],
+      "@voyant-travel/ui/components": ["../ui/dist/components/index.d.ts"],
+      "@voyant-travel/ui/components/*": ["../ui/dist/components/*.d.ts"],
+      "@voyant-travel/ui/components/big-calendar": [
+        "../ui/dist/components/big-calendar/index.d.ts"
+      ],
+      "@voyant-travel/ui/components/rich-text-variable-extension": [
+        "../ui/dist/components/rich-text-variable-extension.d.ts"
+      ],
+      "@voyant-travel/ui/hooks/*": ["../ui/dist/hooks/*.d.ts"],
+      "@voyant-travel/ui/lib/*": ["../ui/dist/lib/*.d.ts"],
+      "@voyant-travel/utils": ["../utils/dist/index.d.ts"],
+      "@voyant-travel/utils/cache": ["../utils/dist/cache.d.ts"],
+      "@voyant-travel/utils/countries": ["../utils/dist/countries.d.ts"],
+      "@voyant-travel/utils/currencies": ["../utils/dist/currencies.d.ts"],
+      "@voyant-travel/utils/geographic-regions": ["../utils/dist/geographic-regions.d.ts"],
+      "@voyant-travel/utils/kms": ["../utils/dist/kms.d.ts"],
+      "@voyant-travel/utils/kv": ["../utils/dist/kv.d.ts"],
+      "@voyant-travel/utils/languages": ["../utils/dist/languages.d.ts"],
+      "@voyant-travel/utils/localized-countries-regions": [
+        "../utils/dist/localized-countries-regions.d.ts"
+      ],
+      "@voyant-travel/utils/localized-regions": ["../utils/dist/localized-regions.d.ts"],
+      "@voyant-travel/utils/memory-kv": ["../utils/dist/memory-kv.d.ts"],
+      "@voyant-travel/utils/pdf-renderer": ["../utils/dist/pdf-renderer.d.ts"],
+      "@voyant-travel/utils/rate-limits": ["../utils/dist/rate-limits.d.ts"],
+      "@voyant-travel/utils/redis-client": ["../utils/dist/redis-client.d.ts"],
+      "@voyant-travel/utils/redis-kv": ["../utils/dist/redis-kv.d.ts"],
+      "@voyant-travel/utils/resilience": ["../utils/dist/resilience.d.ts"],
+      "@voyant-travel/utils/session-claims": ["../utils/dist/session-claims.d.ts"],
+      "@voyant-travel/utils/template-renderer": ["../utils/dist/template-renderer.d.ts"],
+      "@voyant-travel/utils/tiered-kv": ["../utils/dist/tiered-kv.d.ts"],
+      "@voyant-travel/utils/timezones": ["../utils/dist/timezones.d.ts"],
+      "@voyant-travel/vite-config": ["../vite-config/dist/index.d.ts"],
+      "@voyant-travel/voyant-connect-adapter": ["../voyant-connect-adapter/dist/index.d.ts"],
+      "@voyant-travel/voyant-connect-adapter/catalog-sources": [
+        "../voyant-connect-adapter/dist/catalog-sources-extension.d.ts"
+      ],
+      "@voyant-travel/voyant-connect-adapter/insurance-source": [
+        "../voyant-connect-adapter/dist/insurance-source.d.ts"
+      ],
+      "@voyant-travel/voyant-connect-adapter/runtime-contributor": [
+        "../voyant-connect-adapter/dist/runtime-contributor.d.ts"
+      ],
+      "@voyant-travel/voyant-connect-adapter/voyant": [
+        "../voyant-connect-adapter/dist/voyant.d.ts"
+      ],
+      "@voyant-travel/webhook-delivery": ["../webhook-delivery/dist/index.d.ts"],
+      "@voyant-travel/webhook-delivery-contracts": [
+        "../webhook-delivery-contracts/dist/index.d.ts"
+      ],
+      "@voyant-travel/webhook-delivery/admin-contracts": [
+        "../webhook-delivery/dist/admin-contracts.d.ts"
+      ],
+      "@voyant-travel/webhook-delivery/api-runtime": ["../webhook-delivery/dist/api-runtime.d.ts"],
+      "@voyant-travel/webhook-delivery/postgres": ["../webhook-delivery/dist/postgres-store.d.ts"],
+      "@voyant-travel/webhook-delivery/voyant": ["../webhook-delivery/dist/voyant.d.ts"]
+    }
+  },
+  "include": ["src/**/*"]
+}

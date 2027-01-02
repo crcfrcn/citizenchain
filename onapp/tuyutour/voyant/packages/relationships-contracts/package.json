@@ -1,0 +1,71 @@
+{
+  "name": "@voyant-travel/relationships-contracts",
+  "version": "0.112.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./inquiry-navigation": "./src/inquiry-navigation.ts",
+    "./inquiry-target-authority/runtime-port": "./src/inquiry-target-authority/runtime-port.ts",
+    "./public-api-intake": "./src/public-api-intake.ts",
+    "./validation": "./src/validation.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run --passWithNoTests",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./inquiry-navigation": {
+        "types": "./dist/inquiry-navigation.d.ts",
+        "import": "./dist/inquiry-navigation.js",
+        "default": "./dist/inquiry-navigation.js"
+      },
+      "./inquiry-target-authority/runtime-port": {
+        "types": "./dist/inquiry-target-authority/runtime-port.d.ts",
+        "import": "./dist/inquiry-target-authority/runtime-port.js",
+        "default": "./dist/inquiry-target-authority/runtime-port.js"
+      },
+      "./public-api-intake": {
+        "types": "./dist/public-api-intake.d.ts",
+        "import": "./dist/public-api-intake.js",
+        "default": "./dist/public-api-intake.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js",
+        "default": "./dist/validation.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "dependencies": {
+    "@voyant-travel/schema-kit": "workspace:^",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/relationships-contracts"
+  },
+  "private": true
+}

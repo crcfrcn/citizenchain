@@ -1,0 +1,486 @@
+{
+  "name": "@voyant-travel/catalog",
+  "version": "0.263.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts",
+    "./schema-sourced-entries": "./src/schema-sourced-entries.ts",
+    "./contract": "./src/contract.ts",
+    "./provenance": "./src/provenance.ts",
+    "./presentation-subjects": "./src/presentation-subjects.ts",
+    "./tools": "./src/mcp-runtime.ts",
+    "./overlay/schema": "./src/overlay/schema.ts",
+    "./overlay/resolver": "./src/overlay/resolver.ts",
+    "./snapshot/schema": "./src/snapshot/schema.ts",
+    "./indexer/provider": "./src/indexer/provider.ts",
+    "./indexer/reconciliation-node": "./src/indexer/reconciliation-node.ts",
+    "./indexer/typesense": "./src/indexer/typesense.ts",
+    "./indexer/typesense-provider": "./src/indexer/typesense-provider.ts",
+    "./indexer/postgres": "./src/indexer/postgres.ts",
+    "./indexer/postgres-provider": "./src/indexer/postgres-provider.ts",
+    "./indexer/relevance": "./src/indexer/relevance.ts",
+    "./search/routes": "./src/search/routes.ts",
+    "./search/rerank": "./src/search/rerank.ts",
+    "./search/semantic": "./src/search/semantic.ts",
+    "./search/federate": "./src/search/federate.ts",
+    "./search/presentation-money": "./src/search/presentation-money.ts",
+    "./embeddings/contract": "./src/embeddings/contract.ts",
+    "./embeddings/openai": "./src/embeddings/openai.ts",
+    "./embeddings/gemini": "./src/embeddings/gemini.ts",
+    "./embeddings/model-registry": "./src/embeddings/model-registry.ts",
+    "./drift/events": "./src/drift/events.ts",
+    "./events/taxonomy": "./src/events/taxonomy.ts",
+    "./adapter/contract": "./src/adapter/contract.ts",
+    "./adapter/schemas": "./src/adapter/schemas.ts",
+    "./services/overlay": "./src/services/overlay-service.ts",
+    "./services/snapshot": "./src/services/snapshot-service.ts",
+    "./services/indexer": "./src/services/indexer-service.ts",
+    "./services/sourced-entry": "./src/services/sourced-entry-service.ts",
+    "./services/content": "./src/services/content-service.ts",
+    "./booking-engine": "./src/booking-engine/index.ts",
+    "./booking-engine/schema": "./src/booking-engine/schema.ts",
+    "./booking-engine/sessions": "./src/booking-engine/sessions-service.ts",
+    "./booking-engine/sessions-drizzle": "./src/booking-engine/sessions-drizzle.ts",
+    "./booking-engine/sessions-routes": "./src/booking-engine/sessions-routes.ts",
+    "./booking-engine/sessions-schema": "./src/booking-engine/sessions-schema.ts",
+    "./booking-engine/supplier-operations": "./src/booking-engine/supplier-operations.ts",
+    "./booking-engine/contracts": "./src/booking-engine/contracts.ts",
+    "./booking-snapshot-subscriber": "./src/booking-snapshot-subscriber-runtime.ts",
+    "./booking-session-created-analytics-subscriber": "./src/booking-session-created-analytics-subscriber.ts",
+    "./offers": "./src/offers/operator-routes.ts",
+    "./index-subscribers": "./src/index-subscriber-runtime.ts",
+    "./projection-runtime": "./src/projection-runtime.ts",
+    "./runtime-support": "./src/runtime-support.ts",
+    "./catalog-runtime": "./src/runtime/catalog-runtime.ts",
+    "./api-runtime-ports": "./src/api-runtime-ports.ts",
+    "./subscriber-runtime-ports": "./src/subscriber-runtime-ports.ts",
+    "./booking-engine/operator-routes": "./src/booking-engine/operator-routes.ts",
+    "./runtime-port": "./src/content-runtime-port.ts",
+    "./inquiry/ports": "./src/inquiry/ports.ts",
+    "./composite-booking-session-runtime-port": "./src/composite-booking-session-runtime-port.ts",
+    "./inquiry-booking-session-runtime-port": "./src/inquiry-booking-session-runtime-port.ts",
+    "./personal-buyer-person-runtime-port": "./src/personal-buyer-person-runtime-port.ts",
+    "./booking-session-maintenance-job": "./src/booking-session-maintenance-job.ts",
+    "./reindex-job": "./src/reindex-job.ts",
+    "./sources-sync-job": "./src/sources-sync-job.ts",
+    "./graph-runtime": "./src/graph-runtime.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./voyant": "./src/voyant.ts",
+    "./openapi/admin": "./openapi/admin/catalog.json",
+    "./openapi/admin/booking": "./openapi/admin/catalog-booking.json",
+    "./openapi/public-api": "./openapi/public-api/catalog.json",
+    "./openapi/public-api/booking": "./openapi/public-api/catalog-booking.json",
+    "./runtime-contracts": "./src/runtime-contracts.ts",
+    "./ports": "./src/runtime-contracts.ts"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "schema": "./schema",
+    "requiresSchemas": [
+      "@voyant-travel/db"
+    ],
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createCatalogRuntimePortContribution"
+    }
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "generate:openapi": "tsx scripts/generate-booking-openapi.ts && node --import tsx scripts/generate-offers-openapi.ts && biome format --write openapi/admin/catalog.json openapi/admin/catalog-booking.json openapi/public-api/catalog-booking.json",
+    "prepack": "pnpm run build",
+    "db:generate": "drizzle-kit generate --config=drizzle.migrations.config.ts --name=catalog_baseline && node ../../scripts/migrations/guard-create-type.mjs ./migrations && node ../../scripts/migrations/ensure-extensions.mjs ./migrations"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./schema": {
+        "types": "./dist/schema.d.ts",
+        "import": "./dist/schema.js",
+        "default": "./dist/schema.js"
+      },
+      "./schema-sourced-entries": {
+        "types": "./dist/schema-sourced-entries.d.ts",
+        "import": "./dist/schema-sourced-entries.js",
+        "default": "./dist/schema-sourced-entries.js"
+      },
+      "./contract": {
+        "types": "./dist/contract.d.ts",
+        "import": "./dist/contract.js",
+        "default": "./dist/contract.js"
+      },
+      "./provenance": {
+        "types": "./dist/provenance.d.ts",
+        "import": "./dist/provenance.js",
+        "default": "./dist/provenance.js"
+      },
+      "./presentation-subjects": {
+        "types": "./dist/presentation-subjects.d.ts",
+        "import": "./dist/presentation-subjects.js",
+        "default": "./dist/presentation-subjects.js"
+      },
+      "./tools": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./overlay/schema": {
+        "types": "./dist/overlay/schema.d.ts",
+        "import": "./dist/overlay/schema.js",
+        "default": "./dist/overlay/schema.js"
+      },
+      "./overlay/resolver": {
+        "types": "./dist/overlay/resolver.d.ts",
+        "import": "./dist/overlay/resolver.js",
+        "default": "./dist/overlay/resolver.js"
+      },
+      "./snapshot/schema": {
+        "types": "./dist/snapshot/schema.d.ts",
+        "import": "./dist/snapshot/schema.js",
+        "default": "./dist/snapshot/schema.js"
+      },
+      "./indexer/provider": {
+        "types": "./dist/indexer/provider.d.ts",
+        "import": "./dist/indexer/provider.js",
+        "default": "./dist/indexer/provider.js"
+      },
+      "./indexer/reconciliation-node": {
+        "types": "./dist/indexer/reconciliation-node.d.ts",
+        "import": "./dist/indexer/reconciliation-node.js",
+        "default": "./dist/indexer/reconciliation-node.js"
+      },
+      "./indexer/typesense": {
+        "types": "./dist/indexer/typesense.d.ts",
+        "import": "./dist/indexer/typesense.js",
+        "default": "./dist/indexer/typesense.js"
+      },
+      "./indexer/typesense-provider": {
+        "types": "./dist/indexer/typesense-provider.d.ts",
+        "import": "./dist/indexer/typesense-provider.js",
+        "default": "./dist/indexer/typesense-provider.js"
+      },
+      "./indexer/postgres": {
+        "types": "./dist/indexer/postgres.d.ts",
+        "import": "./dist/indexer/postgres.js",
+        "default": "./dist/indexer/postgres.js"
+      },
+      "./indexer/postgres-provider": {
+        "types": "./dist/indexer/postgres-provider.d.ts",
+        "import": "./dist/indexer/postgres-provider.js",
+        "default": "./dist/indexer/postgres-provider.js"
+      },
+      "./indexer/relevance": {
+        "types": "./dist/indexer/relevance.d.ts",
+        "import": "./dist/indexer/relevance.js",
+        "default": "./dist/indexer/relevance.js"
+      },
+      "./search/routes": {
+        "types": "./dist/search/routes.d.ts",
+        "import": "./dist/search/routes.js",
+        "default": "./dist/search/routes.js"
+      },
+      "./search/rerank": {
+        "types": "./dist/search/rerank.d.ts",
+        "import": "./dist/search/rerank.js",
+        "default": "./dist/search/rerank.js"
+      },
+      "./search/semantic": {
+        "types": "./dist/search/semantic.d.ts",
+        "import": "./dist/search/semantic.js",
+        "default": "./dist/search/semantic.js"
+      },
+      "./search/federate": {
+        "types": "./dist/search/federate.d.ts",
+        "import": "./dist/search/federate.js",
+        "default": "./dist/search/federate.js"
+      },
+      "./search/presentation-money": {
+        "types": "./dist/search/presentation-money.d.ts",
+        "import": "./dist/search/presentation-money.js",
+        "default": "./dist/search/presentation-money.js"
+      },
+      "./embeddings/contract": {
+        "types": "./dist/embeddings/contract.d.ts",
+        "import": "./dist/embeddings/contract.js",
+        "default": "./dist/embeddings/contract.js"
+      },
+      "./embeddings/openai": {
+        "types": "./dist/embeddings/openai.d.ts",
+        "import": "./dist/embeddings/openai.js",
+        "default": "./dist/embeddings/openai.js"
+      },
+      "./embeddings/gemini": {
+        "types": "./dist/embeddings/gemini.d.ts",
+        "import": "./dist/embeddings/gemini.js",
+        "default": "./dist/embeddings/gemini.js"
+      },
+      "./embeddings/model-registry": {
+        "types": "./dist/embeddings/model-registry.d.ts",
+        "import": "./dist/embeddings/model-registry.js",
+        "default": "./dist/embeddings/model-registry.js"
+      },
+      "./drift/events": {
+        "types": "./dist/drift/events.d.ts",
+        "import": "./dist/drift/events.js",
+        "default": "./dist/drift/events.js"
+      },
+      "./events/taxonomy": {
+        "types": "./dist/events/taxonomy.d.ts",
+        "import": "./dist/events/taxonomy.js",
+        "default": "./dist/events/taxonomy.js"
+      },
+      "./adapter/contract": {
+        "types": "./dist/adapter/contract.d.ts",
+        "import": "./dist/adapter/contract.js",
+        "default": "./dist/adapter/contract.js"
+      },
+      "./adapter/schemas": {
+        "types": "./dist/adapter/schemas.d.ts",
+        "import": "./dist/adapter/schemas.js",
+        "default": "./dist/adapter/schemas.js"
+      },
+      "./services/overlay": {
+        "types": "./dist/services/overlay-service.d.ts",
+        "import": "./dist/services/overlay-service.js",
+        "default": "./dist/services/overlay-service.js"
+      },
+      "./services/snapshot": {
+        "types": "./dist/services/snapshot-service.d.ts",
+        "import": "./dist/services/snapshot-service.js",
+        "default": "./dist/services/snapshot-service.js"
+      },
+      "./services/indexer": {
+        "types": "./dist/services/indexer-service.d.ts",
+        "import": "./dist/services/indexer-service.js",
+        "default": "./dist/services/indexer-service.js"
+      },
+      "./services/sourced-entry": {
+        "types": "./dist/services/sourced-entry-service.d.ts",
+        "import": "./dist/services/sourced-entry-service.js",
+        "default": "./dist/services/sourced-entry-service.js"
+      },
+      "./services/content": {
+        "types": "./dist/services/content-service.d.ts",
+        "import": "./dist/services/content-service.js",
+        "default": "./dist/services/content-service.js"
+      },
+      "./booking-engine": {
+        "types": "./dist/booking-engine/index.d.ts",
+        "import": "./dist/booking-engine/index.js",
+        "default": "./dist/booking-engine/index.js"
+      },
+      "./booking-engine/schema": {
+        "types": "./dist/booking-engine/schema.d.ts",
+        "import": "./dist/booking-engine/schema.js",
+        "default": "./dist/booking-engine/schema.js"
+      },
+      "./booking-engine/sessions": {
+        "types": "./dist/booking-engine/sessions-service.d.ts",
+        "import": "./dist/booking-engine/sessions-service.js",
+        "default": "./dist/booking-engine/sessions-service.js"
+      },
+      "./booking-engine/sessions-drizzle": {
+        "types": "./dist/booking-engine/sessions-drizzle.d.ts",
+        "import": "./dist/booking-engine/sessions-drizzle.js",
+        "default": "./dist/booking-engine/sessions-drizzle.js"
+      },
+      "./booking-engine/sessions-routes": {
+        "types": "./dist/booking-engine/sessions-routes.d.ts",
+        "import": "./dist/booking-engine/sessions-routes.js",
+        "default": "./dist/booking-engine/sessions-routes.js"
+      },
+      "./booking-engine/sessions-schema": {
+        "types": "./dist/booking-engine/sessions-schema.d.ts",
+        "import": "./dist/booking-engine/sessions-schema.js",
+        "default": "./dist/booking-engine/sessions-schema.js"
+      },
+      "./booking-engine/supplier-operations": {
+        "types": "./dist/booking-engine/supplier-operations.d.ts",
+        "import": "./dist/booking-engine/supplier-operations.js",
+        "default": "./dist/booking-engine/supplier-operations.js"
+      },
+      "./booking-engine/contracts": {
+        "types": "./dist/booking-engine/contracts.d.ts",
+        "import": "./dist/booking-engine/contracts.js",
+        "default": "./dist/booking-engine/contracts.js"
+      },
+      "./booking-snapshot-subscriber": {
+        "types": "./dist/booking-snapshot-subscriber-runtime.d.ts",
+        "import": "./dist/booking-snapshot-subscriber-runtime.js",
+        "default": "./dist/booking-snapshot-subscriber-runtime.js"
+      },
+      "./booking-session-created-analytics-subscriber": {
+        "types": "./dist/booking-session-created-analytics-subscriber.d.ts",
+        "import": "./dist/booking-session-created-analytics-subscriber.js",
+        "default": "./dist/booking-session-created-analytics-subscriber.js"
+      },
+      "./offers": {
+        "types": "./dist/offers/operator-routes.d.ts",
+        "import": "./dist/offers/operator-routes.js",
+        "default": "./dist/offers/operator-routes.js"
+      },
+      "./index-subscribers": {
+        "types": "./dist/index-subscriber-runtime.d.ts",
+        "import": "./dist/index-subscriber-runtime.js",
+        "default": "./dist/index-subscriber-runtime.js"
+      },
+      "./projection-runtime": {
+        "types": "./dist/projection-runtime.d.ts",
+        "import": "./dist/projection-runtime.js",
+        "default": "./dist/projection-runtime.js"
+      },
+      "./runtime-support": {
+        "types": "./dist/runtime-support.d.ts",
+        "import": "./dist/runtime-support.js",
+        "default": "./dist/runtime-support.js"
+      },
+      "./catalog-runtime": {
+        "types": "./dist/runtime/catalog-runtime.d.ts",
+        "import": "./dist/runtime/catalog-runtime.js",
+        "default": "./dist/runtime/catalog-runtime.js"
+      },
+      "./api-runtime-ports": {
+        "types": "./dist/api-runtime-ports.d.ts",
+        "import": "./dist/api-runtime-ports.js",
+        "default": "./dist/api-runtime-ports.js"
+      },
+      "./subscriber-runtime-ports": {
+        "types": "./dist/subscriber-runtime-ports.d.ts",
+        "import": "./dist/subscriber-runtime-ports.js",
+        "default": "./dist/subscriber-runtime-ports.js"
+      },
+      "./booking-engine/operator-routes": {
+        "types": "./dist/booking-engine/operator-routes.d.ts",
+        "import": "./dist/booking-engine/operator-routes.js",
+        "default": "./dist/booking-engine/operator-routes.js"
+      },
+      "./runtime-port": {
+        "types": "./dist/content-runtime-port.d.ts",
+        "import": "./dist/content-runtime-port.js",
+        "default": "./dist/content-runtime-port.js"
+      },
+      "./inquiry/ports": {
+        "types": "./dist/inquiry/ports.d.ts",
+        "import": "./dist/inquiry/ports.js",
+        "default": "./dist/inquiry/ports.js"
+      },
+      "./inquiry-booking-session-runtime-port": {
+        "types": "./dist/inquiry-booking-session-runtime-port.d.ts",
+        "import": "./dist/inquiry-booking-session-runtime-port.js",
+        "default": "./dist/inquiry-booking-session-runtime-port.js"
+      },
+      "./composite-booking-session-runtime-port": {
+        "types": "./dist/composite-booking-session-runtime-port.d.ts",
+        "import": "./dist/composite-booking-session-runtime-port.js",
+        "default": "./dist/composite-booking-session-runtime-port.js"
+      },
+      "./personal-buyer-person-runtime-port": {
+        "types": "./dist/personal-buyer-person-runtime-port.d.ts",
+        "import": "./dist/personal-buyer-person-runtime-port.js",
+        "default": "./dist/personal-buyer-person-runtime-port.js"
+      },
+      "./booking-session-maintenance-job": {
+        "types": "./dist/booking-session-maintenance-job.d.ts",
+        "import": "./dist/booking-session-maintenance-job.js",
+        "default": "./dist/booking-session-maintenance-job.js"
+      },
+      "./reindex-job": {
+        "types": "./dist/reindex-job.d.ts",
+        "import": "./dist/reindex-job.js",
+        "default": "./dist/reindex-job.js"
+      },
+      "./sources-sync-job": {
+        "types": "./dist/sources-sync-job.d.ts",
+        "import": "./dist/sources-sync-job.js",
+        "default": "./dist/sources-sync-job.js"
+      },
+      "./graph-runtime": {
+        "types": "./dist/graph-runtime.d.ts",
+        "import": "./dist/graph-runtime.js",
+        "default": "./dist/graph-runtime.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./openapi/admin": "./openapi/admin/catalog.json",
+      "./openapi/admin/booking": "./openapi/admin/catalog-booking.json",
+      "./openapi/public-api": "./openapi/public-api/catalog.json",
+      "./openapi/public-api/booking": "./openapi/public-api/catalog-booking.json",
+      "./runtime-contracts": {
+        "types": "./dist/runtime-contracts.d.ts",
+        "import": "./dist/runtime-contracts.js",
+        "default": "./dist/runtime-contracts.js"
+      },
+      "./ports": {
+        "types": "./dist/runtime-contracts.d.ts",
+        "import": "./dist/runtime-contracts.js",
+        "default": "./dist/runtime-contracts.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/catalog-contracts": "workspace:^",
+    "@voyant-travel/bookings": "workspace:^",
+    "@voyant-travel/bookings-contracts": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/finance": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/tools": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/catalog"
+  },
+  "private": true
+}

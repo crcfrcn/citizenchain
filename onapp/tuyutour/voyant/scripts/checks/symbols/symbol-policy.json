@@ -1,0 +1,286 @@
+{
+  "$comment": [
+    "Where a symbol may and may not appear. Replaces substring pins in the",
+    "*authority* scripts that matched source text rather than identifiers.",
+    "Keyed by the authority the rule belongs to, so failures name their owner.",
+    "See docs/adr/0016-modules-as-components-of-one-deployable.md and issue #3898."
+  ],
+  "policies": {
+    "beta-quote-path-authority": {
+      "$comment": [
+        "The beta booking-engine quote lifecycle, deleted in voyant#4188. Its",
+        "routes went earlier; the library surface survived unmounted and was",
+        "still reachable as a published type from @voyant-travel/catalog-contracts.",
+        "",
+        "Voyant is beta: nothing here is aliased, deprecated or kept for",
+        "compatibility. A quote is now either a Session-bound",
+        "`bookingQuoteRecordV1` or a non-binding `offerPreviewResultV1`, both",
+        "produced by the SAME `composeRequirements` / `composeQuote` ports.",
+        "",
+        "Pinned by identifier rather than by path because these were library",
+        "exports, not route modules: a reintroduction would plausibly land at a",
+        "new path, and the empty `onlyIn` lists are default-deny over the whole",
+        "of packages/. `packages/catalog/src/booking-engine/quote.ts` and its",
+        "test are ALSO listed in retired-paths.json, because a file can come",
+        "back carrying different names."
+      ],
+      "onlyIn": {
+        "quoteEntity": [],
+        "quoteEntitiesBatch": [],
+        "QuoteEntityRequest": [],
+        "QuoteEntityResult": [],
+        "QuoteEntityDeps": [],
+        "QuoteEntityBatchRequest": [],
+        "QuoteEntityBatchResult": [],
+        "QuoteContentEnricher": [],
+        "QuoteContentEnrichmentInput": [],
+        "quoteResponseV1": [],
+        "QuoteResponseV1": [],
+        "quoteRequestV1": [],
+        "QuoteRequestV1": [],
+        "quoteScopeV1": [],
+        "quoteBatchRequestV1": [],
+        "QuoteBatchRequestV1": [],
+        "quoteBatchResultV1": [],
+        "QuoteBatchResultV1": [],
+        "quoteBatchResponseV1": [],
+        "QuoteBatchResponseV1": [],
+        "quoteBatchCriteriaV1": [],
+        "quoteBatchSelectionV1": [],
+        "serializeQuoteResult": [],
+        "createProductQuoteShapeEnricher": [],
+        "enrichProductQuoteShape": [],
+        "CatalogProductQuoteEnricher": [],
+        "applyCatalogTaxToQuoteResult": [],
+        "applyOperatorTaxToQuoteResult": [],
+        "applyTaxToQuoteResult": []
+      }
+    },
+    "booking-create-authority": {
+      "$comment": [
+        "A Booking is created by exactly one durable command: Finance's",
+        "booking-create command. Commit is its only cross-module caller, and",
+        "everything else \u2014 every vertical, every route, every hook \u2014 is a client",
+        "of that command rather than a second implementation of it. See",
+        "issue #3747, which removed the parallel implementations, and #4188.",
+        "",
+        "This was previously guarded by listing the deleted files in",
+        "retired-paths.json. A path list fails both ways: it false-positives when",
+        "a legitimately different module reuses a retired filename, and it can",
+        "never see a NEW file at an unlisted path calling the command directly.",
+        "onlyIn is default-deny over identifiers, so both go away.",
+        "",
+        "The allowlists are derived from what the code does today. Widening one",
+        "is a decision about who may create a Booking, not a formality.",
+        "",
+        "The absentFrom globs restate what the allowlists already imply: a client",
+        "package must never name the command, whatever gets added to an allowlist",
+        "later. The empty onlyIn lists are the parallel implementations #3747",
+        "deleted, pinned by identifier so they cannot return under a new path."
+      ],
+      "onlyIn": {
+        "executeBookingCreateCommand": ["packages/finance/src/booking-create-command.ts"],
+        "executeFinanceStaffBookingCreateCommand": [
+          "packages/finance/src/booking-create-command.ts",
+          "packages/finance/src/mcp-booking-runtime.ts"
+        ],
+        "executeFinanceBookProductCommand": [
+          "packages/finance/src/booking-create-command.ts",
+          "packages/finance/src/mcp-booking-runtime.ts"
+        ],
+        "executeFinanceSelfServiceBookingCreateCommand": [
+          "packages/finance/src/booking-create-command.ts",
+          "packages/finance/src/self-service-create-runtime.ts"
+        ],
+        "createSelfServiceCreateRuntime": [
+          "packages/finance/src/self-service-create-runtime.ts",
+          "packages/finance/src/index.ts",
+          "packages/catalog/src/booking-engine/sessions-production.ts"
+        ],
+        "chartersBookingService": [],
+        "cruisesBookingService": [],
+        "composeSnapshotContentCapturer": [],
+        "SnapshotContentCapturer": [],
+        "useBookingConvertMutation": [],
+        "buildStorefrontBookBody": []
+      },
+      "absentFrom": {
+        "executeBookingCreateCommand": ["packages/*-react/**"],
+        "executeFinanceStaffBookingCreateCommand": ["packages/*-react/**"],
+        "executeFinanceBookProductCommand": ["packages/*-react/**"],
+        "executeFinanceSelfServiceBookingCreateCommand": ["packages/*-react/**"],
+        "createSelfServiceCreateRuntime": ["packages/*-react/**"]
+      }
+    },
+    "flights-runtime-authority": {
+      "absentFrom": {
+        "operatorGraphRuntimeBindings": ["packages/runtime/src/deployment-resources.ts"],
+        "loadFlightAdminRoutes": ["packages/runtime/src/deployment-resources.ts"],
+        "loadFlightsRuntime": ["packages/runtime/src/deployment-resources.ts"]
+      }
+    },
+    "operator-catalog-backend-authority": {
+      "$comment": [
+        "Converted out of scripts/check-operator-catalog-backend-authority.mjs in",
+        "voyant#4188, which asserted these by matching `export function <name>`",
+        "in source text. Two of its seven pins named symbols this issue deleted",
+        "(`createProductQuoteShapeEnricher`, `applyCatalogTaxToQuoteResult`);",
+        "both now live in beta-quote-path-authority's onlyIn:[] instead.",
+        "",
+        "presentIn is a slightly weaker assertion than the substring it replaces:",
+        "it requires the identifier to be referenced in the file, not to be",
+        "exported as a function declaration from it. That is the right strength",
+        "for the rule, which is about which package owns the authority, and it no",
+        "longer breaks when the declaration is reformatted or changes shape.",
+        "",
+        "The import-specifier checks in that script (`apps/operator`,",
+        "`@voyant-travel/inventory`, `@voyant-travel/commerce` must not be imported",
+        "by runtime-support) are NOT identifiers and stay there."
+      ],
+      "presentIn": {
+        "packages/catalog/src/runtime-support.ts": [
+          "buildCatalogSlices",
+          "createCatalogOffersSearchResolvers",
+          "resolveCatalogHoldTtlMs",
+          "createCatalogProjectionRuntimeAdapter",
+          "createCatalogBookingSnapshotRuntimeAdapter"
+        ],
+        "packages/catalog/src/runtime/catalog-runtime.ts": ["buildIndexer"]
+      },
+      "onlyIn": {
+        "buildSourcedBookingRowValues": [],
+        "createCatalogPackageHoldPreparer": [],
+        "createCatalogOffersTypesenseResolvers": []
+      },
+      "absentFrom": {
+        "buildTypesenseIndexer": ["packages/commerce/src/runtime.ts"]
+      },
+      "importsAbsentFrom": {
+        "apps/operator": ["packages/catalog/src/runtime-support.ts"],
+        "@voyant-travel/inventory": ["packages/catalog/src/runtime-support.ts"],
+        "@voyant-travel/commerce": ["packages/catalog/src/runtime-support.ts"]
+      }
+    },
+    "operator-admin-shell-context": {
+      "$comment": [
+        "Every Voyant<Domain>Provider is an alias of the one VoyantReactProvider,",
+        "so rendering one below the operator admin shell replaces the shell's",
+        "{ baseUrl, fetcher } for the whole tree \u2014 including the admin Better Auth",
+        "realm scoping, which silently 404s every auth-react call. Domain hooks read",
+        "the shell's context directly and need no re-provider. See issue #4182."
+      ],
+      "absentFrom": {
+        "VoyantActionLedgerProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantAuthProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantAvailabilityProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantBookingRequirementsProvider": [
+          "packages/operator-standard/src/standard-frontend.tsx"
+        ],
+        "VoyantBookingsProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantCatalogProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantChartersProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantCruisesProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantCustomerPortalProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantDistributionProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantExternalRefsProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantExtrasProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantFacilitiesProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantFinanceProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantFlightsProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantGroundProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantIdentityProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantLegalProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantMarketsProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantMediaProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantNotificationsProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantPricingProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantProductsProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantPromotionsProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantResourcesProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantSellabilityProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantPublicApiProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantSuppliersProvider": ["packages/operator-standard/src/standard-frontend.tsx"],
+        "VoyantTripsProvider": ["packages/operator-standard/src/standard-frontend.tsx"]
+      }
+    },
+    "booking-contract-request-authority": {
+      "$comment": [
+        "The retired `booking.contract_document.requested` event, deleted in",
+        "voyant#4634. Finance emitted it whenever the operator ticked \"Generate",
+        "invoice and contract\"; nothing in the repository ever subscribed to it,",
+        "so the contract half of that checkbox went into the outbox and was",
+        "consumed by nobody — while the contract the operator asked for was",
+        "silently not produced.",
+        "",
+        "The customer contract is generated by Legal off `booking.confirmed`,",
+        "which Finance emits on the same commit and which every other path that",
+        "confirms a booking emits too. A second trigger for the same idempotent",
+        "operation is the ADR-0007 indirection ADR-0016 rejected, so the request",
+        "event is retired rather than given a subscriber.",
+        "",
+        "Pinned twice, because either half can come back alone: the event name",
+        "itself as a literal, and the payload-schema identifier a manifest event",
+        "declaration must name. Both are empty, which is default-deny over the",
+        "whole of packages/ — reintroducing either anywhere fails here rather",
+        "than after another silent tenant. Comments are not literals to the AST,",
+        "so the incident notes that cite the name by way of explanation stay."
+      ],
+      "literalsOnlyIn": {
+        "booking.contract_document.requested": []
+      },
+      "onlyIn": {
+        "bookingContractDocumentRequestedPayloadSchema": []
+      }
+    },
+    "proposal-checkout-inquiry-authority": {
+      "$comment": [
+        "The duplicated Proposals checkout Inquiry bridge is superseded by the",
+        "Relationships-owned canonical Inquiry intake and may not return."
+      ],
+      "literalsOnlyIn": {
+        "proposals.checkout-inquiry.runtime": []
+      },
+      "onlyIn": {
+        "proposalCheckoutInquiryRuntimePort": []
+      }
+    },
+    "customer-signal-write-kind-authority": {
+      "$comment": [
+        "Customer Signal keeps inquiry/request_offer as read-compatible legacy",
+        "values, but every new write is constrained by the active kind schema."
+      ],
+      "onlyIn": {
+        "activeCustomerSignalKindSchema": [
+          "packages/relationships-contracts/src/validation/customer-signals.ts",
+          "packages/relationships-contracts/src/validation.ts"
+        ],
+        "customerSignalCoreSchema": [
+          "packages/relationships-contracts/src/validation/customer-signals.ts"
+        ]
+      }
+    },
+    "anonymous-storefront-principal-authority": {
+      "$comment": [
+        "\"anonymous-storefront\" is the userId auth mints for a storefront guest.",
+        "It means \"admitted as a public shopper\", not \"this person\", and it is the",
+        "same value for every guest on every deployment.",
+        "",
+        "It is also a non-empty string, so anything doing `if (userId)` or",
+        "\"resolve the customer for this reference\" reads it as a real, stable",
+        "identity. voyant#4637: the booking-engine checkout passed it to the",
+        "payment processor as the customer reference, which minted ONE Stripe",
+        "Customer under it and attached every subsequent guest checkout to that",
+        "same record — pooling unrelated shoppers' payment history and pinning the",
+        "first shopper's billing email on all of them.",
+        "",
+        "Three files already normalised it away and a fourth did not, which is",
+        "what a copied sentinel costs. Pinned to its single definition in",
+        "core/env.ts; every consumer goes through `identifiedUserId`."
+      ],
+      "literalsOnlyIn": {
+        "anonymous-storefront": ["packages/core/src/env.ts"]
+      }
+    }
+  }
+}

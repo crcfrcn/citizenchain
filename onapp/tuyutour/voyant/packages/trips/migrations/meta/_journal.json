@@ -1,0 +1,69 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781942392029,
+      "tag": "0000_trips_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1782070412534,
+      "tag": "0001_trips_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784880000000,
+      "tag": "0002_durable_requirement_sourcing",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1784970000000,
+      "tag": "0003_durable_trip_actions",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1786178101086,
+      "tag": "0004_storefront_trip_access",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1786194000000,
+      "tag": "0005_shopping_opaque_references",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1786262400000,
+      "tag": "0006_storefront_trip_booking_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1787025660000,
+      "tag": "0007_drop_storefront_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1787032800000,
+      "tag": "0008_rename_storefront_tables",
+      "breakpoints": true
+    }
+  ]
+}

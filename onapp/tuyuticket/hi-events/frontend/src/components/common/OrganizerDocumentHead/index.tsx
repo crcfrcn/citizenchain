@@ -1,0 +1,109 @@
+/* eslint-disable lingui/no-unlocalized-strings */
+import {Helmet} from "react-helmet-async";
+import {Organizer} from "../../../types";
+import {organizerHomepageUrl} from "../../../utilites/urlHelper.ts";
+import {organizerSharePreview} from "../../../utilites/sharePreview.ts";
+import {htmlSafeJsonStringify} from "../../../utilites/safeScriptJson.js";
+
+interface OrganizerDocumentHeadProps {
+    organizer: Organizer;
+}
+
+export const OrganizerDocumentHead = ({organizer}: OrganizerDocumentHeadProps) => {
+    const organizerSettings = organizer.settings;
+    const {title, description} = organizerSharePreview(organizer);
+    const keywords = organizerSettings?.seo_keywords;
+    const logoImage = organizer.images?.find(img => img.type === 'ORGANIZER_LOGO')?.url;
+    const coverImage = organizer.images?.find(img => img.type === 'ORGANIZER_COVER')?.url;
+    const image = coverImage || logoImage;
+    const url = organizerHomepageUrl(organizer);
+
+    const structuredAddress = organizer.location?.structured_address;
+    const address = structuredAddress ? {
+        "@type": "http://schema.org/PostalAddress",
+        streetAddress: structuredAddress.address_line_1,
+        addressLocality: structuredAddress.city,
+        addressRegion: structuredAddress.state_or_region,
+        postalCode: structuredAddress.zip_or_postal_code,
+        addressCountry: structuredAddress.country
+    } : undefined;
+
+    if (address) {
+        Object.keys(address).forEach(key => {
+            // @ts-ignore
+            if (address[key] === undefined) {
+                // @ts-ignore
+                delete address[key];
+            }
+        });
+    }
+
+    const location = address && Object.keys(address).length > 1 ? {
+        "@type": "http://schema.org/Place",
+        name: organizer.location?.name ?? structuredAddress?.venue_name,
+        address
+    } : undefined;
+
+    const sameAs = [];
+    if (organizerSettings?.website_url) {
+        sameAs.push(organizerSettings.website_url);
+    }
+    if (organizerSettings?.social_media_handles) {
+        const socialHandles = organizerSettings.social_media_handles;
+        if (socialHandles.facebook) sameAs.push(`https://facebook.com/${socialHandles.facebook}`);
+        if (socialHandles.twitter) sameAs.push(`https://twitter.com/${socialHandles.twitter}`);
+        if (socialHandles.instagram) sameAs.push(`https://instagram.com/${socialHandles.instagram}`);
+        if (socialHandles.linkedin) sameAs.push(`https://linkedin.com/company/${socialHandles.linkedin}`);
+        if (socialHandles.youtube) sameAs.push(`https://youtube.com/@${socialHandles.youtube}`);
+        if (socialHandles.github) sameAs.push(`https://github.com/${socialHandles.github}`);
+    }
+
+    const schemaOrgJSONLD = {
+        "@context": "http://schema.org",
+        "@type": "http://schema.org/Organization",
+        name: organizer.name,
+        description: description,
+        url: url,
+        logo: logoImage,
+        image: image,
+        location: location,
+        sameAs: sameAs.length > 0 ? sameAs : undefined,
+    };
+
+    Object.keys(schemaOrgJSONLD).forEach(key => {
+        // @ts-ignore
+        if (schemaOrgJSONLD[key] === undefined) {
+            // @ts-ignore
+            delete schemaOrgJSONLD[key];
+        }
+    });
+
+    const allowIndexing = organizerSettings?.allow_search_engine_indexing !== false;
+
+    return (
+        <Helmet>
+            <title>{title}</title>
+            <meta name="description" content={description}/>
+            {keywords && <meta name="keywords" content={keywords}/>}
+            <meta property="og:title" content={title}/>
+            <meta property="og:description" content={description}/>
+            {image && <meta property="og:image" content={image}/>}
+            <meta property="og:url" content={url}/>
+            <meta property="og:type" content="website"/>
+            <meta name="author" content={organizer.name}/>
+
+            <meta name="twitter:title" content={title}/>
+            <meta name="twitter:description" content={description}/>
+            {image && <meta name="twitter:image" content={image}/>}
+            <meta name="twitter:card" content="summary_large_image"/>
+
+            <meta name="robots" content={allowIndexing ? "index, follow" : "noindex, nofollow"}/>
+
+            <link rel="canonical" href={url}/>
+
+            <script type="application/ld+json">
+                {htmlSafeJsonStringify(schemaOrgJSONLD)}
+            </script>
+        </Helmet>
+    );
+}

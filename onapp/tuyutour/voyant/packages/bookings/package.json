@@ -1,0 +1,326 @@
+{
+  "name": "@voyant-travel/bookings",
+  "version": "0.251.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./linkables": "./src/linkables.ts",
+    "./pii": "./src/pii.ts",
+    "./schema": "./src/schema.ts",
+    "./service-sourced-commitment": "./src/service-sourced-commitment.ts",
+    "./cancellation-consequences": "./src/cancellation-consequences.ts",
+    "./requirements": "./src/requirements/index.ts",
+    "./requirements/schema": "./src/requirements/schema.ts",
+    "./requirements/validation": "./src/requirements/validation.ts",
+    "./requirements/routes": "./src/requirements/routes.ts",
+    "./requirements/public-routes": "./src/requirements/routes-public.ts",
+    "./validation": "./src/validation.ts",
+    "./routes": "./src/routes.ts",
+    "./booking-create-command-domain": "./src/booking-create-command-domain.ts",
+    "./action-ledger-drift": "./src/action-ledger-drift.ts",
+    "./action-ledger-drift-remediation": "./src/action-ledger-drift-remediation.ts",
+    "./action-ledger-capabilities": "./src/action-ledger-capabilities.ts",
+    "./public-routes": "./src/routes-public.ts",
+    "./public-validation": "./src/validation-public.ts",
+    "./reservation-plans": "./src/reservation-plans.ts",
+    "./checkout-capability": "./src/checkout-capability.ts",
+    "./pricing-assignment": "./src/pricing-assignment.ts",
+    "./extras": "./src/extras.ts",
+    "./extras/validation": "./src/extras/validation.ts",
+    "./extensions/suppliers": "./src/extensions/suppliers.ts",
+    "./status": "./src/status.ts",
+    "./status-dispatch": "./src/status-dispatch.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./runtime-port": "./src/runtime-port.ts",
+    "./inquiry/ports": "./src/inquiry/ports.ts",
+    "./inquiry-intake-runtime-port": "./src/inquiry-intake-runtime-port.ts",
+    "./legacy-inquiry-read-runtime-port": "./src/legacy-inquiry-read-runtime-port.ts",
+    "./reporting": "./src/reporting.ts",
+    "./tools": "./src/mcp-runtime.ts",
+    "./voyant": "./src/voyant.ts",
+    "./openapi/admin": "./openapi/admin/bookings.json",
+    "./openapi/admin/booking-extras": "./openapi/admin/booking-extras.json",
+    "./openapi/admin/booking-requirements": "./openapi/admin/booking-requirements.json",
+    "./openapi/public-api": "./openapi/public-api/bookings.json",
+    "./openapi/public-api/booking-requirements": "./openapi/public-api/booking-requirements.json",
+    "./guest-booking-guard": "./src/guest-booking-guard.ts",
+    "./customer-access": "./src/customer-access.ts",
+    "./customer-access-claims": "./src/customer-access-claims.ts",
+    "./legacy-customer-access-backfill": "./src/legacy-customer-access-backfill.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "db:generate": "drizzle-kit generate --config=drizzle.migrations.config.ts --name=bookings_baseline && node ../../scripts/migrations/guard-create-type.mjs ./migrations && node ../../scripts/migrations/ensure-extensions.mjs ./migrations",
+    "generate:openapi": "node --import tsx scripts/generate-admin-openapi.ts && node --import tsx scripts/generate-public-openapi.ts && node --import tsx scripts/generate-extras-openapi.ts && node --import tsx scripts/generate-requirements-openapi.ts && node --import tsx scripts/generate-requirements-public-openapi.ts && biome format --write --files-max-size=8388608 openapi/admin/bookings.json openapi/admin/booking-extras.json openapi/admin/booking-requirements.json openapi/public-api/booking-requirements.json openapi/public-api/bookings.json",
+    "lint": "biome check src/",
+    "prepack": "pnpm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/action-ledger": "workspace:^",
+    "@voyant-travel/bookings-contracts": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/products-contracts": "workspace:^",
+    "@voyant-travel/reporting-contracts": "workspace:^",
+    "@voyant-travel/utils": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:",
+    "@voyant-travel/tools": "workspace:^"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.5.4",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "catalog:"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./linkables": {
+        "types": "./dist/linkables.d.ts",
+        "import": "./dist/linkables.js",
+        "default": "./dist/linkables.js"
+      },
+      "./pii": {
+        "types": "./dist/pii.d.ts",
+        "import": "./dist/pii.js",
+        "default": "./dist/pii.js"
+      },
+      "./cancellation-consequences": {
+        "types": "./dist/cancellation-consequences.d.ts",
+        "import": "./dist/cancellation-consequences.js",
+        "default": "./dist/cancellation-consequences.js"
+      },
+      "./schema": {
+        "types": "./dist/schema.d.ts",
+        "import": "./dist/schema.js",
+        "default": "./dist/schema.js"
+      },
+      "./service-sourced-commitment": {
+        "types": "./dist/service-sourced-commitment.d.ts",
+        "import": "./dist/service-sourced-commitment.js",
+        "default": "./dist/service-sourced-commitment.js"
+      },
+      "./requirements": {
+        "types": "./dist/requirements/index.d.ts",
+        "import": "./dist/requirements/index.js",
+        "default": "./dist/requirements/index.js"
+      },
+      "./requirements/schema": {
+        "types": "./dist/requirements/schema.d.ts",
+        "import": "./dist/requirements/schema.js",
+        "default": "./dist/requirements/schema.js"
+      },
+      "./requirements/validation": {
+        "types": "./dist/requirements/validation.d.ts",
+        "import": "./dist/requirements/validation.js",
+        "default": "./dist/requirements/validation.js"
+      },
+      "./requirements/routes": {
+        "types": "./dist/requirements/routes.d.ts",
+        "import": "./dist/requirements/routes.js",
+        "default": "./dist/requirements/routes.js"
+      },
+      "./requirements/public-routes": {
+        "types": "./dist/requirements/routes-public.d.ts",
+        "import": "./dist/requirements/routes-public.js",
+        "default": "./dist/requirements/routes-public.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js",
+        "default": "./dist/validation.js"
+      },
+      "./routes": {
+        "types": "./dist/routes.d.ts",
+        "import": "./dist/routes.js",
+        "default": "./dist/routes.js"
+      },
+      "./booking-create-command-domain": {
+        "types": "./dist/booking-create-command-domain.d.ts",
+        "import": "./dist/booking-create-command-domain.js",
+        "default": "./dist/booking-create-command-domain.js"
+      },
+      "./action-ledger-drift": {
+        "types": "./dist/action-ledger-drift.d.ts",
+        "import": "./dist/action-ledger-drift.js",
+        "default": "./dist/action-ledger-drift.js"
+      },
+      "./action-ledger-drift-remediation": {
+        "types": "./dist/action-ledger-drift-remediation.d.ts",
+        "import": "./dist/action-ledger-drift-remediation.js",
+        "default": "./dist/action-ledger-drift-remediation.js"
+      },
+      "./action-ledger-capabilities": {
+        "types": "./dist/action-ledger-capabilities.d.ts",
+        "import": "./dist/action-ledger-capabilities.js",
+        "default": "./dist/action-ledger-capabilities.js"
+      },
+      "./public-routes": {
+        "types": "./dist/routes-public.d.ts",
+        "import": "./dist/routes-public.js",
+        "default": "./dist/routes-public.js"
+      },
+      "./public-validation": {
+        "types": "./dist/validation-public.d.ts",
+        "import": "./dist/validation-public.js",
+        "default": "./dist/validation-public.js"
+      },
+      "./reservation-plans": {
+        "types": "./dist/reservation-plans.d.ts",
+        "import": "./dist/reservation-plans.js",
+        "default": "./dist/reservation-plans.js"
+      },
+      "./checkout-capability": {
+        "types": "./dist/checkout-capability.d.ts",
+        "import": "./dist/checkout-capability.js",
+        "default": "./dist/checkout-capability.js"
+      },
+      "./pricing-assignment": {
+        "types": "./dist/pricing-assignment.d.ts",
+        "import": "./dist/pricing-assignment.js",
+        "default": "./dist/pricing-assignment.js"
+      },
+      "./extras": {
+        "types": "./dist/extras.d.ts",
+        "import": "./dist/extras.js",
+        "default": "./dist/extras.js"
+      },
+      "./extras/validation": {
+        "types": "./dist/extras/validation.d.ts",
+        "import": "./dist/extras/validation.js",
+        "default": "./dist/extras/validation.js"
+      },
+      "./extensions/suppliers": {
+        "types": "./dist/extensions/suppliers.d.ts",
+        "import": "./dist/extensions/suppliers.js",
+        "default": "./dist/extensions/suppliers.js"
+      },
+      "./status": {
+        "types": "./dist/status.d.ts",
+        "import": "./dist/status.js",
+        "default": "./dist/status.js"
+      },
+      "./status-dispatch": {
+        "types": "./dist/status-dispatch.d.ts",
+        "import": "./dist/status-dispatch.js",
+        "default": "./dist/status-dispatch.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./runtime-port": {
+        "types": "./dist/runtime-port.d.ts",
+        "import": "./dist/runtime-port.js",
+        "default": "./dist/runtime-port.js"
+      },
+      "./inquiry/ports": {
+        "types": "./dist/inquiry/ports.d.ts",
+        "import": "./dist/inquiry/ports.js",
+        "default": "./dist/inquiry/ports.js"
+      },
+      "./inquiry-intake-runtime-port": {
+        "types": "./dist/inquiry-intake-runtime-port.d.ts",
+        "import": "./dist/inquiry-intake-runtime-port.js",
+        "default": "./dist/inquiry-intake-runtime-port.js"
+      },
+      "./legacy-inquiry-read-runtime-port": {
+        "types": "./dist/legacy-inquiry-read-runtime-port.d.ts",
+        "import": "./dist/legacy-inquiry-read-runtime-port.js",
+        "default": "./dist/legacy-inquiry-read-runtime-port.js"
+      },
+      "./reporting": {
+        "types": "./dist/reporting.d.ts",
+        "import": "./dist/reporting.js",
+        "default": "./dist/reporting.js"
+      },
+      "./tools": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./openapi/admin": "./openapi/admin/bookings.json",
+      "./openapi/admin/booking-extras": "./openapi/admin/booking-extras.json",
+      "./openapi/admin/booking-requirements": "./openapi/admin/booking-requirements.json",
+      "./openapi/public-api": "./openapi/public-api/bookings.json",
+      "./openapi/public-api/booking-requirements": "./openapi/public-api/booking-requirements.json",
+      "./guest-booking-guard": {
+        "types": "./dist/guest-booking-guard.d.ts",
+        "default": "./dist/guest-booking-guard.js"
+      },
+      "./customer-access": {
+        "types": "./dist/customer-access.d.ts",
+        "import": "./dist/customer-access.js",
+        "default": "./dist/customer-access.js"
+      },
+      "./customer-access-claims": {
+        "types": "./dist/customer-access-claims.d.ts",
+        "import": "./dist/customer-access-claims.js",
+        "default": "./dist/customer-access-claims.js"
+      },
+      "./legacy-customer-access-backfill": {
+        "types": "./dist/legacy-customer-access-backfill.d.ts",
+        "import": "./dist/legacy-customer-access-backfill.js",
+        "default": "./dist/legacy-customer-access-backfill.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/bookings"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createBookingsRuntimePortContribution"
+    },
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "schema": "./schema",
+    "requiresSchemas": [
+      "@voyant-travel/db"
+    ]
+  },
+  "private": true
+}

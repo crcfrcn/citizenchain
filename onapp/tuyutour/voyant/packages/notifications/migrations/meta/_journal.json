@@ -1,0 +1,41 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781947492719,
+      "tag": "0000_notifications_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1784116800000,
+      "tag": "0001_delivery_idempotency",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784898000000,
+      "tag": "0002_durable_send_operations",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1784901600000,
+      "tag": "0003_strict_durable_notification_admission",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1785953250301,
+      "tag": "0004_staff_alert_preferences",
+      "breakpoints": true
+    }
+  ]
+}

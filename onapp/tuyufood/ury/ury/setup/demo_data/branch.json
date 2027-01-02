@@ -1,0 +1,21 @@
+[
+    {
+        "doctype": "Branch",
+        "branch": "Demo Branch",
+        "company": "__COMPANY__",
+        "user": [
+            {
+                "user": "Administrator"
+            },
+            {
+                "user": "cashier@ury.com"
+            },
+            {
+                "user": "captain@ury.com"
+            },
+            {
+                "user": "manager@ury.com"
+            }
+        ]
+    }
+]

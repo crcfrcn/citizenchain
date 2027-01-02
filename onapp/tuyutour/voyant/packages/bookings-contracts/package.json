@@ -1,0 +1,71 @@
+{
+  "name": "@voyant-travel/bookings-contracts",
+  "version": "0.119.1",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./amendments": "./src/amendments.ts",
+    "./booking-actions": "./src/booking-actions.ts",
+    "./validation": "./src/validation.ts",
+    "./traveler-schemas": "./src/traveler-schemas.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run --passWithNoTests",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./amendments": {
+        "types": "./dist/amendments.d.ts",
+        "import": "./dist/amendments.js",
+        "default": "./dist/amendments.js"
+      },
+      "./booking-actions": {
+        "types": "./dist/booking-actions.d.ts",
+        "import": "./dist/booking-actions.js",
+        "default": "./dist/booking-actions.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js",
+        "default": "./dist/validation.js"
+      },
+      "./traveler-schemas": {
+        "types": "./dist/traveler-schemas.d.ts",
+        "import": "./dist/traveler-schemas.js",
+        "default": "./dist/traveler-schemas.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "dependencies": {
+    "@voyant-travel/schema-kit": "workspace:^",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/bookings-contracts"
+  },
+  "private": true
+}

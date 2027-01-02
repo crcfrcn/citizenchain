@@ -1,0 +1,4616 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Operator API",
+    "version": "0.0.0",
+    "description": "Generated from the composed operator app. Do not edit by hand."
+  },
+  "servers": [
+    {
+      "url": "/",
+      "description": "This deployment (same origin)"
+    }
+  ],
+  "components": {
+    "schemas": {
+      "CatalogSearchFilter": {
+        "anyOf": [
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["eq"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "value": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "boolean"
+                  }
+                ]
+              }
+            },
+            "required": ["kind", "field", "value"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["in"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "number"
+                    }
+                  ]
+                }
+              }
+            },
+            "required": ["kind", "field", "values"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["range"]
+              },
+              "field": {
+                "type": "string",
+                "minLength": 1
+              },
+              "gte": {
+                "type": "number"
+              },
+              "lte": {
+                "type": "number"
+              }
+            },
+            "required": ["kind", "field"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["and"]
+              },
+              "clauses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSearchFilter"
+                }
+              }
+            },
+            "required": ["kind", "clauses"]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": ["or"]
+              },
+              "clauses": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CatalogSearchFilter"
+                }
+              }
+            },
+            "required": ["kind", "clauses"]
+          }
+        ]
+      }
+    },
+    "parameters": {}
+  },
+  "paths": {
+    "/v1/admin/action-ledger": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/action-ledger#api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "actionName",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "read",
+                "create",
+                "update",
+                "delete",
+                "execute",
+                "approve",
+                "reject",
+                "reverse",
+                "compensate",
+                "duplicate"
+              ]
+            },
+            "required": false,
+            "name": "actionKind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "actorType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["user", "api_key", "agent", "workflow", "system"]
+            },
+            "required": false,
+            "name": "principalType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "principalId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "apiTokenId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "sessionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "callerType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "organizationId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "targetType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "targetId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "targetIds",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "routeOrToolName",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "workflowRunId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "workflowStepId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "correlationId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "causationActionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "capabilityId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "capabilityVersion",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "authorizationSource",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "approvalId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "amendsActionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "idempotencyScope",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "idempotencyKey",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["low", "medium", "high", "critical"]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "evaluatedRisk",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "requested",
+                  "awaiting_approval",
+                  "approved",
+                  "denied",
+                  "succeeded",
+                  "failed",
+                  "reversed",
+                  "compensated",
+                  "expired",
+                  "cancelled",
+                  "superseded"
+                ]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["none", "revert", "compensate", "domain_command"]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "reversalKind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "not_reversible",
+                  "available",
+                  "requested",
+                  "running",
+                  "completed",
+                  "failed",
+                  "expired"
+                ]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "reversalState",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["full", "partial", "failed"]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "reversalOutcome",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "reversesActionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "reversedByActionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "sensitiveReasonCode",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "decisionPolicy",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "occurredAtFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "occurredAtTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "cursorOccurredAt",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursorId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["asc", "desc"]
+            },
+            "required": false,
+            "name": "sortDir",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated action ledger entries (alias for GET /entries)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "occurredAt": {
+                            "type": "string"
+                          },
+                          "actionName": {
+                            "type": "string"
+                          },
+                          "actionVersion": {
+                            "type": "string"
+                          },
+                          "actionKind": {
+                            "type": "string",
+                            "enum": [
+                              "read",
+                              "create",
+                              "update",
+                              "delete",
+                              "execute",
+                              "approve",
+                              "reject",
+                              "reverse",
+                              "compensate",
+                              "duplicate"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "requested",
+                              "awaiting_approval",
+                              "approved",
+                              "denied",
+                              "succeeded",
+                              "failed",
+                              "reversed",
+                              "compensated",
+                              "expired",
+                              "cancelled",
+                              "superseded"
+                            ]
+                          },
+                          "evaluatedRisk": {
+                            "type": "string",
+                            "enum": ["low", "medium", "high", "critical"]
+                          },
+                          "actorType": {
+                            "type": ["string", "null"]
+                          },
+                          "principalType": {
+                            "type": "string",
+                            "enum": ["user", "api_key", "agent", "workflow", "system"]
+                          },
+                          "principalId": {
+                            "type": "string"
+                          },
+                          "principalSubtype": {
+                            "type": ["string", "null"]
+                          },
+                          "sessionId": {
+                            "type": ["string", "null"]
+                          },
+                          "apiTokenId": {
+                            "type": ["string", "null"]
+                          },
+                          "internalRequest": {
+                            "type": "boolean"
+                          },
+                          "delegatedByPrincipalType": {
+                            "type": ["string", "null"],
+                            "enum": ["user", "api_key", "agent", "workflow", "system", null]
+                          },
+                          "delegatedByPrincipalId": {
+                            "type": ["string", "null"]
+                          },
+                          "delegationId": {
+                            "type": ["string", "null"]
+                          },
+                          "callerType": {
+                            "type": ["string", "null"]
+                          },
+                          "organizationId": {
+                            "type": ["string", "null"]
+                          },
+                          "routeOrToolName": {
+                            "type": ["string", "null"]
+                          },
+                          "workflowRunId": {
+                            "type": ["string", "null"]
+                          },
+                          "workflowStepId": {
+                            "type": ["string", "null"]
+                          },
+                          "correlationId": {
+                            "type": ["string", "null"]
+                          },
+                          "causationActionId": {
+                            "type": ["string", "null"]
+                          },
+                          "idempotencyScope": {
+                            "type": ["string", "null"]
+                          },
+                          "idempotencyKey": {
+                            "type": ["string", "null"]
+                          },
+                          "idempotencyFingerprint": {
+                            "type": ["string", "null"]
+                          },
+                          "targetType": {
+                            "type": "string"
+                          },
+                          "targetId": {
+                            "type": "string"
+                          },
+                          "capabilityId": {
+                            "type": ["string", "null"]
+                          },
+                          "capabilityVersion": {
+                            "type": ["string", "null"]
+                          },
+                          "authorizationSource": {
+                            "type": ["string", "null"]
+                          },
+                          "approvalId": {
+                            "type": ["string", "null"]
+                          },
+                          "amendsActionId": {
+                            "type": ["string", "null"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "occurredAt",
+                          "actionName",
+                          "actionVersion",
+                          "actionKind",
+                          "status",
+                          "evaluatedRisk",
+                          "actorType",
+                          "principalType",
+                          "principalId",
+                          "principalSubtype",
+                          "sessionId",
+                          "apiTokenId",
+                          "internalRequest",
+                          "delegatedByPrincipalType",
+                          "delegatedByPrincipalId",
+                          "delegationId",
+                          "callerType",
+                          "organizationId",
+                          "routeOrToolName",
+                          "workflowRunId",
+                          "workflowStepId",
+                          "correlationId",
+                          "causationActionId",
+                          "idempotencyScope",
+                          "idempotencyKey",
+                          "idempotencyFingerprint",
+                          "targetType",
+                          "targetId",
+                          "capabilityId",
+                          "capabilityVersion",
+                          "authorizationSource",
+                          "approvalId",
+                          "amendsActionId",
+                          "createdAt"
+                        ]
+                      }
+                    },
+                    "pageInfo": {
+                      "type": "object",
+                      "properties": {
+                        "nextCursor": {
+                          "type": ["object", "null"],
+                          "properties": {
+                            "occurredAt": {
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["occurredAt", "id"]
+                        }
+                      },
+                      "required": ["nextCursor"]
+                    }
+                  },
+                  "required": ["data", "pageInfo"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request — `cursorOccurredAt` and `cursorId` must be provided together; `targetId` and `targetIds` are mutually exclusive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminActionLedger",
+        "summary": "GET /v1/admin/action-ledger",
+        "tags": ["action-ledger"],
+        "x-voyant-module": "action-ledger",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/action-ledger",
+        "x-voyant-package-name": "@voyant-travel/action-ledger"
+      }
+    },
+    "/v1/admin/action-ledger/entries": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/action-ledger#api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "actionName",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "read",
+                "create",
+                "update",
+                "delete",
+                "execute",
+                "approve",
+                "reject",
+                "reverse",
+                "compensate",
+                "duplicate"
+              ]
+            },
+            "required": false,
+            "name": "actionKind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "actorType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["user", "api_key", "agent", "workflow", "system"]
+            },
+            "required": false,
+            "name": "principalType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "principalId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "apiTokenId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "sessionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "callerType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "organizationId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "targetType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "targetId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "targetIds",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "routeOrToolName",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "workflowRunId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "workflowStepId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "correlationId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "causationActionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "capabilityId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "capabilityVersion",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "authorizationSource",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "approvalId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "amendsActionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "idempotencyScope",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "idempotencyKey",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["low", "medium", "high", "critical"]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "evaluatedRisk",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "requested",
+                  "awaiting_approval",
+                  "approved",
+                  "denied",
+                  "succeeded",
+                  "failed",
+                  "reversed",
+                  "compensated",
+                  "expired",
+                  "cancelled",
+                  "superseded"
+                ]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["none", "revert", "compensate", "domain_command"]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "reversalKind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "not_reversible",
+                  "available",
+                  "requested",
+                  "running",
+                  "completed",
+                  "failed",
+                  "expired"
+                ]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "reversalState",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["full", "partial", "failed"]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "reversalOutcome",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "reversesActionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "reversedByActionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "sensitiveReasonCode",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "decisionPolicy",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "occurredAtFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "occurredAtTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "cursorOccurredAt",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursorId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["asc", "desc"]
+            },
+            "required": false,
+            "name": "sortDir",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated action ledger entries (cursor pagination)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "occurredAt": {
+                            "type": "string"
+                          },
+                          "actionName": {
+                            "type": "string"
+                          },
+                          "actionVersion": {
+                            "type": "string"
+                          },
+                          "actionKind": {
+                            "type": "string",
+                            "enum": [
+                              "read",
+                              "create",
+                              "update",
+                              "delete",
+                              "execute",
+                              "approve",
+                              "reject",
+                              "reverse",
+                              "compensate",
+                              "duplicate"
+                            ]
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "requested",
+                              "awaiting_approval",
+                              "approved",
+                              "denied",
+                              "succeeded",
+                              "failed",
+                              "reversed",
+                              "compensated",
+                              "expired",
+                              "cancelled",
+                              "superseded"
+                            ]
+                          },
+                          "evaluatedRisk": {
+                            "type": "string",
+                            "enum": ["low", "medium", "high", "critical"]
+                          },
+                          "actorType": {
+                            "type": ["string", "null"]
+                          },
+                          "principalType": {
+                            "type": "string",
+                            "enum": ["user", "api_key", "agent", "workflow", "system"]
+                          },
+                          "principalId": {
+                            "type": "string"
+                          },
+                          "principalSubtype": {
+                            "type": ["string", "null"]
+                          },
+                          "sessionId": {
+                            "type": ["string", "null"]
+                          },
+                          "apiTokenId": {
+                            "type": ["string", "null"]
+                          },
+                          "internalRequest": {
+                            "type": "boolean"
+                          },
+                          "delegatedByPrincipalType": {
+                            "type": ["string", "null"],
+                            "enum": ["user", "api_key", "agent", "workflow", "system", null]
+                          },
+                          "delegatedByPrincipalId": {
+                            "type": ["string", "null"]
+                          },
+                          "delegationId": {
+                            "type": ["string", "null"]
+                          },
+                          "callerType": {
+                            "type": ["string", "null"]
+                          },
+                          "organizationId": {
+                            "type": ["string", "null"]
+                          },
+                          "routeOrToolName": {
+                            "type": ["string", "null"]
+                          },
+                          "workflowRunId": {
+                            "type": ["string", "null"]
+                          },
+                          "workflowStepId": {
+                            "type": ["string", "null"]
+                          },
+                          "correlationId": {
+                            "type": ["string", "null"]
+                          },
+                          "causationActionId": {
+                            "type": ["string", "null"]
+                          },
+                          "idempotencyScope": {
+                            "type": ["string", "null"]
+                          },
+                          "idempotencyKey": {
+                            "type": ["string", "null"]
+                          },
+                          "idempotencyFingerprint": {
+                            "type": ["string", "null"]
+                          },
+                          "targetType": {
+                            "type": "string"
+                          },
+                          "targetId": {
+                            "type": "string"
+                          },
+                          "capabilityId": {
+                            "type": ["string", "null"]
+                          },
+                          "capabilityVersion": {
+                            "type": ["string", "null"]
+                          },
+                          "authorizationSource": {
+                            "type": ["string", "null"]
+                          },
+                          "approvalId": {
+                            "type": ["string", "null"]
+                          },
+                          "amendsActionId": {
+                            "type": ["string", "null"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "occurredAt",
+                          "actionName",
+                          "actionVersion",
+                          "actionKind",
+                          "status",
+                          "evaluatedRisk",
+                          "actorType",
+                          "principalType",
+                          "principalId",
+                          "principalSubtype",
+                          "sessionId",
+                          "apiTokenId",
+                          "internalRequest",
+                          "delegatedByPrincipalType",
+                          "delegatedByPrincipalId",
+                          "delegationId",
+                          "callerType",
+                          "organizationId",
+                          "routeOrToolName",
+                          "workflowRunId",
+                          "workflowStepId",
+                          "correlationId",
+                          "causationActionId",
+                          "idempotencyScope",
+                          "idempotencyKey",
+                          "idempotencyFingerprint",
+                          "targetType",
+                          "targetId",
+                          "capabilityId",
+                          "capabilityVersion",
+                          "authorizationSource",
+                          "approvalId",
+                          "amendsActionId",
+                          "createdAt"
+                        ]
+                      }
+                    },
+                    "pageInfo": {
+                      "type": "object",
+                      "properties": {
+                        "nextCursor": {
+                          "type": ["object", "null"],
+                          "properties": {
+                            "occurredAt": {
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["occurredAt", "id"]
+                        }
+                      },
+                      "required": ["nextCursor"]
+                    }
+                  },
+                  "required": ["data", "pageInfo"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request — `cursorOccurredAt` and `cursorId` must be provided together; `targetId` and `targetIds` are mutually exclusive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminActionLedgerEntries",
+        "summary": "GET /v1/admin/action-ledger/entries",
+        "tags": ["action-ledger"],
+        "x-voyant-module": "action-ledger",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/action-ledger",
+        "x-voyant-package-name": "@voyant-travel/action-ledger"
+      }
+    },
+    "/v1/admin/action-ledger/entries/{id}/reversals": {
+      "post": {
+        "x-voyant-api-id": "@voyant-travel/action-ledger#api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "Reversal action to append against the original ledger entry, plus an optional reversal-state projection.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reversalAction": {
+                    "type": "object",
+                    "properties": {
+                      "actionName": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "actionVersion": {
+                        "type": "string",
+                        "minLength": 1,
+                        "default": "v1"
+                      },
+                      "actionKind": {
+                        "type": "string",
+                        "enum": ["reverse", "compensate"]
+                      },
+                      "status": {
+                        "type": "string",
+                        "enum": ["reversed", "compensated", "failed"]
+                      },
+                      "evaluatedRisk": {
+                        "type": "string",
+                        "enum": ["low", "medium", "high", "critical"],
+                        "default": "high"
+                      },
+                      "actorType": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "principalType": {
+                        "type": "string",
+                        "enum": ["user", "api_key", "agent", "workflow", "system"]
+                      },
+                      "principalId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "principalSubtype": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "sessionId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "apiTokenId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "internalRequest": {
+                        "type": "boolean",
+                        "default": false
+                      },
+                      "delegatedByPrincipalType": {
+                        "type": "string",
+                        "enum": ["user", "api_key", "agent", "workflow", "system"]
+                      },
+                      "delegatedByPrincipalId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "delegationId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "callerType": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "organizationId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "routeOrToolName": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "workflowRunId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "workflowStepId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "correlationId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "idempotencyScope": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "idempotencyKey": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "idempotencyFingerprint": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "targetType": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "targetId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "capabilityId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "capabilityVersion": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "authorizationSource": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "approvalId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "amendsActionId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "mutationDetail": {
+                        "type": "object",
+                        "properties": {
+                          "commandInputRef": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "commandResultRef": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "summary": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "reversalKind": {
+                            "type": "string",
+                            "enum": ["none", "revert", "compensate", "domain_command"],
+                            "default": "none"
+                          },
+                          "reversalCommandId": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "reversalCommandVersion": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "reversalArgsRef": {
+                            "type": "string",
+                            "minLength": 1
+                          }
+                        }
+                      }
+                    },
+                    "required": [
+                      "actionName",
+                      "actionKind",
+                      "status",
+                      "principalType",
+                      "principalId",
+                      "targetType",
+                      "targetId"
+                    ]
+                  },
+                  "projection": {
+                    "type": "object",
+                    "properties": {
+                      "reversalState": {
+                        "type": "string",
+                        "enum": [
+                          "not_reversible",
+                          "available",
+                          "requested",
+                          "running",
+                          "completed",
+                          "failed",
+                          "expired"
+                        ]
+                      },
+                      "reversalOutcome": {
+                        "type": "string",
+                        "enum": ["full", "partial", "failed"]
+                      }
+                    }
+                  }
+                },
+                "required": ["reversalAction"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The original and appended reversal action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "originalAction": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "occurredAt": {
+                              "type": "string"
+                            },
+                            "actionName": {
+                              "type": "string"
+                            },
+                            "actionVersion": {
+                              "type": "string"
+                            },
+                            "actionKind": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "create",
+                                "update",
+                                "delete",
+                                "execute",
+                                "approve",
+                                "reject",
+                                "reverse",
+                                "compensate",
+                                "duplicate"
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "requested",
+                                "awaiting_approval",
+                                "approved",
+                                "denied",
+                                "succeeded",
+                                "failed",
+                                "reversed",
+                                "compensated",
+                                "expired",
+                                "cancelled",
+                                "superseded"
+                              ]
+                            },
+                            "evaluatedRisk": {
+                              "type": "string",
+                              "enum": ["low", "medium", "high", "critical"]
+                            },
+                            "actorType": {
+                              "type": ["string", "null"]
+                            },
+                            "principalType": {
+                              "type": "string",
+                              "enum": ["user", "api_key", "agent", "workflow", "system"]
+                            },
+                            "principalId": {
+                              "type": "string"
+                            },
+                            "principalSubtype": {
+                              "type": ["string", "null"]
+                            },
+                            "sessionId": {
+                              "type": ["string", "null"]
+                            },
+                            "apiTokenId": {
+                              "type": ["string", "null"]
+                            },
+                            "internalRequest": {
+                              "type": "boolean"
+                            },
+                            "delegatedByPrincipalType": {
+                              "type": ["string", "null"],
+                              "enum": ["user", "api_key", "agent", "workflow", "system", null]
+                            },
+                            "delegatedByPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "delegationId": {
+                              "type": ["string", "null"]
+                            },
+                            "callerType": {
+                              "type": ["string", "null"]
+                            },
+                            "organizationId": {
+                              "type": ["string", "null"]
+                            },
+                            "routeOrToolName": {
+                              "type": ["string", "null"]
+                            },
+                            "workflowRunId": {
+                              "type": ["string", "null"]
+                            },
+                            "workflowStepId": {
+                              "type": ["string", "null"]
+                            },
+                            "correlationId": {
+                              "type": ["string", "null"]
+                            },
+                            "causationActionId": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyScope": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyKey": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyFingerprint": {
+                              "type": ["string", "null"]
+                            },
+                            "targetType": {
+                              "type": "string"
+                            },
+                            "targetId": {
+                              "type": "string"
+                            },
+                            "capabilityId": {
+                              "type": ["string", "null"]
+                            },
+                            "capabilityVersion": {
+                              "type": ["string", "null"]
+                            },
+                            "authorizationSource": {
+                              "type": ["string", "null"]
+                            },
+                            "approvalId": {
+                              "type": ["string", "null"]
+                            },
+                            "amendsActionId": {
+                              "type": ["string", "null"]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "occurredAt",
+                            "actionName",
+                            "actionVersion",
+                            "actionKind",
+                            "status",
+                            "evaluatedRisk",
+                            "actorType",
+                            "principalType",
+                            "principalId",
+                            "principalSubtype",
+                            "sessionId",
+                            "apiTokenId",
+                            "internalRequest",
+                            "delegatedByPrincipalType",
+                            "delegatedByPrincipalId",
+                            "delegationId",
+                            "callerType",
+                            "organizationId",
+                            "routeOrToolName",
+                            "workflowRunId",
+                            "workflowStepId",
+                            "correlationId",
+                            "causationActionId",
+                            "idempotencyScope",
+                            "idempotencyKey",
+                            "idempotencyFingerprint",
+                            "targetType",
+                            "targetId",
+                            "capabilityId",
+                            "capabilityVersion",
+                            "authorizationSource",
+                            "approvalId",
+                            "amendsActionId",
+                            "createdAt"
+                          ]
+                        },
+                        "reversalAction": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "occurredAt": {
+                              "type": "string"
+                            },
+                            "actionName": {
+                              "type": "string"
+                            },
+                            "actionVersion": {
+                              "type": "string"
+                            },
+                            "actionKind": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "create",
+                                "update",
+                                "delete",
+                                "execute",
+                                "approve",
+                                "reject",
+                                "reverse",
+                                "compensate",
+                                "duplicate"
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "requested",
+                                "awaiting_approval",
+                                "approved",
+                                "denied",
+                                "succeeded",
+                                "failed",
+                                "reversed",
+                                "compensated",
+                                "expired",
+                                "cancelled",
+                                "superseded"
+                              ]
+                            },
+                            "evaluatedRisk": {
+                              "type": "string",
+                              "enum": ["low", "medium", "high", "critical"]
+                            },
+                            "actorType": {
+                              "type": ["string", "null"]
+                            },
+                            "principalType": {
+                              "type": "string",
+                              "enum": ["user", "api_key", "agent", "workflow", "system"]
+                            },
+                            "principalId": {
+                              "type": "string"
+                            },
+                            "principalSubtype": {
+                              "type": ["string", "null"]
+                            },
+                            "sessionId": {
+                              "type": ["string", "null"]
+                            },
+                            "apiTokenId": {
+                              "type": ["string", "null"]
+                            },
+                            "internalRequest": {
+                              "type": "boolean"
+                            },
+                            "delegatedByPrincipalType": {
+                              "type": ["string", "null"],
+                              "enum": ["user", "api_key", "agent", "workflow", "system", null]
+                            },
+                            "delegatedByPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "delegationId": {
+                              "type": ["string", "null"]
+                            },
+                            "callerType": {
+                              "type": ["string", "null"]
+                            },
+                            "organizationId": {
+                              "type": ["string", "null"]
+                            },
+                            "routeOrToolName": {
+                              "type": ["string", "null"]
+                            },
+                            "workflowRunId": {
+                              "type": ["string", "null"]
+                            },
+                            "workflowStepId": {
+                              "type": ["string", "null"]
+                            },
+                            "correlationId": {
+                              "type": ["string", "null"]
+                            },
+                            "causationActionId": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyScope": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyKey": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyFingerprint": {
+                              "type": ["string", "null"]
+                            },
+                            "targetType": {
+                              "type": "string"
+                            },
+                            "targetId": {
+                              "type": "string"
+                            },
+                            "capabilityId": {
+                              "type": ["string", "null"]
+                            },
+                            "capabilityVersion": {
+                              "type": ["string", "null"]
+                            },
+                            "authorizationSource": {
+                              "type": ["string", "null"]
+                            },
+                            "approvalId": {
+                              "type": ["string", "null"]
+                            },
+                            "amendsActionId": {
+                              "type": ["string", "null"]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "occurredAt",
+                            "actionName",
+                            "actionVersion",
+                            "actionKind",
+                            "status",
+                            "evaluatedRisk",
+                            "actorType",
+                            "principalType",
+                            "principalId",
+                            "principalSubtype",
+                            "sessionId",
+                            "apiTokenId",
+                            "internalRequest",
+                            "delegatedByPrincipalType",
+                            "delegatedByPrincipalId",
+                            "delegationId",
+                            "callerType",
+                            "organizationId",
+                            "routeOrToolName",
+                            "workflowRunId",
+                            "workflowStepId",
+                            "correlationId",
+                            "causationActionId",
+                            "idempotencyScope",
+                            "idempotencyKey",
+                            "idempotencyFingerprint",
+                            "targetType",
+                            "targetId",
+                            "capabilityId",
+                            "capabilityVersion",
+                            "authorizationSource",
+                            "approvalId",
+                            "amendsActionId",
+                            "createdAt"
+                          ]
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["originalAction", "reversalAction", "replayed"]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request — request body failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Action ledger entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Action ledger entry cannot be reversed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "reason": {
+                      "type": "string",
+                      "enum": ["missing_mutation_detail", "not_reversible"]
+                    }
+                  },
+                  "required": ["error", "reason"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postAdminActionLedgerEntriesByIdReversals",
+        "summary": "POST /v1/admin/action-ledger/entries/{id}/reversals",
+        "tags": ["action-ledger"],
+        "x-voyant-module": "action-ledger",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/action-ledger",
+        "x-voyant-package-name": "@voyant-travel/action-ledger"
+      }
+    },
+    "/v1/admin/action-ledger/entries/{id}": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/action-ledger#api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An action ledger entry with mutation/sensitive details and payloads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "occurredAt": {
+                          "type": "string"
+                        },
+                        "actionName": {
+                          "type": "string"
+                        },
+                        "actionVersion": {
+                          "type": "string"
+                        },
+                        "actionKind": {
+                          "type": "string",
+                          "enum": [
+                            "read",
+                            "create",
+                            "update",
+                            "delete",
+                            "execute",
+                            "approve",
+                            "reject",
+                            "reverse",
+                            "compensate",
+                            "duplicate"
+                          ]
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "requested",
+                            "awaiting_approval",
+                            "approved",
+                            "denied",
+                            "succeeded",
+                            "failed",
+                            "reversed",
+                            "compensated",
+                            "expired",
+                            "cancelled",
+                            "superseded"
+                          ]
+                        },
+                        "evaluatedRisk": {
+                          "type": "string",
+                          "enum": ["low", "medium", "high", "critical"]
+                        },
+                        "actorType": {
+                          "type": ["string", "null"]
+                        },
+                        "principalType": {
+                          "type": "string",
+                          "enum": ["user", "api_key", "agent", "workflow", "system"]
+                        },
+                        "principalId": {
+                          "type": "string"
+                        },
+                        "principalSubtype": {
+                          "type": ["string", "null"]
+                        },
+                        "sessionId": {
+                          "type": ["string", "null"]
+                        },
+                        "apiTokenId": {
+                          "type": ["string", "null"]
+                        },
+                        "internalRequest": {
+                          "type": "boolean"
+                        },
+                        "delegatedByPrincipalType": {
+                          "type": ["string", "null"],
+                          "enum": ["user", "api_key", "agent", "workflow", "system", null]
+                        },
+                        "delegatedByPrincipalId": {
+                          "type": ["string", "null"]
+                        },
+                        "delegationId": {
+                          "type": ["string", "null"]
+                        },
+                        "callerType": {
+                          "type": ["string", "null"]
+                        },
+                        "organizationId": {
+                          "type": ["string", "null"]
+                        },
+                        "routeOrToolName": {
+                          "type": ["string", "null"]
+                        },
+                        "workflowRunId": {
+                          "type": ["string", "null"]
+                        },
+                        "workflowStepId": {
+                          "type": ["string", "null"]
+                        },
+                        "correlationId": {
+                          "type": ["string", "null"]
+                        },
+                        "causationActionId": {
+                          "type": ["string", "null"]
+                        },
+                        "idempotencyScope": {
+                          "type": ["string", "null"]
+                        },
+                        "idempotencyKey": {
+                          "type": ["string", "null"]
+                        },
+                        "idempotencyFingerprint": {
+                          "type": ["string", "null"]
+                        },
+                        "targetType": {
+                          "type": "string"
+                        },
+                        "targetId": {
+                          "type": "string"
+                        },
+                        "capabilityId": {
+                          "type": ["string", "null"]
+                        },
+                        "capabilityVersion": {
+                          "type": ["string", "null"]
+                        },
+                        "authorizationSource": {
+                          "type": ["string", "null"]
+                        },
+                        "approvalId": {
+                          "type": ["string", "null"]
+                        },
+                        "amendsActionId": {
+                          "type": ["string", "null"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "mutationDetail": {
+                          "type": ["object", "null"],
+                          "properties": {
+                            "actionId": {
+                              "type": "string"
+                            },
+                            "commandInputRef": {
+                              "type": ["string", "null"]
+                            },
+                            "commandResultRef": {
+                              "type": ["string", "null"]
+                            },
+                            "summary": {
+                              "type": ["string", "null"]
+                            },
+                            "reversalKind": {
+                              "type": "string",
+                              "enum": ["none", "revert", "compensate", "domain_command"]
+                            },
+                            "reversalCommandId": {
+                              "type": ["string", "null"]
+                            },
+                            "reversalCommandVersion": {
+                              "type": ["string", "null"]
+                            },
+                            "reversalArgsRef": {
+                              "type": ["string", "null"]
+                            },
+                            "reversalStateProjection": {
+                              "type": ["string", "null"],
+                              "enum": [
+                                "not_reversible",
+                                "available",
+                                "requested",
+                                "running",
+                                "completed",
+                                "failed",
+                                "expired",
+                                null
+                              ]
+                            },
+                            "reversalOutcomeProjection": {
+                              "type": ["string", "null"],
+                              "enum": ["full", "partial", "failed", null]
+                            },
+                            "reversesActionId": {
+                              "type": ["string", "null"]
+                            },
+                            "reversedByActionIdProjection": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": [
+                            "actionId",
+                            "commandInputRef",
+                            "commandResultRef",
+                            "summary",
+                            "reversalKind",
+                            "reversalCommandId",
+                            "reversalCommandVersion",
+                            "reversalArgsRef",
+                            "reversalStateProjection",
+                            "reversalOutcomeProjection",
+                            "reversesActionId",
+                            "reversedByActionIdProjection"
+                          ]
+                        },
+                        "sensitiveReadDetail": {
+                          "type": ["object", "null"],
+                          "properties": {
+                            "actionId": {
+                              "type": "string"
+                            },
+                            "reasonCode": {
+                              "type": ["string", "null"]
+                            },
+                            "disclosedFieldSet": {
+                              "type": ["array", "null"],
+                              "items": {
+                                "type": "string"
+                              }
+                            },
+                            "disclosureSummary": {
+                              "type": ["string", "null"]
+                            },
+                            "decisionPolicy": {
+                              "type": ["string", "null"]
+                            }
+                          },
+                          "required": [
+                            "actionId",
+                            "reasonCode",
+                            "disclosedFieldSet",
+                            "disclosureSummary",
+                            "decisionPolicy"
+                          ]
+                        },
+                        "payloads": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": {
+                                "type": "string"
+                              },
+                              "actionId": {
+                                "type": "string"
+                              },
+                              "payloadKind": {
+                                "type": "string"
+                              },
+                              "schemaTag": {
+                                "type": "string"
+                              },
+                              "redactionStatus": {
+                                "type": "string",
+                                "enum": ["none", "redacted", "tombstoned", "crypto_shredded"]
+                              },
+                              "retentionPolicy": {
+                                "type": "string"
+                              },
+                              "storageRef": {
+                                "type": "string"
+                              },
+                              "hash": {
+                                "type": ["string", "null"]
+                              },
+                              "createdAt": {
+                                "type": "string"
+                              },
+                              "expiresAt": {
+                                "type": ["string", "null"]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "actionId",
+                              "payloadKind",
+                              "schemaTag",
+                              "redactionStatus",
+                              "retentionPolicy",
+                              "storageRef",
+                              "hash",
+                              "createdAt",
+                              "expiresAt"
+                            ]
+                          }
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "occurredAt",
+                        "actionName",
+                        "actionVersion",
+                        "actionKind",
+                        "status",
+                        "evaluatedRisk",
+                        "actorType",
+                        "principalType",
+                        "principalId",
+                        "principalSubtype",
+                        "sessionId",
+                        "apiTokenId",
+                        "internalRequest",
+                        "delegatedByPrincipalType",
+                        "delegatedByPrincipalId",
+                        "delegationId",
+                        "callerType",
+                        "organizationId",
+                        "routeOrToolName",
+                        "workflowRunId",
+                        "workflowStepId",
+                        "correlationId",
+                        "causationActionId",
+                        "idempotencyScope",
+                        "idempotencyKey",
+                        "idempotencyFingerprint",
+                        "targetType",
+                        "targetId",
+                        "capabilityId",
+                        "capabilityVersion",
+                        "authorizationSource",
+                        "approvalId",
+                        "amendsActionId",
+                        "createdAt",
+                        "mutationDetail",
+                        "sensitiveReadDetail",
+                        "payloads"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Action ledger entry not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminActionLedgerEntriesById",
+        "summary": "GET /v1/admin/action-ledger/entries/{id}",
+        "tags": ["action-ledger"],
+        "x-voyant-module": "action-ledger",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/action-ledger",
+        "x-voyant-package-name": "@voyant-travel/action-ledger"
+      }
+    },
+    "/v1/admin/action-ledger/approvals": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/action-ledger#api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "requestedActionId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["pending", "approved", "denied", "expired", "cancelled", "superseded"]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "requestedByPrincipalId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "assignedToPrincipalId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "decidedByPrincipalId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "delegatedFromPrincipalId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "policyName",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "policyVersion",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": ["low", "medium", "high", "critical"]
+              },
+              "minItems": 1
+            },
+            "required": false,
+            "name": "riskSnapshot",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "reasonCode",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "expiresAtFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "expiresAtTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "decidedAtFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "decidedAtTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "createdAtFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "createdAtTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "cursorCreatedAt",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursorId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated action approvals (cursor pagination)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "requestedActionId": {
+                            "type": "string"
+                          },
+                          "status": {
+                            "type": "string",
+                            "enum": [
+                              "pending",
+                              "approved",
+                              "denied",
+                              "expired",
+                              "cancelled",
+                              "superseded"
+                            ]
+                          },
+                          "requestedByPrincipalId": {
+                            "type": ["string", "null"]
+                          },
+                          "assignedToPrincipalId": {
+                            "type": ["string", "null"]
+                          },
+                          "decidedByPrincipalId": {
+                            "type": ["string", "null"]
+                          },
+                          "delegatedFromPrincipalId": {
+                            "type": ["string", "null"]
+                          },
+                          "policyName": {
+                            "type": "string"
+                          },
+                          "policyVersion": {
+                            "type": "string"
+                          },
+                          "targetSnapshotRef": {
+                            "type": ["string", "null"]
+                          },
+                          "riskSnapshot": {
+                            "type": "string",
+                            "enum": ["low", "medium", "high", "critical"]
+                          },
+                          "reasonCode": {
+                            "type": ["string", "null"]
+                          },
+                          "expiresAt": {
+                            "type": ["string", "null"]
+                          },
+                          "decidedAt": {
+                            "type": ["string", "null"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "requestedActionId",
+                          "status",
+                          "requestedByPrincipalId",
+                          "assignedToPrincipalId",
+                          "decidedByPrincipalId",
+                          "delegatedFromPrincipalId",
+                          "policyName",
+                          "policyVersion",
+                          "targetSnapshotRef",
+                          "riskSnapshot",
+                          "reasonCode",
+                          "expiresAt",
+                          "decidedAt",
+                          "createdAt"
+                        ]
+                      }
+                    },
+                    "pageInfo": {
+                      "type": "object",
+                      "properties": {
+                        "nextCursor": {
+                          "type": ["object", "null"],
+                          "properties": {
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["createdAt", "id"]
+                        }
+                      },
+                      "required": ["nextCursor"]
+                    }
+                  },
+                  "required": ["data", "pageInfo"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request — `cursorCreatedAt` and `cursorId` must be provided together",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminActionLedgerApprovals",
+        "summary": "GET /v1/admin/action-ledger/approvals",
+        "tags": ["action-ledger"],
+        "x-voyant-module": "action-ledger",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/action-ledger",
+        "x-voyant-package-name": "@voyant-travel/action-ledger"
+      }
+    },
+    "/v1/admin/action-ledger/approvals/request": {
+      "post": {
+        "x-voyant-api-id": "@voyant-travel/action-ledger#api.admin",
+        "requestBody": {
+          "required": true,
+          "description": "The requested action plus the approval policy snapshot. Replays the existing approval when the requested action's idempotency key already exists.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "requestedAction": {
+                    "type": "object",
+                    "properties": {
+                      "actionName": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "actionVersion": {
+                        "type": "string",
+                        "minLength": 1,
+                        "default": "v1"
+                      },
+                      "actionKind": {
+                        "type": "string",
+                        "enum": [
+                          "read",
+                          "create",
+                          "update",
+                          "delete",
+                          "execute",
+                          "approve",
+                          "reject",
+                          "reverse",
+                          "compensate",
+                          "duplicate"
+                        ]
+                      },
+                      "evaluatedRisk": {
+                        "type": "string",
+                        "enum": ["low", "medium", "high", "critical"]
+                      },
+                      "actorType": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "principalType": {
+                        "type": "string",
+                        "enum": ["user", "api_key", "agent", "workflow", "system"]
+                      },
+                      "principalId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "principalSubtype": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "sessionId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "apiTokenId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "internalRequest": {
+                        "type": "boolean",
+                        "default": false
+                      },
+                      "delegatedByPrincipalType": {
+                        "type": "string",
+                        "enum": ["user", "api_key", "agent", "workflow", "system"]
+                      },
+                      "delegatedByPrincipalId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "delegationId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "callerType": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "organizationId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "routeOrToolName": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "workflowRunId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "workflowStepId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "correlationId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "causationActionId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "idempotencyScope": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "idempotencyKey": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "idempotencyFingerprint": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "targetType": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "targetId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "capabilityId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "capabilityVersion": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "authorizationSource": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "amendsActionId": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": [
+                      "actionName",
+                      "actionKind",
+                      "evaluatedRisk",
+                      "principalType",
+                      "principalId",
+                      "targetType",
+                      "targetId"
+                    ]
+                  },
+                  "approval": {
+                    "type": "object",
+                    "properties": {
+                      "requestedByPrincipalId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "assignedToPrincipalId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "delegatedFromPrincipalId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "policyName": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "policyVersion": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "targetSnapshotRef": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "riskSnapshot": {
+                        "type": "string",
+                        "enum": ["low", "medium", "high", "critical"]
+                      },
+                      "reasonCode": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "expiresAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      }
+                    },
+                    "required": ["policyName", "policyVersion"]
+                  }
+                },
+                "required": ["requestedAction", "approval"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The requested action and the created (or replayed) approval",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "requestedAction": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "occurredAt": {
+                              "type": "string"
+                            },
+                            "actionName": {
+                              "type": "string"
+                            },
+                            "actionVersion": {
+                              "type": "string"
+                            },
+                            "actionKind": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "create",
+                                "update",
+                                "delete",
+                                "execute",
+                                "approve",
+                                "reject",
+                                "reverse",
+                                "compensate",
+                                "duplicate"
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "requested",
+                                "awaiting_approval",
+                                "approved",
+                                "denied",
+                                "succeeded",
+                                "failed",
+                                "reversed",
+                                "compensated",
+                                "expired",
+                                "cancelled",
+                                "superseded"
+                              ]
+                            },
+                            "evaluatedRisk": {
+                              "type": "string",
+                              "enum": ["low", "medium", "high", "critical"]
+                            },
+                            "actorType": {
+                              "type": ["string", "null"]
+                            },
+                            "principalType": {
+                              "type": "string",
+                              "enum": ["user", "api_key", "agent", "workflow", "system"]
+                            },
+                            "principalId": {
+                              "type": "string"
+                            },
+                            "principalSubtype": {
+                              "type": ["string", "null"]
+                            },
+                            "sessionId": {
+                              "type": ["string", "null"]
+                            },
+                            "apiTokenId": {
+                              "type": ["string", "null"]
+                            },
+                            "internalRequest": {
+                              "type": "boolean"
+                            },
+                            "delegatedByPrincipalType": {
+                              "type": ["string", "null"],
+                              "enum": ["user", "api_key", "agent", "workflow", "system", null]
+                            },
+                            "delegatedByPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "delegationId": {
+                              "type": ["string", "null"]
+                            },
+                            "callerType": {
+                              "type": ["string", "null"]
+                            },
+                            "organizationId": {
+                              "type": ["string", "null"]
+                            },
+                            "routeOrToolName": {
+                              "type": ["string", "null"]
+                            },
+                            "workflowRunId": {
+                              "type": ["string", "null"]
+                            },
+                            "workflowStepId": {
+                              "type": ["string", "null"]
+                            },
+                            "correlationId": {
+                              "type": ["string", "null"]
+                            },
+                            "causationActionId": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyScope": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyKey": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyFingerprint": {
+                              "type": ["string", "null"]
+                            },
+                            "targetType": {
+                              "type": "string"
+                            },
+                            "targetId": {
+                              "type": "string"
+                            },
+                            "capabilityId": {
+                              "type": ["string", "null"]
+                            },
+                            "capabilityVersion": {
+                              "type": ["string", "null"]
+                            },
+                            "authorizationSource": {
+                              "type": ["string", "null"]
+                            },
+                            "approvalId": {
+                              "type": ["string", "null"]
+                            },
+                            "amendsActionId": {
+                              "type": ["string", "null"]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "occurredAt",
+                            "actionName",
+                            "actionVersion",
+                            "actionKind",
+                            "status",
+                            "evaluatedRisk",
+                            "actorType",
+                            "principalType",
+                            "principalId",
+                            "principalSubtype",
+                            "sessionId",
+                            "apiTokenId",
+                            "internalRequest",
+                            "delegatedByPrincipalType",
+                            "delegatedByPrincipalId",
+                            "delegationId",
+                            "callerType",
+                            "organizationId",
+                            "routeOrToolName",
+                            "workflowRunId",
+                            "workflowStepId",
+                            "correlationId",
+                            "causationActionId",
+                            "idempotencyScope",
+                            "idempotencyKey",
+                            "idempotencyFingerprint",
+                            "targetType",
+                            "targetId",
+                            "capabilityId",
+                            "capabilityVersion",
+                            "authorizationSource",
+                            "approvalId",
+                            "amendsActionId",
+                            "createdAt"
+                          ]
+                        },
+                        "approval": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "requestedActionId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pending",
+                                "approved",
+                                "denied",
+                                "expired",
+                                "cancelled",
+                                "superseded"
+                              ]
+                            },
+                            "requestedByPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "assignedToPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "decidedByPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "delegatedFromPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "policyName": {
+                              "type": "string"
+                            },
+                            "policyVersion": {
+                              "type": "string"
+                            },
+                            "targetSnapshotRef": {
+                              "type": ["string", "null"]
+                            },
+                            "riskSnapshot": {
+                              "type": "string",
+                              "enum": ["low", "medium", "high", "critical"]
+                            },
+                            "reasonCode": {
+                              "type": ["string", "null"]
+                            },
+                            "expiresAt": {
+                              "type": ["string", "null"]
+                            },
+                            "decidedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "requestedActionId",
+                            "status",
+                            "requestedByPrincipalId",
+                            "assignedToPrincipalId",
+                            "decidedByPrincipalId",
+                            "delegatedFromPrincipalId",
+                            "policyName",
+                            "policyVersion",
+                            "targetSnapshotRef",
+                            "riskSnapshot",
+                            "reasonCode",
+                            "expiresAt",
+                            "decidedAt",
+                            "createdAt"
+                          ]
+                        },
+                        "replayed": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": ["requestedAction", "approval", "replayed"]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request — request body failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postAdminActionLedgerApprovalsRequest",
+        "summary": "POST /v1/admin/action-ledger/approvals/request",
+        "tags": ["action-ledger"],
+        "x-voyant-module": "action-ledger",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/action-ledger",
+        "x-voyant-package-name": "@voyant-travel/action-ledger"
+      }
+    },
+    "/v1/admin/action-ledger/approvals/{id}": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/action-ledger#api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An action approval with its requested action detail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "requestedActionId": {
+                          "type": "string"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "pending",
+                            "approved",
+                            "denied",
+                            "expired",
+                            "cancelled",
+                            "superseded"
+                          ]
+                        },
+                        "requestedByPrincipalId": {
+                          "type": ["string", "null"]
+                        },
+                        "assignedToPrincipalId": {
+                          "type": ["string", "null"]
+                        },
+                        "decidedByPrincipalId": {
+                          "type": ["string", "null"]
+                        },
+                        "delegatedFromPrincipalId": {
+                          "type": ["string", "null"]
+                        },
+                        "policyName": {
+                          "type": "string"
+                        },
+                        "policyVersion": {
+                          "type": "string"
+                        },
+                        "targetSnapshotRef": {
+                          "type": ["string", "null"]
+                        },
+                        "riskSnapshot": {
+                          "type": "string",
+                          "enum": ["low", "medium", "high", "critical"]
+                        },
+                        "reasonCode": {
+                          "type": ["string", "null"]
+                        },
+                        "expiresAt": {
+                          "type": ["string", "null"]
+                        },
+                        "decidedAt": {
+                          "type": ["string", "null"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        },
+                        "requestedAction": {
+                          "type": ["object", "null"],
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "occurredAt": {
+                              "type": "string"
+                            },
+                            "actionName": {
+                              "type": "string"
+                            },
+                            "actionVersion": {
+                              "type": "string"
+                            },
+                            "actionKind": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "create",
+                                "update",
+                                "delete",
+                                "execute",
+                                "approve",
+                                "reject",
+                                "reverse",
+                                "compensate",
+                                "duplicate"
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "requested",
+                                "awaiting_approval",
+                                "approved",
+                                "denied",
+                                "succeeded",
+                                "failed",
+                                "reversed",
+                                "compensated",
+                                "expired",
+                                "cancelled",
+                                "superseded"
+                              ]
+                            },
+                            "evaluatedRisk": {
+                              "type": "string",
+                              "enum": ["low", "medium", "high", "critical"]
+                            },
+                            "actorType": {
+                              "type": ["string", "null"]
+                            },
+                            "principalType": {
+                              "type": "string",
+                              "enum": ["user", "api_key", "agent", "workflow", "system"]
+                            },
+                            "principalId": {
+                              "type": "string"
+                            },
+                            "principalSubtype": {
+                              "type": ["string", "null"]
+                            },
+                            "sessionId": {
+                              "type": ["string", "null"]
+                            },
+                            "apiTokenId": {
+                              "type": ["string", "null"]
+                            },
+                            "internalRequest": {
+                              "type": "boolean"
+                            },
+                            "delegatedByPrincipalType": {
+                              "type": ["string", "null"],
+                              "enum": ["user", "api_key", "agent", "workflow", "system", null]
+                            },
+                            "delegatedByPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "delegationId": {
+                              "type": ["string", "null"]
+                            },
+                            "callerType": {
+                              "type": ["string", "null"]
+                            },
+                            "organizationId": {
+                              "type": ["string", "null"]
+                            },
+                            "routeOrToolName": {
+                              "type": ["string", "null"]
+                            },
+                            "workflowRunId": {
+                              "type": ["string", "null"]
+                            },
+                            "workflowStepId": {
+                              "type": ["string", "null"]
+                            },
+                            "correlationId": {
+                              "type": ["string", "null"]
+                            },
+                            "causationActionId": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyScope": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyKey": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyFingerprint": {
+                              "type": ["string", "null"]
+                            },
+                            "targetType": {
+                              "type": "string"
+                            },
+                            "targetId": {
+                              "type": "string"
+                            },
+                            "capabilityId": {
+                              "type": ["string", "null"]
+                            },
+                            "capabilityVersion": {
+                              "type": ["string", "null"]
+                            },
+                            "authorizationSource": {
+                              "type": ["string", "null"]
+                            },
+                            "approvalId": {
+                              "type": ["string", "null"]
+                            },
+                            "amendsActionId": {
+                              "type": ["string", "null"]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "mutationDetail": {
+                              "type": ["object", "null"],
+                              "properties": {
+                                "actionId": {
+                                  "type": "string"
+                                },
+                                "commandInputRef": {
+                                  "type": ["string", "null"]
+                                },
+                                "commandResultRef": {
+                                  "type": ["string", "null"]
+                                },
+                                "summary": {
+                                  "type": ["string", "null"]
+                                },
+                                "reversalKind": {
+                                  "type": "string",
+                                  "enum": ["none", "revert", "compensate", "domain_command"]
+                                },
+                                "reversalCommandId": {
+                                  "type": ["string", "null"]
+                                },
+                                "reversalCommandVersion": {
+                                  "type": ["string", "null"]
+                                },
+                                "reversalArgsRef": {
+                                  "type": ["string", "null"]
+                                },
+                                "reversalStateProjection": {
+                                  "type": ["string", "null"],
+                                  "enum": [
+                                    "not_reversible",
+                                    "available",
+                                    "requested",
+                                    "running",
+                                    "completed",
+                                    "failed",
+                                    "expired",
+                                    null
+                                  ]
+                                },
+                                "reversalOutcomeProjection": {
+                                  "type": ["string", "null"],
+                                  "enum": ["full", "partial", "failed", null]
+                                },
+                                "reversesActionId": {
+                                  "type": ["string", "null"]
+                                },
+                                "reversedByActionIdProjection": {
+                                  "type": ["string", "null"]
+                                }
+                              },
+                              "required": [
+                                "actionId",
+                                "commandInputRef",
+                                "commandResultRef",
+                                "summary",
+                                "reversalKind",
+                                "reversalCommandId",
+                                "reversalCommandVersion",
+                                "reversalArgsRef",
+                                "reversalStateProjection",
+                                "reversalOutcomeProjection",
+                                "reversesActionId",
+                                "reversedByActionIdProjection"
+                              ]
+                            },
+                            "sensitiveReadDetail": {
+                              "type": ["object", "null"],
+                              "properties": {
+                                "actionId": {
+                                  "type": "string"
+                                },
+                                "reasonCode": {
+                                  "type": ["string", "null"]
+                                },
+                                "disclosedFieldSet": {
+                                  "type": ["array", "null"],
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "disclosureSummary": {
+                                  "type": ["string", "null"]
+                                },
+                                "decisionPolicy": {
+                                  "type": ["string", "null"]
+                                }
+                              },
+                              "required": [
+                                "actionId",
+                                "reasonCode",
+                                "disclosedFieldSet",
+                                "disclosureSummary",
+                                "decisionPolicy"
+                              ]
+                            },
+                            "payloads": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "id": {
+                                    "type": "string"
+                                  },
+                                  "actionId": {
+                                    "type": "string"
+                                  },
+                                  "payloadKind": {
+                                    "type": "string"
+                                  },
+                                  "schemaTag": {
+                                    "type": "string"
+                                  },
+                                  "redactionStatus": {
+                                    "type": "string",
+                                    "enum": ["none", "redacted", "tombstoned", "crypto_shredded"]
+                                  },
+                                  "retentionPolicy": {
+                                    "type": "string"
+                                  },
+                                  "storageRef": {
+                                    "type": "string"
+                                  },
+                                  "hash": {
+                                    "type": ["string", "null"]
+                                  },
+                                  "createdAt": {
+                                    "type": "string"
+                                  },
+                                  "expiresAt": {
+                                    "type": ["string", "null"]
+                                  }
+                                },
+                                "required": [
+                                  "id",
+                                  "actionId",
+                                  "payloadKind",
+                                  "schemaTag",
+                                  "redactionStatus",
+                                  "retentionPolicy",
+                                  "storageRef",
+                                  "hash",
+                                  "createdAt",
+                                  "expiresAt"
+                                ]
+                              }
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "occurredAt",
+                            "actionName",
+                            "actionVersion",
+                            "actionKind",
+                            "status",
+                            "evaluatedRisk",
+                            "actorType",
+                            "principalType",
+                            "principalId",
+                            "principalSubtype",
+                            "sessionId",
+                            "apiTokenId",
+                            "internalRequest",
+                            "delegatedByPrincipalType",
+                            "delegatedByPrincipalId",
+                            "delegationId",
+                            "callerType",
+                            "organizationId",
+                            "routeOrToolName",
+                            "workflowRunId",
+                            "workflowStepId",
+                            "correlationId",
+                            "causationActionId",
+                            "idempotencyScope",
+                            "idempotencyKey",
+                            "idempotencyFingerprint",
+                            "targetType",
+                            "targetId",
+                            "capabilityId",
+                            "capabilityVersion",
+                            "authorizationSource",
+                            "approvalId",
+                            "amendsActionId",
+                            "createdAt",
+                            "mutationDetail",
+                            "sensitiveReadDetail",
+                            "payloads"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "requestedActionId",
+                        "status",
+                        "requestedByPrincipalId",
+                        "assignedToPrincipalId",
+                        "decidedByPrincipalId",
+                        "delegatedFromPrincipalId",
+                        "policyName",
+                        "policyVersion",
+                        "targetSnapshotRef",
+                        "riskSnapshot",
+                        "reasonCode",
+                        "expiresAt",
+                        "decidedAt",
+                        "createdAt",
+                        "requestedAction"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Action approval not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminActionLedgerApprovalsById",
+        "summary": "GET /v1/admin/action-ledger/approvals/{id}",
+        "tags": ["action-ledger"],
+        "x-voyant-module": "action-ledger",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/action-ledger",
+        "x-voyant-package-name": "@voyant-travel/action-ledger"
+      }
+    },
+    "/v1/admin/action-ledger/approvals/{id}/decide": {
+      "post": {
+        "x-voyant-api-id": "@voyant-travel/action-ledger#api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "The decision (status + decider) plus the decision action to append. Conflicts when the approval has already been decided.",
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": ["approved", "denied", "expired", "cancelled", "superseded"]
+                  },
+                  "decidedByPrincipalId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "decidedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "decisionAction": {
+                    "type": "object",
+                    "properties": {
+                      "actionName": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "actionVersion": {
+                        "type": "string",
+                        "minLength": 1,
+                        "default": "v1"
+                      },
+                      "actorType": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "principalType": {
+                        "type": "string",
+                        "enum": ["user", "api_key", "agent", "workflow", "system"]
+                      },
+                      "principalId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "principalSubtype": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "sessionId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "apiTokenId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "internalRequest": {
+                        "type": "boolean",
+                        "default": false
+                      },
+                      "delegatedByPrincipalType": {
+                        "type": "string",
+                        "enum": ["user", "api_key", "agent", "workflow", "system"]
+                      },
+                      "delegatedByPrincipalId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "delegationId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "callerType": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "organizationId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "routeOrToolName": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "workflowRunId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "workflowStepId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "correlationId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "idempotencyScope": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "idempotencyKey": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "idempotencyFingerprint": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "capabilityId": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "capabilityVersion": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "authorizationSource": {
+                        "type": "string",
+                        "minLength": 1
+                      },
+                      "amendsActionId": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "required": ["actionName", "principalType", "principalId"]
+                  }
+                },
+                "required": ["status", "decidedByPrincipalId", "decisionAction"]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The decided approval and the appended decision action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "approval": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "requestedActionId": {
+                              "type": "string"
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "pending",
+                                "approved",
+                                "denied",
+                                "expired",
+                                "cancelled",
+                                "superseded"
+                              ]
+                            },
+                            "requestedByPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "assignedToPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "decidedByPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "delegatedFromPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "policyName": {
+                              "type": "string"
+                            },
+                            "policyVersion": {
+                              "type": "string"
+                            },
+                            "targetSnapshotRef": {
+                              "type": ["string", "null"]
+                            },
+                            "riskSnapshot": {
+                              "type": "string",
+                              "enum": ["low", "medium", "high", "critical"]
+                            },
+                            "reasonCode": {
+                              "type": ["string", "null"]
+                            },
+                            "expiresAt": {
+                              "type": ["string", "null"]
+                            },
+                            "decidedAt": {
+                              "type": ["string", "null"]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "requestedActionId",
+                            "status",
+                            "requestedByPrincipalId",
+                            "assignedToPrincipalId",
+                            "decidedByPrincipalId",
+                            "delegatedFromPrincipalId",
+                            "policyName",
+                            "policyVersion",
+                            "targetSnapshotRef",
+                            "riskSnapshot",
+                            "reasonCode",
+                            "expiresAt",
+                            "decidedAt",
+                            "createdAt"
+                          ]
+                        },
+                        "decisionAction": {
+                          "type": "object",
+                          "properties": {
+                            "id": {
+                              "type": "string"
+                            },
+                            "occurredAt": {
+                              "type": "string"
+                            },
+                            "actionName": {
+                              "type": "string"
+                            },
+                            "actionVersion": {
+                              "type": "string"
+                            },
+                            "actionKind": {
+                              "type": "string",
+                              "enum": [
+                                "read",
+                                "create",
+                                "update",
+                                "delete",
+                                "execute",
+                                "approve",
+                                "reject",
+                                "reverse",
+                                "compensate",
+                                "duplicate"
+                              ]
+                            },
+                            "status": {
+                              "type": "string",
+                              "enum": [
+                                "requested",
+                                "awaiting_approval",
+                                "approved",
+                                "denied",
+                                "succeeded",
+                                "failed",
+                                "reversed",
+                                "compensated",
+                                "expired",
+                                "cancelled",
+                                "superseded"
+                              ]
+                            },
+                            "evaluatedRisk": {
+                              "type": "string",
+                              "enum": ["low", "medium", "high", "critical"]
+                            },
+                            "actorType": {
+                              "type": ["string", "null"]
+                            },
+                            "principalType": {
+                              "type": "string",
+                              "enum": ["user", "api_key", "agent", "workflow", "system"]
+                            },
+                            "principalId": {
+                              "type": "string"
+                            },
+                            "principalSubtype": {
+                              "type": ["string", "null"]
+                            },
+                            "sessionId": {
+                              "type": ["string", "null"]
+                            },
+                            "apiTokenId": {
+                              "type": ["string", "null"]
+                            },
+                            "internalRequest": {
+                              "type": "boolean"
+                            },
+                            "delegatedByPrincipalType": {
+                              "type": ["string", "null"],
+                              "enum": ["user", "api_key", "agent", "workflow", "system", null]
+                            },
+                            "delegatedByPrincipalId": {
+                              "type": ["string", "null"]
+                            },
+                            "delegationId": {
+                              "type": ["string", "null"]
+                            },
+                            "callerType": {
+                              "type": ["string", "null"]
+                            },
+                            "organizationId": {
+                              "type": ["string", "null"]
+                            },
+                            "routeOrToolName": {
+                              "type": ["string", "null"]
+                            },
+                            "workflowRunId": {
+                              "type": ["string", "null"]
+                            },
+                            "workflowStepId": {
+                              "type": ["string", "null"]
+                            },
+                            "correlationId": {
+                              "type": ["string", "null"]
+                            },
+                            "causationActionId": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyScope": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyKey": {
+                              "type": ["string", "null"]
+                            },
+                            "idempotencyFingerprint": {
+                              "type": ["string", "null"]
+                            },
+                            "targetType": {
+                              "type": "string"
+                            },
+                            "targetId": {
+                              "type": "string"
+                            },
+                            "capabilityId": {
+                              "type": ["string", "null"]
+                            },
+                            "capabilityVersion": {
+                              "type": ["string", "null"]
+                            },
+                            "authorizationSource": {
+                              "type": ["string", "null"]
+                            },
+                            "approvalId": {
+                              "type": ["string", "null"]
+                            },
+                            "amendsActionId": {
+                              "type": ["string", "null"]
+                            },
+                            "createdAt": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "occurredAt",
+                            "actionName",
+                            "actionVersion",
+                            "actionKind",
+                            "status",
+                            "evaluatedRisk",
+                            "actorType",
+                            "principalType",
+                            "principalId",
+                            "principalSubtype",
+                            "sessionId",
+                            "apiTokenId",
+                            "internalRequest",
+                            "delegatedByPrincipalType",
+                            "delegatedByPrincipalId",
+                            "delegationId",
+                            "callerType",
+                            "organizationId",
+                            "routeOrToolName",
+                            "workflowRunId",
+                            "workflowStepId",
+                            "correlationId",
+                            "causationActionId",
+                            "idempotencyScope",
+                            "idempotencyKey",
+                            "idempotencyFingerprint",
+                            "targetType",
+                            "targetId",
+                            "capabilityId",
+                            "capabilityVersion",
+                            "authorizationSource",
+                            "approvalId",
+                            "amendsActionId",
+                            "createdAt"
+                          ]
+                        }
+                      },
+                      "required": ["approval", "decisionAction"]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request — request body failed validation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Action approval not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Action approval has already been decided",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "approvalId": {
+                      "type": "string"
+                    },
+                    "currentStatus": {
+                      "type": "string",
+                      "enum": [
+                        "pending",
+                        "approved",
+                        "denied",
+                        "expired",
+                        "cancelled",
+                        "superseded"
+                      ]
+                    }
+                  },
+                  "required": ["error", "approvalId", "currentStatus"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "postAdminActionLedgerApprovalsByIdDecide",
+        "summary": "POST /v1/admin/action-ledger/approvals/{id}/decide",
+        "tags": ["action-ledger"],
+        "x-voyant-module": "action-ledger",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/action-ledger",
+        "x-voyant-package-name": "@voyant-travel/action-ledger"
+      }
+    },
+    "/v1/admin/action-ledger/delegations": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/action-ledger#api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["user", "api_key", "agent", "workflow", "system"]
+            },
+            "required": false,
+            "name": "rootPrincipalType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "rootPrincipalId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["user", "api_key", "agent", "workflow", "system"]
+            },
+            "required": false,
+            "name": "parentPrincipalType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "parentPrincipalId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": ["user", "api_key", "agent", "workflow", "system"]
+            },
+            "required": false,
+            "name": "childPrincipalType",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "childPrincipalId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "grantSource",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "capabilityScopeRef",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "budgetScopeRef",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "expiresAtFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "expiresAtTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "createdAtFrom",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "createdAtTo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "required": false,
+            "name": "cursorCreatedAt",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "cursorId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paginated action delegations (cursor pagination)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "rootPrincipalType": {
+                            "type": "string",
+                            "enum": ["user", "api_key", "agent", "workflow", "system"]
+                          },
+                          "rootPrincipalId": {
+                            "type": "string"
+                          },
+                          "parentPrincipalType": {
+                            "type": "string",
+                            "enum": ["user", "api_key", "agent", "workflow", "system"]
+                          },
+                          "parentPrincipalId": {
+                            "type": "string"
+                          },
+                          "childPrincipalType": {
+                            "type": "string",
+                            "enum": ["user", "api_key", "agent", "workflow", "system"]
+                          },
+                          "childPrincipalId": {
+                            "type": "string"
+                          },
+                          "grantSource": {
+                            "type": "string"
+                          },
+                          "capabilityScopeRef": {
+                            "type": ["string", "null"]
+                          },
+                          "budgetScopeRef": {
+                            "type": ["string", "null"]
+                          },
+                          "expiresAt": {
+                            "type": ["string", "null"]
+                          },
+                          "createdAt": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "rootPrincipalType",
+                          "rootPrincipalId",
+                          "parentPrincipalType",
+                          "parentPrincipalId",
+                          "childPrincipalType",
+                          "childPrincipalId",
+                          "grantSource",
+                          "capabilityScopeRef",
+                          "budgetScopeRef",
+                          "expiresAt",
+                          "createdAt"
+                        ]
+                      }
+                    },
+                    "pageInfo": {
+                      "type": "object",
+                      "properties": {
+                        "nextCursor": {
+                          "type": ["object", "null"],
+                          "properties": {
+                            "createdAt": {
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            }
+                          },
+                          "required": ["createdAt", "id"]
+                        }
+                      },
+                      "required": ["nextCursor"]
+                    }
+                  },
+                  "required": ["data", "pageInfo"]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_request — `cursorCreatedAt` and `cursorId` must be provided together",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminActionLedgerDelegations",
+        "summary": "GET /v1/admin/action-ledger/delegations",
+        "tags": ["action-ledger"],
+        "x-voyant-module": "action-ledger",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/action-ledger",
+        "x-voyant-package-name": "@voyant-travel/action-ledger"
+      }
+    },
+    "/v1/admin/action-ledger/delegations/{id}": {
+      "get": {
+        "x-voyant-api-id": "@voyant-travel/action-ledger#api.admin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "An action delegation by id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string"
+                        },
+                        "rootPrincipalType": {
+                          "type": "string",
+                          "enum": ["user", "api_key", "agent", "workflow", "system"]
+                        },
+                        "rootPrincipalId": {
+                          "type": "string"
+                        },
+                        "parentPrincipalType": {
+                          "type": "string",
+                          "enum": ["user", "api_key", "agent", "workflow", "system"]
+                        },
+                        "parentPrincipalId": {
+                          "type": "string"
+                        },
+                        "childPrincipalType": {
+                          "type": "string",
+                          "enum": ["user", "api_key", "agent", "workflow", "system"]
+                        },
+                        "childPrincipalId": {
+                          "type": "string"
+                        },
+                        "grantSource": {
+                          "type": "string"
+                        },
+                        "capabilityScopeRef": {
+                          "type": ["string", "null"]
+                        },
+                        "budgetScopeRef": {
+                          "type": ["string", "null"]
+                        },
+                        "expiresAt": {
+                          "type": ["string", "null"]
+                        },
+                        "createdAt": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "rootPrincipalType",
+                        "rootPrincipalId",
+                        "parentPrincipalType",
+                        "parentPrincipalId",
+                        "childPrincipalType",
+                        "childPrincipalId",
+                        "grantSource",
+                        "capabilityScopeRef",
+                        "budgetScopeRef",
+                        "expiresAt",
+                        "createdAt"
+                      ]
+                    }
+                  },
+                  "required": ["data"]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Action delegation not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": ["error"]
+                }
+              }
+            }
+          }
+        },
+        "operationId": "getAdminActionLedgerDelegationsById",
+        "summary": "GET /v1/admin/action-ledger/delegations/{id}",
+        "tags": ["action-ledger"],
+        "x-voyant-module": "action-ledger",
+        "x-voyant-surface": "admin",
+        "x-voyant-unit-id": "@voyant-travel/action-ledger",
+        "x-voyant-package-name": "@voyant-travel/action-ledger"
+      }
+    }
+  },
+  "webhooks": {}
+}

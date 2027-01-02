@@ -1,0 +1,9 @@
+{
+  "$comment": [
+    "Published packages with no description yet. This list may only SHRINK.",
+    "New packages must ship a description; do not add entries here.",
+    "The backfill rides a release wave because description lives in package.json",
+    "and needs a changeset per package \u2014 see issue #3902 item 5."
+  ],
+  "packages": []
+}

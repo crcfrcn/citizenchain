@@ -1,0 +1,48 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1784250060000,
+      "tag": "20260717000100_app_registry_foundation",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1784287178252,
+      "tag": "20260717111938_breezy_karma",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784291400000,
+      "tag": "20260717123000_app_webhook_delivery_health",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1784298600000,
+      "tag": "20260717143000_app_oauth_authorization",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1784300400000,
+      "tag": "20260717150000_app_session_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1784397468000,
+      "tag": "20260718205748_managed_installation_binding",
+      "breakpoints": true
+    }
+  ]
+}

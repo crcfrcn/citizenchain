@@ -9,7 +9,6 @@ import { readBuildNodeCatalog } from '../../../crates/language/src/prepare.mjs';
 import { createRequire } from 'node:module';
 import {basename, delimiter, dirname, isAbsolute, join, resolve, sep} from 'node:path';
 import { pathToFileURL } from 'node:url';
-import {isDeepStrictEqual} from 'node:util';
 const root = resolve(import.meta.dirname, '../../..');
 const moduleRoot = pathToFileURL(root + sep);
 const foodNpmLock = join(root,'onapp/tuyufood/ury.lock.json');
@@ -123,15 +122,27 @@ function npmPackages(lock) {
     entry.integrity && supportsTarget(entry.os,process.platform) && supportsTarget(entry.cpu,process.arch));
 }
 
+function airDatepickerReferences({repository,commit}) {
+  const gitUrl = repository.replace(/\.git$/u,'');
+  return [
+    `https://codeload.github.com${new URL(gitUrl).pathname}/tar.gz/${commit}`,
+    `git+${gitUrl}#${commit}`,
+    `git+${repository}#${commit}`,
+  ];
+}
+
+function airDatepickerLocked(yarnLock,pin) {
+  const references = airDatepickerReferences(pin);
+  const entries = yarnLock.split(/\r?\n(?=\S)/u).filter(entry => /^"?air-datepicker@/u.test(entry));
+  return entries.length > 0 && entries.every(entry => {
+    const resolved = /^  resolved "([^"]+)"\r?$/mu.exec(entry)?.[1];
+    return references.includes(resolved);
+  });
+}
+
 function versionMismatch(binary,args,expected) {
   const result = existsSync(binary) && spawnSync(binary,args,{encoding:'utf8',timeout:3000});
   return result?.status !== 0 || result.stdout.trim() !== expected;
-}
-
-function sourceJson(source,file) {
-  return JSON.parse(execFileSync(git,['-C',source.path,'show',source.commit + ':' + file],{
-    encoding:'utf8',env:offlineGit,maxBuffer:16 * 1024 * 1024,
-  }));
 }
 
 function hasKamraAssets(shell,contains) {
@@ -142,15 +153,10 @@ function hasKamraAssets(shell,contains) {
 }
 
 function checkKamraAssets(source,missing) {
-  const directory = 'kamra/public/frontend';
-  const options = {encoding:'utf8',env:offlineGit};
-  const files = new Set(execFileSync(git,['-C',source.path,'ls-tree','-r','--name-only',source.commit,'--',directory],
-    options).trim().split('\n'));
-  const index = directory + '/index.html';
-  const shell = files.has(index)
-    ? execFileSync(git,['-C',source.path,'show',source.commit + ':' + index],options)
-    : '';
-  if (!hasKamraAssets(shell,name=>files.has(directory + '/' + name))) {
+  const directory = join(source.path,'kamra/public/frontend');
+  const index = join(directory,'index.html');
+  const shell = existsSync(index) ? readFileSync(index,'utf8') : '';
+  if (!hasKamraAssets(shell,name=>lstatSync(join(directory,name),{throwIfNoEntry:false})?.isFile())) {
     missing.push({name:'Kamra 原版前端成品',commit:source.commit,path:directory});
   }
 }
@@ -161,7 +167,7 @@ function checkTicketVendor({source,php,cache,missing}) {
     missing.push({name:'Hi.Events Composer vendor',path:cache.vendor});
     return;
   }
-  const original = sourceJson(source,'backend/composer.lock');
+  const original = readJson(join(source.path,'backend/composer.lock'));
   const installed = readJson(vendor);
   const packages = new Map((installed.packages ?? installed).map(pkg => [pkg.name,pkg]));
   const reference = pkg => pkg?.source?.reference ?? pkg?.dist?.reference;
@@ -182,30 +188,12 @@ function checkTicketVendor({source,php,cache,missing}) {
   }
 }
 
-function checkDependencies(id,{tools = join(homedir(),'tataku'),input = join(tools,'sources',id),env = process.env} = {}) {
-  const food = id === 'tuyufood', hotel = id === 'tuyuhotel';
-  const sourceLock = (food || hotel) ? env.CITIZENCHAIN_ONAPP_SOURCE_LOCK : undefined;
-  const frappeSource = (food || hotel) ? env.CITIZENCHAIN_ONAPP_FRAPPE_SOURCE : undefined;
-  const urySource = food ? env.CITIZENCHAIN_ONAPP_URY_SOURCE : undefined;
-  const uryLock = food ? env.CITIZENCHAIN_ONAPP_URY_LOCK : undefined;
+function checkDependencies(id,{tools = join(homedir(),'tataku'),input = join(tools,'sources',id),
+  env = process.env,sourceLock = sourcesLock,npmLock = foodNpmLock} = {}) {
+  const food = id === 'tuyufood';
   const uryCache = food ? env.CITIZENCHAIN_ONAPP_URY_NPM_CACHE : undefined;
-  const inputs = food ? [frappeSource,urySource,uryLock,uryCache] : [frappeSource];
-  if (sourceLock !== undefined || inputs.some(path => path !== undefined)) {
-    ok([sourceLock,...inputs].every(path => path && isAbsolute(path)),
-      '候选来源锁、源码和模块所需的 npm 锁及缓存必须成套指定绝对路径');
-  }
   ok([tools,input].every(isAbsolute),'工具和依赖输入路径必须为绝对路径');
-  const official = readJson(sourcesLock);
-  const shared = sourceLock ? readJson(sourceLock) : official;
-  if (sourceLock) {
-    const apps = {...shared.apps};
-    for (const app of ['frappe','ury']) {
-      ok(/^[a-f0-9]{40}$/u.test(apps[app]?.commit),'候选源码必须使用完整提交号：' + app);
-      apps[app] = {...apps[app],commit:official.apps[app].commit};
-    }
-    ok(isDeepStrictEqual({...shared,apps},official),'候选锁只能替换 Frappe 和 URY 的固定提交');
-  }
-  const npmLock = uryLock ?? foodNpmLock;
+  const shared = readJson(sourceLock);
   const module = shared.modules[id];
   ok(module,'未知途遇依赖声明');
   const apps = Object.fromEntries(module.apps.map(name => [name,shared.apps[name]]));
@@ -250,9 +238,14 @@ function checkDependencies(id,{tools = join(homedir(),'tataku'),input = join(too
 
   const pins = {...apps,...(apps.hrms && {'frappe-ui':lock.frappeUi}),...(frappe && lock.pythonSources)};
   const sources = Object.fromEntries(Object.entries(pins).map(([name,pin]) => {
-    const prepared = name === 'frappe' ? frappeSource : name === 'ury' ? urySource : undefined;
-    const path = prepared ?? (frappe && name !== 'kamra' ? common(name + '.git') : join(input,name + '.git'));
-    ok(isAbsolute(path),'上游源码输入必须为绝对路径');
+    if (pin.path) {
+      const path = resolve(root,pin.path);
+      ok(!isAbsolute(pin.path) && path.startsWith(join(root,'onapp')+sep),'仓内上游源码路径无效');
+      const available = lstatSync(path,{throwIfNoEntry:false})?.isDirectory() === true && realpathSync(path) === path;
+      if (!available) missing.push({name,...pin,path});
+      return [name,{...pin,path,available,inRepo:true}];
+    }
+    const path = common(name + '.git');
     const args = ['-C',path];
     const origin = existsSync(path) && spawnSync(git,[...args,'config','--get','remote.origin.url'],
       {encoding:'utf8',env:offlineGit});
@@ -262,13 +255,22 @@ function checkDependencies(id,{tools = join(homedir(),'tataku'),input = join(too
     return [name,{path,...pin,available:commit?.status === 0 && commit.stdout.trim() === 'commit'}];
   }));
   const yarnCache = join(cache.yarn,'v6');
-  const air = `https://codeload.github.com/frappe/air-datepicker/tar.gz/${lock.airDatepicker.commit}`;
+  if (sources.frappe?.available) {
+    const path = join(sources.frappe.path,'yarn.lock');
+    if (!existsSync(path)) missing.push({name:'Frappe Yarn 锁',path});
+    else if (!airDatepickerLocked(readFileSync(path,'utf8'),lock.airDatepicker)) {
+      missing.push({name:'Frappe 的 air-datepicker 提交与锁不一致',...lock.airDatepicker,path});
+    }
+  }
+  const air = airDatepickerReferences(lock.airDatepicker);
   const airCached = frappe && existsSync(yarnCache) && readdirSync(yarnCache).some(name => {
     if (!name.startsWith('npm-air-datepicker-')) return false;
     const path = join(yarnCache,name,'node_modules/air-datepicker/.yarn-metadata.json');
     if (!existsSync(path)) return false;
     const {remote,manifest} = readJson(path);
-    return [remote?.reference,manifest?._remote?.reference].includes(air);
+    return [remote,manifest?._remote].some(entry => entry && [
+      entry.reference, entry.resolved, `git+${entry.reference?.replace(/^git\+/u,'')}#${entry.hash}`,
+    ].some(reference => air.includes(reference)));
   });
   if (frappe && !airCached) missing.push({name:'air-datepicker',...lock.airDatepicker,path:yarnCache});
   if (module.php && !existsSync(yarnCache)) missing.push({name:'票务 Yarn 缓存',path:yarnCache});
@@ -283,7 +285,7 @@ function checkDependencies(id,{tools = join(homedir(),'tataku'),input = join(too
   const npmInput = food ? readJson(npmLock) : null;
   if (sources.ury?.available) {
     for (const workspace of uryPages.keys()) {
-      const manifest = sourceJson(sources.ury,workspace + '/package.json');
+      const manifest = readJson(join(sources.ury.path,workspace,'package.json'));
       for (const group of ['dependencies','devDependencies','optionalDependencies','peerDependencies']) {
         for (const [name,spec] of Object.entries(manifest[group]??{})) {
           ok(npmInput.packages[workspace]?.[group]?.[name]===spec,
@@ -321,7 +323,14 @@ function withOfflineSources({sources,sandbox,node,yarn}, consume) {
         HOME:stage,TMPDIR:stage,PIP_NO_INDEX:'1',COREPACK_ENABLE_NETWORK:'0',npm_config_offline:'true'},
     });
     const extract = (name,destination) => {
-      const pin = sources[name], archive = join(stage,name + '.tar');
+      const pin = sources[name];
+      if (pin.inRepo) {
+        // 在独占现场准备依赖，仓内原件及其原锁保留原样。
+        mkdirSync(dirname(destination),{recursive:true});
+        run('/bin/cp',['-cR',pin.path,destination]);
+        return;
+      }
+      const archive = join(stage,name + '.tar');
       mkdirSync(destination,{recursive:true});
       run(archiveGit,['-C',pin.path,'archive','--format=tar','--output=' + archive,pin.commit],stage,offlineGit);
       run('/usr/bin/tar',['-xf',archive,'-C',destination]);
@@ -345,7 +354,7 @@ function withFrappeSources(dependencies, consume) {
       extract('frappe-ui',join(bench,'apps/hrms/frappe-ui'));
     }
     const yarnLock = readFileSync(join(bench,'apps/frappe/yarn.lock'),'utf8');
-    ok(yarnLock.includes(`https://codeload.github.com/frappe/air-datepicker/tar.gz/${lock.airDatepicker.commit}`),
+    ok(airDatepickerLocked(yarnLock,lock.airDatepicker),
       'Frappe 的 air-datepicker 提交与锁不一致');
     for (const name of Object.keys(lock.pythonSources)) extract(name,join(stage,name));
     return consume({bench,stage,apps,run});
@@ -686,7 +695,8 @@ function prepareVoyant({stage,run,extract},{node,pnpm,cache}) {
     const rows = Object.entries(overrides).map(([name,version])=>`  ${JSON.stringify(name)}: ${JSON.stringify(version)}`);
     writeFileSync(path,original.replace('\nimporters:\n',`\noverrides:\n${rows.join('\n')}\n\nimporters:\n`));
   }
-  run(node,[pnpm,'--filter','operator...','--filter','@voyantjs/workflows-orchestrator-node...',
+  // operator 工作区由 apps/operator/package.json 声明，依赖闭包由原锁展开。
+  run(node,[pnpm,'--filter','operator...',
     'install','--offline','--frozen-lockfile','--ignore-scripts','--store-dir',store],directory,
     {npm_config_manage_package_manager_versions:'false'});
 }
@@ -745,7 +755,17 @@ export function onappCommand([action,platform,id,input,extra]) {
       {cwd:root,stdio:'inherit',env:{...process.env,CARGO_NET_OFFLINE:'true',SKIP_WASM_BUILD:'1'}});
     return;
   }
-  const dependencies = checkDependencies(id,{input});
+  const candidate = action === 'check' ? process.env.CITIZENCHAIN_ONAPP_SOURCE_LOCK : undefined;
+  const npmLock = action === 'check' && id === 'tuyufood' ? process.env.CITIZENCHAIN_ONAPP_URY_LOCK : undefined;
+  if (candidate !== undefined || npmLock !== undefined) {
+    ok(candidate && isAbsolute(candidate) && (id !== 'tuyufood' || npmLock && isAbsolute(npmLock)),
+      '候选复查必须使用绝对来源锁路径；餐饮同时指定候选 npm 锁');
+    const official = readJson(sourcesLock).airDatepicker;
+    const air = readJson(candidate).airDatepicker;
+    ok(air?.repository===official.repository && air.commit===official.commit,
+      '候选复查的 air-datepicker 必须使用原锁来源和提交');
+  }
+  const dependencies = checkDependencies(id,{input,sourceLock:candidate,npmLock});
   const {lock,npmPackages,missing,runtimeMissing} = dependencies;
   console.log(JSON.stringify({id,apps:Object.keys(lock.apps),npmPackages,missing:[...missing,...runtimeMissing]},null,2));
   if (missing.length || runtimeMissing.length) process.exitCode = 1;

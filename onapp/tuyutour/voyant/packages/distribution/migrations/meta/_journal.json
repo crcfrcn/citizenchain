@@ -1,0 +1,90 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781947486784,
+      "tag": "0000_distribution_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1783028371869,
+      "tag": "0001_distribution_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784656800000,
+      "tag": "0002_channel_push_job_leases",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1785592893200,
+      "tag": "20260801143000_channel_publications",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1785596400000,
+      "tag": "20260801150000_backfill_channel_publications",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1785604200000,
+      "tag": "20260801171000_publication_catalog_intent_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1785604800000,
+      "tag": "20260801172000_publication_intent_leases",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1785605700000,
+      "tag": "20260801173500_backfill_prior_visible_catalog_publications",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1785715200000,
+      "tag": "20260803120000_publication_source_intent_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1785715800000,
+      "tag": "20260803121000_channel_source_publications",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1786708800000,
+      "tag": "20260814120000_direct_channel_system_key",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1786723200000,
+      "tag": "20260814160000_channel_preset_key",
+      "breakpoints": true
+    }
+  ]
+}

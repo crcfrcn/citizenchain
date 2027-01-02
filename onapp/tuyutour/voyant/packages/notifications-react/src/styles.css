@@ -1,0 +1,2 @@
+/* Tailwind v4 source-detection helper. See @voyant-travel/legal-react/styles.css for the rationale. */
+@source "./components/**/*.{ts,tsx}";

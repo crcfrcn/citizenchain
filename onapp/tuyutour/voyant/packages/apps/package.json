@@ -1,0 +1,232 @@
+{
+  "name": "@voyant-travel/apps",
+  "version": "0.14.25",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./access-boundary": "./src/access-boundary.ts",
+    "./app-api-contracts": "./src/app-api-contracts.ts",
+    "./app-api-routes": "./src/app-api-routes.ts",
+    "./app-api-service": "./src/app-api-service.ts",
+    "./api-runtime": "./src/api-runtime.ts",
+    "./compiler": "./src/compiler.ts",
+    "./contracts": "./src/contracts.ts",
+    "./consent": "./src/consent.ts",
+    "./extension-resolution": "./src/extension-resolution.ts",
+    "./ingestion": "./src/ingestion.ts",
+    "./locale-resolution": "./src/locale-resolution.ts",
+    "./marketplace-acquisition": "./src/marketplace-acquisition.ts",
+    "./installation-service": "./src/installation-service.ts",
+    "./oauth-crypto": "./src/oauth-crypto.ts",
+    "./oauth-service": "./src/oauth-service.ts",
+    "./routes": "./src/routes.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./runtime-port": "./src/runtime-port.ts",
+    "./schema": "./src/schema.ts",
+    "./service": "./src/service.ts",
+    "./session-token": "./src/session-token.ts",
+    "./session-token-service": "./src/session-token-service.ts",
+    "./voyant": "./src/voyant.ts",
+    "./webhook-delivery": "./src/webhook-delivery.ts",
+    "./openapi/admin": "./openapi/admin/apps.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "generate:openapi": "node --import tsx scripts/generate-openapi.ts && biome format --write openapi/admin/apps.json",
+    "lint": "biome check src/",
+    "prepack": "pnpm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/admin": "workspace:^",
+    "@voyant-travel/admin-extension-sdk": "workspace:^",
+    "@voyant-travel/app-manifest": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/custom-fields": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/finance-contracts": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "@voyant-travel/webhook-delivery": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./access-boundary": {
+        "types": "./dist/access-boundary.d.ts",
+        "import": "./dist/access-boundary.js",
+        "default": "./dist/access-boundary.js"
+      },
+      "./app-api-contracts": {
+        "types": "./dist/app-api-contracts.d.ts",
+        "import": "./dist/app-api-contracts.js",
+        "default": "./dist/app-api-contracts.js"
+      },
+      "./app-api-routes": {
+        "types": "./dist/app-api-routes.d.ts",
+        "import": "./dist/app-api-routes.js",
+        "default": "./dist/app-api-routes.js"
+      },
+      "./app-api-service": {
+        "types": "./dist/app-api-service.d.ts",
+        "import": "./dist/app-api-service.js",
+        "default": "./dist/app-api-service.js"
+      },
+      "./api-runtime": {
+        "types": "./dist/api-runtime.d.ts",
+        "import": "./dist/api-runtime.js",
+        "default": "./dist/api-runtime.js"
+      },
+      "./compiler": {
+        "types": "./dist/compiler.d.ts",
+        "import": "./dist/compiler.js",
+        "default": "./dist/compiler.js"
+      },
+      "./contracts": {
+        "types": "./dist/contracts.d.ts",
+        "import": "./dist/contracts.js",
+        "default": "./dist/contracts.js"
+      },
+      "./consent": {
+        "types": "./dist/consent.d.ts",
+        "import": "./dist/consent.js",
+        "default": "./dist/consent.js"
+      },
+      "./extension-resolution": {
+        "types": "./dist/extension-resolution.d.ts",
+        "import": "./dist/extension-resolution.js",
+        "default": "./dist/extension-resolution.js"
+      },
+      "./ingestion": {
+        "types": "./dist/ingestion.d.ts",
+        "import": "./dist/ingestion.js",
+        "default": "./dist/ingestion.js"
+      },
+      "./locale-resolution": {
+        "types": "./dist/locale-resolution.d.ts",
+        "import": "./dist/locale-resolution.js",
+        "default": "./dist/locale-resolution.js"
+      },
+      "./marketplace-acquisition": {
+        "types": "./dist/marketplace-acquisition.d.ts",
+        "import": "./dist/marketplace-acquisition.js",
+        "default": "./dist/marketplace-acquisition.js"
+      },
+      "./installation-service": {
+        "types": "./dist/installation-service.d.ts",
+        "import": "./dist/installation-service.js",
+        "default": "./dist/installation-service.js"
+      },
+      "./oauth-crypto": {
+        "types": "./dist/oauth-crypto.d.ts",
+        "import": "./dist/oauth-crypto.js",
+        "default": "./dist/oauth-crypto.js"
+      },
+      "./oauth-service": {
+        "types": "./dist/oauth-service.d.ts",
+        "import": "./dist/oauth-service.js",
+        "default": "./dist/oauth-service.js"
+      },
+      "./routes": {
+        "types": "./dist/routes.d.ts",
+        "import": "./dist/routes.js",
+        "default": "./dist/routes.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./runtime-port": {
+        "types": "./dist/runtime-port.d.ts",
+        "import": "./dist/runtime-port.js",
+        "default": "./dist/runtime-port.js"
+      },
+      "./schema": {
+        "types": "./dist/schema.d.ts",
+        "import": "./dist/schema.js",
+        "default": "./dist/schema.js"
+      },
+      "./service": {
+        "types": "./dist/service.d.ts",
+        "import": "./dist/service.js",
+        "default": "./dist/service.js"
+      },
+      "./session-token": {
+        "types": "./dist/session-token.d.ts",
+        "import": "./dist/session-token.js",
+        "default": "./dist/session-token.js"
+      },
+      "./session-token-service": {
+        "types": "./dist/session-token-service.d.ts",
+        "import": "./dist/session-token-service.js",
+        "default": "./dist/session-token-service.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./webhook-delivery": {
+        "types": "./dist/webhook-delivery.d.ts",
+        "import": "./dist/webhook-delivery.js",
+        "default": "./dist/webhook-delivery.js"
+      },
+      "./openapi/admin": "./openapi/admin/apps.json"
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/apps"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createAppsRuntimePortContribution"
+    },
+    "compatibleWith": {
+      "framework": ">=0.44.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "schema": "./schema"
+  },
+  "private": true
+}

@@ -1,0 +1,69 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781942390081,
+      "tag": "0000_operator_settings_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1784282549297,
+      "tag": "0001_proforma_invoicing_mode",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1784291076524,
+      "tag": "0002_fx_reference_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1784304653807,
+      "tag": "0003_invoicing_mode_default_proforma_first",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1784391053807,
+      "tag": "0004_drop_fx_reference_source",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1784362464227,
+      "tag": "0005_operator_settings_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1784484820894,
+      "tag": "0006_operator_settings_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1784484820895,
+      "tag": "0007_invoice_fx_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1785570400796,
+      "tag": "20260801074640_operator_profile_branding_locales",
+      "breakpoints": true
+    }
+  ]
+}

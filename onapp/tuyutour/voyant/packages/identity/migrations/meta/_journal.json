@@ -1,0 +1,41 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781947485798,
+      "tag": "0000_identity_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1781947494821,
+      "tag": "0000_storefront_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1785412800000,
+      "tag": "20260730120000_bind_and_consume_verification_challenges",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1787032860000,
+      "tag": "20260814190000_rename_verification_challenges",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1787245200000,
+      "tag": "20260816170000_rename_verification_enums",
+      "breakpoints": true
+    }
+  ]
+}

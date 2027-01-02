@@ -1,0 +1,14 @@
+{
+  "schemaVersion": "voyant.phase5-event-mutation-coverage.v1",
+  "uncoveredPackages": [
+    "packages/accommodations",
+    "packages/action-ledger",
+    "packages/auth",
+    "packages/charters",
+    "packages/db",
+    "packages/flights",
+    "packages/identity",
+    "packages/media",
+    "packages/operator-settings"
+  ]
+}

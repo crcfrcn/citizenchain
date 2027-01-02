@@ -1,0 +1,197 @@
+{
+  "name": "@voyant-travel/relationships",
+  "version": "0.135.0",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./linkables": "./src/linkables.ts",
+    "./standard-links": "./src/standard-links.ts",
+    "./events": "./src/events.ts",
+    "./schema": "./src/schema.ts",
+    "./validation": "./src/validation.ts",
+    "./routes": "./src/routes/index.ts",
+    "./action-ledger-capabilities": "./src/action-ledger-capabilities.ts",
+    "./tools": "./src/mcp-runtime.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./runtime-port": "./src/runtime-port.ts",
+    "./booking-enrichment-subscriber": "./src/booking-enrichment/subscriber-runtime.ts",
+    "./inquiry-overdue-job": "./src/inquiry-overdue-job.ts",
+    "./legacy-inquiry-cutover": "./src/legacy-inquiry-cutover.ts",
+    "./legacy-inquiry-cutover-job": "./src/legacy-inquiry-cutover-job.ts",
+    "./reporting": "./src/reporting.ts",
+    "./voyant": "./src/voyant.ts",
+    "./openapi/admin": "./openapi/admin/relationships.json",
+    "./openapi/public-api": "./openapi/public-api/relationships.json"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "db:generate": "drizzle-kit generate --config=drizzle.migrations.config.ts --name=relationships_baseline && node ../../scripts/migrations/guard-create-type.mjs ./migrations && node ../../scripts/migrations/ensure-extensions.mjs ./migrations",
+    "generate:openapi": "node --import tsx scripts/generate-openapi.ts && biome format --write openapi/admin/relationships.json openapi/public-api/relationships.json",
+    "lint": "biome check src/",
+    "prepack": "pnpm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/action-ledger": "workspace:^",
+    "@voyant-travel/bookings": "workspace:^",
+    "@voyant-travel/catalog": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/custom-fields": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/finance": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/identity": "workspace:^",
+    "@voyant-travel/inventory": "workspace:^",
+    "@voyant-travel/media": "workspace:^",
+    "@voyant-travel/operations": "workspace:^",
+    "@voyant-travel/relationships-contracts": "workspace:^",
+    "@voyant-travel/proposals-contracts": "workspace:^",
+    "@voyant-travel/reporting-contracts": "workspace:^",
+    "@voyant-travel/tools": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "@voyant-travel/utils": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "catalog:"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./linkables": {
+        "types": "./dist/linkables.d.ts",
+        "import": "./dist/linkables.js",
+        "default": "./dist/linkables.js"
+      },
+      "./standard-links": {
+        "types": "./dist/standard-links.d.ts",
+        "import": "./dist/standard-links.js",
+        "default": "./dist/standard-links.js"
+      },
+      "./events": {
+        "types": "./dist/events.d.ts",
+        "import": "./dist/events.js",
+        "default": "./dist/events.js"
+      },
+      "./schema": {
+        "types": "./dist/schema.d.ts",
+        "import": "./dist/schema.js",
+        "default": "./dist/schema.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js",
+        "default": "./dist/validation.js"
+      },
+      "./routes": {
+        "types": "./dist/routes/index.d.ts",
+        "import": "./dist/routes/index.js",
+        "default": "./dist/routes/index.js"
+      },
+      "./action-ledger-capabilities": {
+        "types": "./dist/action-ledger-capabilities.d.ts",
+        "import": "./dist/action-ledger-capabilities.js",
+        "default": "./dist/action-ledger-capabilities.js"
+      },
+      "./tools": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./runtime-port": {
+        "types": "./dist/runtime-port.d.ts",
+        "import": "./dist/runtime-port.js",
+        "default": "./dist/runtime-port.js"
+      },
+      "./booking-enrichment-subscriber": {
+        "types": "./dist/booking-enrichment/subscriber-runtime.d.ts",
+        "import": "./dist/booking-enrichment/subscriber-runtime.js",
+        "default": "./dist/booking-enrichment/subscriber-runtime.js"
+      },
+      "./inquiry-overdue-job": {
+        "types": "./dist/inquiry-overdue-job.d.ts",
+        "import": "./dist/inquiry-overdue-job.js",
+        "default": "./dist/inquiry-overdue-job.js"
+      },
+      "./legacy-inquiry-cutover": {
+        "types": "./dist/legacy-inquiry-cutover.d.ts",
+        "import": "./dist/legacy-inquiry-cutover.js",
+        "default": "./dist/legacy-inquiry-cutover.js"
+      },
+      "./legacy-inquiry-cutover-job": {
+        "types": "./dist/legacy-inquiry-cutover-job.d.ts",
+        "import": "./dist/legacy-inquiry-cutover-job.js",
+        "default": "./dist/legacy-inquiry-cutover-job.js"
+      },
+      "./reporting": {
+        "types": "./dist/reporting.d.ts",
+        "import": "./dist/reporting.js",
+        "default": "./dist/reporting.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./openapi/admin": "./openapi/admin/relationships.json",
+      "./openapi/public-api": "./openapi/public-api/relationships.json"
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/relationships"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createRelationshipsRuntimePortContribution"
+    },
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "schema": "./schema",
+    "requiresSchemas": [
+      "@voyant-travel/db",
+      "@voyant-travel/identity"
+    ]
+  },
+  "private": true
+}

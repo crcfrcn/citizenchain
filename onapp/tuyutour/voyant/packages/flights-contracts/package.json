@@ -1,0 +1,89 @@
+{
+  "name": "@voyant-travel/flights-contracts",
+  "version": "0.106.2",
+  "description": "Flight offer and order contracts for connector authors — search, price, and seat-map payload shapes.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contract/types": "./src/contract/types.ts",
+    "./contract/adapter": "./src/contract/adapter.ts",
+    "./contract/schemas": "./src/contract/schemas.ts",
+    "./contract/post-book-types": "./src/contract/post-book-types.ts",
+    "./reference/contract": "./src/reference/contract.ts",
+    "./reference/static-bundle": "./src/reference/static-bundle.ts",
+    "./snapshot": "./src/snapshot.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.typecheck.json",
+    "lint": "biome check src/",
+    "test": "vitest run --passWithNoTests",
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "prepack": "pnpm run build"
+  },
+  "files": [
+    "dist"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./contract/types": {
+        "types": "./dist/contract/types.d.ts",
+        "import": "./dist/contract/types.js",
+        "default": "./dist/contract/types.js"
+      },
+      "./contract/adapter": {
+        "types": "./dist/contract/adapter.d.ts",
+        "import": "./dist/contract/adapter.js",
+        "default": "./dist/contract/adapter.js"
+      },
+      "./contract/schemas": {
+        "types": "./dist/contract/schemas.d.ts",
+        "import": "./dist/contract/schemas.js",
+        "default": "./dist/contract/schemas.js"
+      },
+      "./contract/post-book-types": {
+        "types": "./dist/contract/post-book-types.d.ts",
+        "import": "./dist/contract/post-book-types.js",
+        "default": "./dist/contract/post-book-types.js"
+      },
+      "./reference/contract": {
+        "types": "./dist/reference/contract.d.ts",
+        "import": "./dist/reference/contract.js",
+        "default": "./dist/reference/contract.js"
+      },
+      "./reference/static-bundle": {
+        "types": "./dist/reference/static-bundle.d.ts",
+        "import": "./dist/reference/static-bundle.js",
+        "default": "./dist/reference/static-bundle.js"
+      },
+      "./snapshot": {
+        "types": "./dist/snapshot.d.ts",
+        "import": "./dist/snapshot.js",
+        "default": "./dist/snapshot.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "dependencies": {
+    "@voyant-travel/catalog-contracts": "workspace:^",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/flights-contracts"
+  }
+}

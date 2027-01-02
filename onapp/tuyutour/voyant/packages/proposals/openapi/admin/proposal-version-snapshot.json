@@ -1,0 +1,48 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Voyant Proposal Version Snapshot API",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/v1/admin/trips/{envelopeId}/proposal-versions/{proposalVersionId}/snapshot": {
+      "post": {
+        "summary": "Freeze a Trip snapshot into a Proposal Version",
+        "x-voyant-api-id": "@voyant-travel/proposals#proposal-version-snapshot-extension.api",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "envelopeId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "proposalVersionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The updated Proposal Version and frozen Trip snapshot."
+          },
+          "404": {
+            "description": "The Trip or Proposal Version was not found."
+          },
+          "409": {
+            "description": "The Trip or Proposal Version cannot be snapshotted."
+          }
+        },
+        "operationId": "postAdminTripsByEnvelopeIdProposalVersionsByProposalVersionIdSnapshot",
+        "tags": ["trips"],
+        "x-voyant-module": "trips",
+        "x-voyant-surface": "admin"
+      }
+    }
+  }
+}

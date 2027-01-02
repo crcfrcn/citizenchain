@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1781961825763,
+      "tag": "0000_flights_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1784984824867,
+      "tag": "20260725130704_durable_flight_actions",
+      "breakpoints": true
+    }
+  ]
+}

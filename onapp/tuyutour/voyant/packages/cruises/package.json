@@ -1,0 +1,267 @@
+{
+  "name": "@voyant-travel/cruises",
+  "version": "0.240.7",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts",
+    "./validation": "./src/validation.ts",
+    "./routes": "./src/routes.ts",
+    "./public-routes": "./src/routes-public.ts",
+    "./booking-extension": "./src/booking-extension.ts",
+    "./adapters": "./src/adapters/index.ts",
+    "./catalog-policy": "./src/catalog-policy.ts",
+    "./catalog-policy-cabins": "./src/catalog-policy-cabins.ts",
+    "./catalog-policy-ships": "./src/catalog-policy-ships.ts",
+    "./service-catalog-plane": "./src/service-catalog-plane.ts",
+    "./service-catalog-plane-cabins": "./src/service-catalog-plane-cabins.ts",
+    "./content-shape": "./src/content-shape.ts",
+    "./service-content": "./src/service-content.ts",
+    "./service-external-refresh": "./src/service-external-refresh.ts",
+    "./external-refresh-job": "./src/external-refresh-job.ts",
+    "./service-content-synthesizer": "./src/service-content-synthesizer.ts",
+    "./service-presentation-subjects": "./src/service-presentation-subjects.ts",
+    "./routes-content": "./src/routes-content.ts",
+    "./graph-runtime": "./src/graph-runtime.ts",
+    "./requirements": "./src/requirements.ts",
+    "./booking-engine": "./src/booking-engine/index.ts",
+    "./booking-engine/runtime": "./src/booking-engine/runtime.ts",
+    "./service-pricing": "./src/service-pricing.ts",
+    "./runtime-port": "./src/runtime-port.ts",
+    "./runtime-contributor": "./src/runtime-contributor.ts",
+    "./payment-policy-runtime": "./src/payment-policy-runtime.ts",
+    "./voyant": "./src/voyant.ts",
+    "./openapi/admin": "./openapi/admin/cruises.json",
+    "./openapi/public-api": "./openapi/public-api/cruises.json",
+    "./catalog-runtime-extension": "./src/catalog-runtime-extension.ts",
+    "./tools": "./src/mcp-runtime.ts"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "clean": "rm -rf dist tsconfig.tsbuildinfo",
+    "db:generate": "drizzle-kit generate --config=drizzle.migrations.config.ts --name=cruises_baseline && node ../../scripts/migrations/guard-create-type.mjs ./migrations && node ../../scripts/migrations/ensure-extensions.mjs ./migrations",
+    "generate:openapi": "node --import tsx scripts/generate-openapi.ts && node --import tsx scripts/generate-public-openapi.ts && biome format --write openapi/admin/cruises.json openapi/public-api/cruises.json",
+    "lint": "biome check src/",
+    "prepack": "pnpm run build",
+    "test": "vitest run",
+    "typecheck": "tsc -p tsconfig.typecheck.json"
+  },
+  "dependencies": {
+    "@hono/zod-openapi": "catalog:",
+    "@voyant-travel/action-ledger": "workspace:^",
+    "@voyant-travel/core": "workspace:^",
+    "@voyant-travel/db": "workspace:^",
+    "@voyant-travel/finance": "workspace:^",
+    "@voyant-travel/types": "workspace:^",
+    "@voyant-travel/hono": "workspace:^",
+    "@voyant-travel/catalog": "workspace:^",
+    "@voyant-travel/cruises-contracts": "workspace:^",
+    "@voyant-travel/tools": "workspace:^",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@voyant-travel/voyant-test-utils": "workspace:^",
+    "@voyant-travel/voyant-typescript-config": "workspace:^",
+    "drizzle-kit": "^0.31.10",
+    "typescript": "catalog:",
+    "vitest": "catalog:"
+  },
+  "files": [
+    "dist",
+    "openapi",
+    "migrations/*.sql",
+    "migrations/meta/_journal.json"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js",
+        "default": "./dist/index.js"
+      },
+      "./schema": {
+        "types": "./dist/schema.d.ts",
+        "import": "./dist/schema.js",
+        "default": "./dist/schema.js"
+      },
+      "./validation": {
+        "types": "./dist/validation.d.ts",
+        "import": "./dist/validation.js",
+        "default": "./dist/validation.js"
+      },
+      "./routes": {
+        "types": "./dist/routes.d.ts",
+        "import": "./dist/routes.js",
+        "default": "./dist/routes.js"
+      },
+      "./public-routes": {
+        "types": "./dist/routes-public.d.ts",
+        "import": "./dist/routes-public.js",
+        "default": "./dist/routes-public.js"
+      },
+      "./booking-extension": {
+        "types": "./dist/booking-extension.d.ts",
+        "import": "./dist/booking-extension.js",
+        "default": "./dist/booking-extension.js"
+      },
+      "./adapters": {
+        "types": "./dist/adapters/index.d.ts",
+        "import": "./dist/adapters/index.js",
+        "default": "./dist/adapters/index.js"
+      },
+      "./catalog-policy": {
+        "types": "./dist/catalog-policy.d.ts",
+        "import": "./dist/catalog-policy.js",
+        "default": "./dist/catalog-policy.js"
+      },
+      "./catalog-policy-cabins": {
+        "types": "./dist/catalog-policy-cabins.d.ts",
+        "import": "./dist/catalog-policy-cabins.js",
+        "default": "./dist/catalog-policy-cabins.js"
+      },
+      "./catalog-policy-ships": {
+        "types": "./dist/catalog-policy-ships.d.ts",
+        "import": "./dist/catalog-policy-ships.js",
+        "default": "./dist/catalog-policy-ships.js"
+      },
+      "./service-catalog-plane": {
+        "types": "./dist/service-catalog-plane.d.ts",
+        "import": "./dist/service-catalog-plane.js",
+        "default": "./dist/service-catalog-plane.js"
+      },
+      "./service-catalog-plane-cabins": {
+        "types": "./dist/service-catalog-plane-cabins.d.ts",
+        "import": "./dist/service-catalog-plane-cabins.js",
+        "default": "./dist/service-catalog-plane-cabins.js"
+      },
+      "./content-shape": {
+        "types": "./dist/content-shape.d.ts",
+        "import": "./dist/content-shape.js",
+        "default": "./dist/content-shape.js"
+      },
+      "./service-content": {
+        "types": "./dist/service-content.d.ts",
+        "import": "./dist/service-content.js",
+        "default": "./dist/service-content.js"
+      },
+      "./service-external-refresh": {
+        "types": "./dist/service-external-refresh.d.ts",
+        "import": "./dist/service-external-refresh.js",
+        "default": "./dist/service-external-refresh.js"
+      },
+      "./external-refresh-job": {
+        "types": "./dist/external-refresh-job.d.ts",
+        "import": "./dist/external-refresh-job.js",
+        "default": "./dist/external-refresh-job.js"
+      },
+      "./service-content-synthesizer": {
+        "types": "./dist/service-content-synthesizer.d.ts",
+        "import": "./dist/service-content-synthesizer.js",
+        "default": "./dist/service-content-synthesizer.js"
+      },
+      "./service-presentation-subjects": {
+        "types": "./dist/service-presentation-subjects.d.ts",
+        "import": "./dist/service-presentation-subjects.js",
+        "default": "./dist/service-presentation-subjects.js"
+      },
+      "./routes-content": {
+        "types": "./dist/routes-content.d.ts",
+        "import": "./dist/routes-content.js",
+        "default": "./dist/routes-content.js"
+      },
+      "./requirements": {
+        "types": "./dist/requirements.d.ts",
+        "import": "./dist/requirements.js",
+        "default": "./dist/requirements.js"
+      },
+      "./booking-engine": {
+        "types": "./dist/booking-engine/index.d.ts",
+        "import": "./dist/booking-engine/index.js",
+        "default": "./dist/booking-engine/index.js"
+      },
+      "./booking-engine/runtime": {
+        "types": "./dist/booking-engine/runtime.d.ts",
+        "import": "./dist/booking-engine/runtime.js",
+        "default": "./dist/booking-engine/runtime.js"
+      },
+      "./service-pricing": {
+        "types": "./dist/service-pricing.d.ts",
+        "import": "./dist/service-pricing.js",
+        "default": "./dist/service-pricing.js"
+      },
+      "./graph-runtime": {
+        "types": "./dist/graph-runtime.d.ts",
+        "import": "./dist/graph-runtime.js",
+        "default": "./dist/graph-runtime.js"
+      },
+      "./runtime-port": {
+        "types": "./dist/runtime-port.d.ts",
+        "import": "./dist/runtime-port.js",
+        "default": "./dist/runtime-port.js"
+      },
+      "./runtime-contributor": {
+        "types": "./dist/runtime-contributor.d.ts",
+        "import": "./dist/runtime-contributor.js",
+        "default": "./dist/runtime-contributor.js"
+      },
+      "./payment-policy-runtime": {
+        "types": "./dist/payment-policy-runtime.d.ts",
+        "import": "./dist/payment-policy-runtime.js",
+        "default": "./dist/payment-policy-runtime.js"
+      },
+      "./voyant": {
+        "types": "./dist/voyant.d.ts",
+        "import": "./dist/voyant.js",
+        "default": "./dist/voyant.js"
+      },
+      "./openapi/admin": "./openapi/admin/cruises.json",
+      "./openapi/public-api": "./openapi/public-api/cruises.json",
+      "./catalog-runtime-extension": {
+        "types": "./dist/catalog-runtime-extension.d.ts",
+        "import": "./dist/catalog-runtime-extension.js",
+        "default": "./dist/catalog-runtime-extension.js"
+      },
+      "./tools": {
+        "types": "./dist/mcp-runtime.d.ts",
+        "import": "./dist/mcp-runtime.js",
+        "default": "./dist/mcp-runtime.js"
+      }
+    },
+    "main": "./dist/index.js",
+    "types": "./dist/index.d.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/voyant-travel/voyant.git",
+    "directory": "packages/cruises"
+  },
+  "voyant": {
+    "schemaVersion": "voyant.package.v1",
+    "kind": "module",
+    "manifest": "./voyant",
+    "runtime": {
+      "entry": "./runtime-contributor",
+      "export": "createCruisesRuntimePortContribution"
+    },
+    "compatibleWith": {
+      "framework": ">=0.26.0",
+      "targets": [
+        "node"
+      ],
+      "modes": [
+        "local",
+        "managed-cloud",
+        "self-hosted"
+      ]
+    },
+    "schema": "./schema",
+    "requiresSchemas": [
+      "@voyant-travel/db"
+    ]
+  },
+  "private": true
+}
